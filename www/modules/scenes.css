@@ -1,0 +1,439 @@
+/* =========================================================
+   NEXTGEN MIX · modules/scenes.css
+   Scenes, Cue Flow, Recall Filter ve Channel Presets Modülü
+   ========================================================= */
+
+#scenesScreen {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 15;
+}
+#scenesScreen > * {
+  position: absolute !important;
+  pointer-events: auto;
+}
+
+/* Sol Menü Rafı */
+.sc-left-rail {
+  left: 6px;
+  top: 56px;
+  bottom: 6px;
+  width: 104px;
+  background: #080d14;
+  border: 1px solid #1a2838;
+  border-radius: 8px;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sc-rail-title {
+  font-size: 8.5px;
+  font-weight: 900;
+  color: var(--cy);
+  text-align: center;
+  padding: 4px 0;
+  border-bottom: 1px solid #1a2838;
+  letter-spacing: 0.4px;
+}
+.sc-nav-btn {
+  height: 40px;
+  border-radius: 6px;
+  background: #0f1722;
+  border: 1px solid #1e2d3f;
+  color: #cde0f2;
+  font-size: 9.5px;
+  font-weight: 900;
+  text-align: left;
+  padding: 0 9px;
+}
+.sc-nav-btn.on {
+  background: linear-gradient(#32eb77, #1ba34d);
+  border-color: #8dffb4;
+  color: #03170a;
+}
+
+/* Sağ Master Korumalı Orta Çalışma Alanı */
+.sc-main {
+  left: 115px;
+  top: 56px;
+  right: 106px;
+  bottom: 6px;
+  display: flex;
+  gap: 6px;
+}
+
+/* İki Sütunlu Ana Yerleşim (Sol Liste + Sağ Detay/Kontrol) */
+.sc-col-left {
+  flex: 1.08;
+  min-width: 0;
+  background: #090e16;
+  border: 1px solid #1b2b3d;
+  border-radius: 8px;
+  padding: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sc-col-right {
+  flex: 1;
+  min-width: 0;
+  background: #090e16;
+  border: 1px solid #1b2b3d;
+  border-radius: 8px;
+  padding: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sc-top-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+.sc-tab-btn {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 5px;
+  background: #0f1824;
+  border: 1px solid #22354a;
+  font-size: 9.5px;
+  font-weight: 900;
+  color: var(--mu);
+}
+.sc-tab-btn.on {
+  background: #082433;
+  border-color: var(--cy);
+  color: var(--cy);
+}
+.sc-new-btn {
+  margin-left: auto;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 5px;
+  background: #082433;
+  border: 1px solid var(--cy);
+  color: var(--cy);
+  font-size: 9.5px;
+  font-weight: 900;
+}
+
+.sc-search-row {
+  display: flex;
+  gap: 5px;
+  flex: none;
+}
+.sc-search-in {
+  flex: 1;
+  height: 30px;
+  border-radius: 5px;
+  background: #05090f;
+  border: 1px solid #1e2f42;
+  color: #e6eff8;
+  padding: 0 9px;
+  font-size: 10px;
+}
+
+/* Sahne / Preset Tablosu */
+.sc-table-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  border: 1px solid #162333;
+  border-radius: 6px;
+  background: #05090e;
+}
+.sc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 10px;
+}
+.sc-table th {
+  position: sticky;
+  top: 0;
+  background: #0c1420;
+  color: var(--cy);
+  font-size: 8.5px;
+  font-weight: 900;
+  text-align: left;
+  padding: 6px 7px;
+  border-bottom: 1px solid #1c2d40;
+}
+.sc-table td {
+  padding: 8px 7px;
+  border-bottom: 1px solid #101a26;
+  color: #dce8f5;
+  font-weight: 700;
+}
+.sc-table tr {
+  cursor: pointer;
+}
+.sc-table tr:hover {
+  background: #0d1826;
+}
+.sc-table tr.sel {
+  background: #13283f;
+  outline: 1px solid var(--cy);
+}
+.sc-table tr.active-loaded td:first-child {
+  color: var(--gr);
+  font-weight: 900;
+}
+
+.sc-foot-bar {
+  flex: 0 0 32px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 9px;
+  color: var(--mu);
+}
+.sc-step-btn {
+  width: 34px;
+  height: 30px;
+  border-radius: 5px;
+  background: #0f1824;
+  border: 1px solid #24364a;
+  color: #fff;
+  font-weight: 900;
+}
+
+/* Sağ Sahne Kontrol Kartı */
+.sc-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.sc-num-badge {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 5px;
+  background: #082433;
+  border: 1px solid var(--cy);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--cy);
+  display: flex;
+  align-items: center;
+}
+.sc-name-in {
+  flex: 1;
+  height: 34px;
+  border-radius: 5px;
+  background: #05090f;
+  border: 1px solid #22354a;
+  color: #fff;
+  padding: 0 9px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.sc-timing-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  flex: none;
+}
+.sc-tbox {
+  background: #060b11;
+  border: 1px solid #1b2b3d;
+  border-radius: 5px;
+  padding: 4px 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 9px;
+  color: var(--mu);
+}
+.sc-tbox b {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: #fff;
+}
+.sc-tstep {
+  display: flex;
+  gap: 3px;
+}
+.sc-tstep button {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  background: #101924;
+  border: 1px solid #25384d;
+  color: #cde0f2;
+  font-weight: 900;
+}
+
+.sc-go-row {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 6px;
+  flex: none;
+}
+.sc-go-btn {
+  height: 42px;
+  border-radius: 6px;
+  background: linear-gradient(#2ee673, #179c49);
+  border: 1.5px solid #96ffbe;
+  color: #03170a;
+  font-size: 11px;
+  font-weight: 900;
+}
+.sc-undo-btn {
+  height: 42px;
+  border-radius: 6px;
+  background: #241907;
+  border: 1.5px solid var(--am);
+  color: var(--am);
+  font-size: 10.5px;
+  font-weight: 900;
+}
+.sc-undo-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.sc-crud-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  flex: none;
+}
+.sc-cbtn {
+  height: 34px;
+  border-radius: 5px;
+  background: #0f1824;
+  border: 1px solid #25384d;
+  color: #dce8f5;
+  font-size: 9.5px;
+  font-weight: 900;
+}
+.sc-cbtn.cyan { background: #082433; border-color: var(--cy); color: var(--cy); }
+.sc-cbtn.amber { background: #261a07; border-color: var(--am); color: var(--am); }
+.sc-cbtn.red { background: #290c11; border-color: var(--rd); color: #ff7a82; }
+
+.sc-note-area {
+  flex: 1;
+  min-height: 60px;
+  border-radius: 6px;
+  background: #05090f;
+  border: 1px solid #1c2d40;
+  color: #dce8f5;
+  padding: 8px;
+  font-size: 10.5px;
+  resize: none;
+  font-family: inherit;
+}
+
+/* ================= RECALL FILTER MATRİSİ ================= */
+.rf-shell {
+  flex: 1;
+  background: #090e16;
+  border: 1px solid #1b2b3d;
+  border-radius: 8px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.rf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: none;
+}
+.rf-head b {
+  font-size: 10.5px;
+  color: var(--cy);
+}
+.rf-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.rf-table th {
+  font-size: 9px;
+  font-weight: 900;
+  color: var(--mu);
+  padding: 6px 4px;
+  border-bottom: 1px solid #1b2c3e;
+  text-align: center;
+}
+.rf-table th:first-child {
+  text-align: left;
+  padding-left: 8px;
+}
+.rf-table td {
+  padding: 7px 4px;
+  border-bottom: 1px solid #101a26;
+  text-align: center;
+}
+.rf-table td:first-child {
+  text-align: left;
+}
+.rf-row-lbl {
+  display: inline-block;
+  padding: 6px 10px;
+  border-radius: 5px;
+  background: #0d1622;
+  border: 1px solid #22354a;
+  font-size: 10px;
+  font-weight: 900;
+  color: #e6eff8;
+}
+.rf-dot {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  background: #0e1722;
+  border: 1.5px solid #283c52;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.rf-dot::after {
+  content: "";
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #2b3e54;
+}
+.rf-dot.safe {
+  background: #2b0c12;
+  border-color: var(--rd);
+}
+.rf-dot.safe::after {
+  background: var(--rd);
+  box-shadow: 0 0 8px var(--rd);
+}
+
+/* ================= CHANNEL PRESETS BLOK SEÇİCİ ================= */
+.cp-blocks-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex: none;
+}
+.cp-blk-btn {
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 5px;
+  background: #0e1622;
+  border: 1px solid #23364b;
+  font-size: 9px;
+  font-weight: 900;
+  color: var(--mu);
+}
+.cp-blk-btn.on {
+  background: #082433;
+  border-color: var(--cy);
+  color: var(--cy);
+}

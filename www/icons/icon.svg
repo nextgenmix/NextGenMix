@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="96" fill="#05080b"/>
+  <rect x="32" y="32" width="448" height="448" rx="72" fill="#0a1016" stroke="#1ec8ff" stroke-width="8"/>
+  <polyline points="96,280 160,280 208,160 272,360 320,220 368,280 416,280"
+            fill="none" stroke="#2ee673" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="256" y="450" text-anchor="middle" font-family="system-ui,sans-serif" font-size="42" font-weight="700" fill="#eef4fa">NG MIX</text>
+</svg>

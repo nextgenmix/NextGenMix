@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#05080b">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="NG Mix">
+<meta name="application-name" content="NextGen Mix">
+<meta name="description" content="NextGen Mix — XR18 ve diğer dijital mikserler için dokunmatik kontrol arayüzü">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<title>NextGen Mix</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="modules/routing.css">
+<link rel="stylesheet" href="modules/fx.css">
+<link rel="stylesheet" href="modules/scenes.css">
+<link rel="stylesheet" href="modules/tools.css">
+<link rel="stylesheet" href="modules/settings.css">
+</head>
+<body>
+<div id="stage">
+<div id="app" data-screen="processing">
+
+  <!-- ============ ÜST SEKMELER + MİKSER SEÇİCİ ============ -->
+  <header id="topnav">
+    <button class="mixchip" id="mixchip" title="Mikser seç">
+      <span class="lg-row">
+        <svg class="ng-wave" viewBox="0 0 46 24" aria-hidden="true">
+          <polyline points="2,14 10,14 16,4 23,20 29,9 35,14 44,14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span class="lg-txt">NG MIX</span>
+      </span>
+      <span class="mn-pill"><i class="led"></i><em id="mixname">XR18</em> ▾</span>
+    </button>
+    <nav id="tabs">
+      <button class="tab on" data-screen="processing">
+        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="1.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M3 8 C8 8, 9 16, 12 16 C15 16, 16 8, 21 8 L21 21 L3 21 Z" fill="currentColor" stroke="none"/></svg>
+        <span>Processing</span>
+      </button>
+      <button class="tab" data-screen="routing">
+        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="5" height="5" fill="currentColor"/><rect x="9.5" y="3" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="16" y="3" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="3" y="9.5" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="9.5" y="9.5" width="5" height="5" fill="currentColor"/><rect x="16" y="9.5" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="3" y="16" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="9.5" y="16" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="16" y="16" width="5" height="5" fill="currentColor"/></svg>
+        <span>Routing</span>
+      </button>
+      <button class="tab" data-screen="fx">
+        <svg viewBox="0 0 24 24"><path d="M2 12 C5 4, 8 4, 12 12 C16 20, 19 20, 22 12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>
+        <span>FX</span>
+      </button>
+      <button class="tab" data-screen="scenes">
+        <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="2.4" rx="0.8" fill="currentColor"/><rect x="4" y="8.2" width="16" height="2.4" rx="0.8" fill="currentColor"/><rect x="4" y="12.4" width="16" height="2.4" rx="0.8" fill="currentColor"/><rect x="4" y="16.6" width="16" height="2.4" rx="0.8" fill="currentColor"/></svg>
+        <span>Scenes</span>
+      </button>
+      <button class="tab" data-screen="tools">
+        <svg viewBox="0 0 24 24"><path d="M14.7 6.3a4.5 4.5 0 0 0-5.9 5.9L4 17l3 3 4.8-4.8a4.5 4.5 0 0 0 5.9-5.9l-2.6 2.6-2.2-2.2 2.6-2.6z" fill="currentColor"/></svg>
+        <span>Tools</span>
+      </button>
+      <button class="tab" data-screen="setup">
+        <svg viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.2 4.3c.1-.5.1-1.1 0-1.6l2.1-1.6-2-3.5-2.5 1a7.8 7.8 0 0 0-1.4-.8L16 3.5h-4l-.4 2.8c-.5.2-1 .5-1.4.8l-2.5-1-2 3.5 2.1 1.6c-.1.5-.1 1.1 0 1.6l-2.1 1.6 2 3.5 2.5-1c.4.3.9.6 1.4.8l.4 2.8h4l.4-2.8c.5-.2 1-.5 1.4-.8l2.5 1 2-3.5-2.1-1.6z" fill="currentColor"/></svg>
+        <span>Setup</span>
+      </button>
+      <button class="tab amber" data-screen="access">
+        <svg viewBox="0 0 24 24"><path d="M3 18 L5.5 7 L10 12 L12 5 L14 12 L18.5 7 L21 18 Z" fill="currentColor"/></svg>
+        <span>Access</span>
+      </button>
+    </nav>
+  </header>
+
+  <!-- ============ SOL ÜST RAF: görünüm seçici ============ -->
+  <aside id="railTop" class="rail">
+    <button class="rb cyan on" data-view="overview">CH VIEW</button>
+    <button class="rb" data-view="preamp">PREAMP</button>
+    <button class="rb" data-view="gate">GATE</button>
+    <button class="rb" data-view="peq">PEQ</button>
+    <button class="rb" data-view="comp">COMP</button>
+    <button class="rb" data-view="sends">SENDS</button>
+	<button class="rb" data-view="automix">AUTOMIX</button>
+  </aside>
+
+  <!-- ============ ORTA ALAN ============ -->
+  <main id="center">
+    <section id="panel">
+
+      <!-- ===== CH VIEW (özet) ===== -->
+      <div class="view on" id="v-overview">
+        <div class="ovhead">
+          <button class="sq" id="prevCh">◀</button>
+          <div class="chname" id="chTitle">CH01 · KÜRSÜ 1</div>
+          <button class="sq" id="nextCh">▶</button>
+          <div class="ovtitle">CHANNEL OVERVIEW (TAP ANY BLOCK)</div>
+          <div class="dotgrp" id="dotsMg"></div>
+          <div class="dotgrp c" id="dotsCl"></div>
+          <button class="btn flat" id="btnCopy">COPY / PASTE</button>
+          <button class="btn redo" id="btnReset">RESET CH</button>
+        </div>
+        <div class="blocks">
+          <div class="blk b-in" data-go="preamp">
+            <h4>CHANNEL INPUT</h4>
+            <div class="r2"><button class="mini" data-tog="link">LINK</button><button class="mini red" data-tog="v48">+48V</button></div>
+            <div class="r2"><button class="mini" data-tog="phase">Ø 0°</button><button class="mini" data-tog="dlyOn">DLY OFF</button></div>
+            <div class="gainv" data-bind="gain" data-fmt="gain"></div>
+            <div class="gainwrap">
+              <div class="vtrack"><u id="gainFill"></u></div>
+              <div class="vscale"><span>+60</span><span>+36</span><span>+18</span><span>0</span><span>-12</span></div>
+            </div>
+          </div>
+
+          <div class="blk b-gate green" data-go="gate">
+            <h4>NOISE GATE</h4>
+            <button class="pillbtn green" data-tog="gate.on" data-on="GATE · IN" data-off="GATE · OFF"></button>
+            <svg class="mini-graph" id="mgGate" viewBox="0 0 100 60" preserveAspectRatio="none"><path d=""/></svg>
+            <div class="duo">
+              <div><span class="capt" data-bind="gate.thr" data-fmt="thr"></span><div class="vtrack s"><span class="knob" id="gateThrKnob"></span></div></div>
+              <div><span class="capt">GR</span><div class="vtrack s"><u class="red" id="gateGrMini"></u></div></div>
+            </div>
+          </div>
+
+          <div class="blk b-eq cyan" data-go="peq">
+            <h4>EQUALIZER</h4>
+            <button class="pillbtn cyan" data-tog="eq.on" data-on="PEQ · IN" data-off="PEQ · OFF"></button>
+            <svg class="mini-graph" id="mgEq" viewBox="0 0 100 50" preserveAspectRatio="none"><line x1="0" y1="25" x2="100" y2="25"/><path d=""/></svg>
+            <button class="pillbtn cyan flat" id="lcBtn" data-tog="lc">LOW CUT · 95 Hz</button>
+            <div class="eqrow">
+              <div class="vtrack s"><u id="lcFill"></u></div>
+              <div class="eqhz"><span>230 Hz</span><span>95 Hz</span><span>50 Hz</span><span>20 Hz</span></div>
+            </div>
+          </div>
+
+          <div class="blk b-dyn amber" data-go="comp">
+            <h4>DYNAMICS</h4>
+            <button class="pillbtn amber" data-tog="comp.on" data-on="COMP · IN" data-off="COMP · OFF"></button>
+            <svg class="mini-graph" id="mgComp" viewBox="0 0 100 60" preserveAspectRatio="none"><path d=""/></svg>
+            <div class="duo">
+              <div><span class="capt" data-bind="comp.thr" data-fmt="thr"></span><div class="vtrack s"><span class="knob" id="compThrKnob"></span></div></div>
+              <div><span class="capt red" id="compGrTxt">GR -4.2</span><div class="vtrack s"><u class="red" id="compGrMini"></u></div></div>
+            </div>
+          </div>
+
+          <div class="blk b-main" data-go="sends">
+            <h4>MAIN &amp; GROUPS</h4>
+            <button class="pillbtn amber" id="mainAssign">LR · MAIN STEREO</button>
+            <div class="panrow"><div class="pantrack" data-ctl="pan" data-min="-100" data-max="100" data-fmt="pan"><i id="panNeedle"></i></div><b data-bind="pan" data-fmt="panv"></b></div>
+            <div class="grp"><span>AUTO MIX</span><div class="circs"><button class="circ" data-opt="amix" data-val="X">X</button><button class="circ" data-opt="amix" data-val="Y">Y</button></div></div>
+            <div class="grp"><span>DCA GROUPS</span><div class="circs" id="dcaCircs"></div></div>
+            <div class="grp"><span>MUTE GROUPS</span><div class="sqs" id="mgSqs"></div></div>
+            <div class="post">POST FADER · DIRECT</div>
+          </div>
+
+          <div class="blk b-bus" data-go="sends">
+            <h4>BUS / FX SENDS</h4>
+            <div class="busbars" id="busBars"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===== PREAMP ===== -->
+      <div class="view" id="v-preamp">
+        <div class="pages">
+          <!-- sayfa 1 -->
+          <div class="page on" data-page="0">
+            <div class="grid-pre">
+              <div class="card meterc"><h5>INPUT</h5><div class="vm" id="preMeter"></div></div>
+
+              <div class="stack">
+                <div class="card">
+                  <h5>INPUT SOURCE</h5>
+                  <div class="row2">
+                    <button class="chipb" data-opt="src" data-val="LOCAL XLR"><small>SOURCE</small>LOCAL XLR</button>
+                    <button class="chipb" data-opt="src" data-val="USB B"><small>SOURCE</small>USB B</button>
+                  </div>
+                </div>
+                <div class="card">
+                  <h5>PREAMP SWITCHES</h5>
+                  <div class="row3">
+                    <button class="chipb red" data-tog="v48" data-on="+48V ON" data-off="+48V OFF"><small>PHANTOM</small><span></span></button>
+                    <button class="chipb" data-tog="phase" data-on="Ø INVERT" data-off="Ø NORMAL"><small>POLARITY</small><span></span></button>
+                    <button class="chipb green" data-tog="lc" data-on="HPF IN" data-off="HPF OFF"><small>LOW CUT</small><span></span></button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="stack wide">
+                <div class="row2">
+                  <div class="num big" data-ctl="gain" data-min="-12" data-max="60" data-fmt="gain" data-c="red" data-step="0.5"><span class="lab">PREAMP GAIN (ANALOG)</span><b class="val"></b><i class="bar"><u></u></i></div>
+                  <div class="num big" data-ctl="trim" data-min="-18" data-max="18" data-fmt="gain" data-c="amber" data-step="0.5"><span class="lab">USB / DIGITAL TRIM</span><b class="val"></b><i class="bar"><u></u></i></div>
+                </div>
+                <div class="row2">
+                  <div class="num" data-ctl="lcFreq" data-min="20" data-max="400" data-log="1" data-fmt="hz" data-c="green"><span class="lab">HPF FREQUENCY (12 dB/oct)</span><b class="val"></b><i class="bar"><u></u></i></div>
+                  <div class="num" data-ctl="pan" data-min="-100" data-max="100" data-fmt="panv" data-c="cyan" data-step="1"><span class="lab">PANORAMA (L / R)</span><b class="val"></b><i class="bar"><u></u></i></div>
+                </div>
+              </div>
+
+              <div class="card ident">
+                <h5>CHANNEL LABEL, COLOR &amp; GROUP ASSIGN</h5>
+                <div class="namerow"><input id="nameIn" type="text" maxlength="12" autocomplete="off"><button class="btn cyan" id="nameSave">KAYDET</button></div>
+                <div class="presets" id="namePresets"></div>
+                <div class="lab2">CHANNEL STRIP COLOR</div>
+                <div class="swatches" id="swatches"></div>
+                <div class="lab2">DCA GROUP ASSIGN</div>
+                <div class="row4" id="dcaAssign"></div>
+                <div class="lab2">MUTE GROUP ASSIGN</div>
+                <div class="row4" id="mgAssign"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- sayfa 2 -->
+          <div class="page" data-page="1">
+            <div class="grid-pre2">
+              <div class="card">
+                <h5 class="cy">CHANNEL DELAY (TIME ALIGN)</h5>
+                <button class="bigbtn green" data-tog="dlyOn" data-on="● DELAY IN (ACTIVE)" data-off="○ DELAY OFF"></button>
+                <div class="num" data-ctl="dlyMs" data-min="0" data-max="85" data-fmt="ms1" data-c="cyan" data-step="0.1"><span class="lab">DELAY TIME (0.0 – 85.0 ms)</span><b class="val"></b><i class="bar"><u></u></i></div>
+                <div class="info"><small>ACOUSTIC DISTANCE EQUIVALENT (20°C)</small><b id="dlyDist"></b></div>
+              </div>
+              <div class="card">
+                <h5 class="am">STEREO CHANNEL LINK</h5>
+                <div class="row2"><div class="lnk">CH 01 (ODD)<b>LEFT (L100)</b></div><div class="lnk">CH 02 (EVEN)<b>RIGHT (R100)</b></div></div>
+                <button class="bigbtn amber" data-tog="link" data-on="🔗 STEREO LINK: ON" data-off="STEREO LINK: OFF"></button>
+                <div class="info"><small>LINKED PROCESSING BLOCKS</small><b class="sm">Preamp · HPF · Gate · PEQ · Comp · Fader</b><b class="sm dim">Pan Otomatik L100 / R100 Ayrılır</b></div>
+              </div>
+              <div class="card">
+                <h5 class="cy">CHANNEL INSERT (FX RACK)</h5>
+                <button class="bigbtn cyan" data-tog="insOn" data-on="● INSERT IN (POST-PEQ)" data-off="○ INSERT OFF"></button>
+                <div class="lab2">SELECT INSERT FX SLOT</div>
+                <div class="row2 g" id="insSlots"></div>
+                <button class="btn redo wide" id="insClear">✕ UNASSIGN INSERT</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <button class="pgnav l" data-pgnav="-1">◂</button>
+        <button class="pgnav r" data-pgnav="1">▸</button>
+        <div class="pgtag"><span id="preTagL">DELAY<br>LINK/INS</span></div>
+      </div>
+
+      <!-- ===== GATE ===== -->
+      <div class="view" id="v-gate">
+        <div class="gate-v2">
+          <div class="g-col-curve">
+            <div class="lab3">GATE / EXPANDER CURVE · <b id="gateModeLbl">GATE</b></div>
+            <div class="sq-box"><svg id="gateBig" viewBox="0 0 300 300"></svg></div>
+            <div class="gstat slim" id="gateStat"><i class="led"></i><b id="gsT">GATE OPEN · SIGNAL PASSING</b></div>
+          </div>
+
+          <div class="vgr-col">
+            <span>GR</span>
+            <div class="grtrack"><u id="gateGrBig"></u></div>
+            <b id="gateGrVal">-14</b>
+          </div>
+
+          <div class="g-col-ctrl">
+            <div class="modes" id="gateModes"></div>
+            <div class="keyrow4">
+              <div class="dd-wrap">
+                <button class="kbox dd-btn" data-dd="gateKey"><small>KEY SOURCE</small><b id="gKey">SELF ▾</b></button>
+                <div class="dd-menu" id="dd-gateKey"></div>
+              </div>
+              <button class="kbox tg green" data-tog="gate.keyOn" data-on="ON ●" data-off="OFF"><small>KEY FILTER</small><b></b></button>
+              <div class="dd-wrap">
+                <button class="kbox dd-btn" data-dd="gateFlt"><small>FILTER TYPE</small><b id="gFlt">HPF ▾</b></button>
+                <div class="dd-menu" id="dd-gateFlt"></div>
+              </div>
+              <div class="num mini-num" data-ctl="gate.keyFreq" data-min="20" data-max="20000" data-log="1" data-fmt="hz" data-c="cyan"><span class="lab">KEY FREQ</span><b class="val"></b><i class="bar"><u></u></i></div>
+            </div>
+            <div class="row2 t">
+              <div class="num" data-ctl="gate.thr" data-min="-80" data-max="0" data-fmt="db1" data-c="green" data-step="0.5"><span class="lab">THRESHOLD (-80 .. 0 dB)</span><b class="val"></b><i class="bar"><u></u></i></div>
+              <div class="num" data-ctl="gate.range" data-min="3" data-max="60" data-fmt="db1p" data-c="red" data-step="0.5"><span class="lab">RANGE / ATTENUATION</span><b class="val"></b><i class="bar"><u></u></i></div>
+            </div>
+            <div class="row3 t">
+              <div class="num" data-ctl="gate.att" data-min="0" data-max="120" data-fmt="ms" data-c="cyan" data-step="1"><span class="lab">ATTACK</span><b class="val"></b><i class="bar"><u></u></i></div>
+              <div class="num" data-ctl="gate.hold" data-min="2" data-max="2000" data-log="1" data-fmt="ms" data-c="amber"><span class="lab">HOLD</span><b class="val"></b><i class="bar"><u></u></i></div>
+              <div class="num" data-ctl="gate.rel" data-min="5" data-max="4000" data-log="1" data-fmt="ms" data-c="cyan"><span class="lab">RELEASE</span><b class="val"></b><i class="bar"><u></u></i></div>
+            </div>
+          </div>
+
+          <div class="edge-strip">
+            <button class="edge-in green" data-tog="gate.on" data-on="GATE<br>IN ●" data-off="GATE<br>OFF"></button>
+            <div class="grow"></div>
+            <button class="edge-btn cyan" id="keyListen">🎧<br>KEY<br>LISTEN</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===== PEQ (Qu-Pad / dLive Tarzı) ===== -->
+      <div class="view" id="v-peq">
+        <div class="qu-peq">
+          <!-- ÜST: Geniş Grafik + Sarı/Kırmızı 31-Bant RTA + Renkli Eğriler -->
+          <div class="qu-graph-wrap">
+            <div class="qu-rta-lbl" id="peqPeak">RTA Source: CH01 · PEAK: 400 Hz</div>
+            <svg id="peqSvg" viewBox="0 0 800 260" preserveAspectRatio="none"></svg>
+          </div>
+
+          <!-- ALT: Kompakt 3-Satır Matris + Filtre Simgeleri + Hassas Slider + In/Reset -->
+          <div class="qu-ctrl-bar">
+            <!-- Sol: PEQ / RTA Anahtar -->
+            <div class="qu-mode-col">
+              <button class="qu-mtab on" id="btnModePeq" data-tog="eq.on">PEQ</button>
+              <button class="qu-mtab rta" id="btnModeRta" data-tog="rta">RTA</button>
+            </div>
+
+            <!-- Sol Filtre Şekil Simgeleri (Low Shelf / Bell / Low Cut) -->
+            <div class="qu-shape-col" id="shapeLeft">
+              <button class="qu-shp" data-shape="lshelf" title="Low Shelf">
+                <svg viewBox="0 0 28 18"><path d="M2 14 H9 C13 14, 15 4, 19 4 H26" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+              </button>
+              <button class="qu-shp on" data-shape="bell" title="Parametric Bell (Çan)">
+                <svg viewBox="0 0 28 18"><path d="M2 12 H7 C11 12, 12 3, 14 3 C16 3, 17 12, 21 12 H26" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+              </button>
+              <button class="qu-shp" data-shape="lcut" title="Low Cut (HPF)">
+                <svg viewBox="0 0 28 18"><path d="M4 16 L11 5 H26" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+              </button>
+            </div>
+
+            <!-- Orta: 4 Bant x 3 Parametre (FREQ / WIDTH / GAIN) Matrisi -->
+            <div class="qu-matrix" id="quMatrix"></div>
+
+            <!-- Sağ Filtre Şekil Simgeleri (High Shelf / Bell / High Cut) -->
+            <div class="qu-shape-col" id="shapeRight">
+              <button class="qu-shp" data-shape="hshelf" title="High Shelf">
+                <svg viewBox="0 0 28 18"><path d="M2 4 H9 C13 4, 15 14, 19 14 H26" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+              </button>
+              <button class="qu-shp" data-shape="bell2" title="Narrow / Wide Bell">
+                <svg viewBox="0 0 28 18"><path d="M2 6 H7 C11 6, 12 15, 14 15 C16 15, 17 6, 21 6 H26" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+              </button>
+              <button class="qu-shp" data-shape="hcut" title="High Cut (LPF)">
+                <svg viewBox="0 0 28 18"><path d="M2 5 H17 L24 16" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+              </button>
+            </div>
+
+            <!-- Orta-Sağ: Seçili Parametre İçin Büyük Dokunmatik Slider -->
+            <div class="qu-slider-box">
+              <div class="qu-sl-info"><span id="quSlLbl">BAND 2 · FREQ</span><b id="quSlVal">420 Hz</b></div>
+              <div class="qu-sl-track" id="quSlider">
+                <div class="qu-sl-line"><i id="quSlFill"></i></div>
+                <div class="qu-sl-thumb" id="quSlThumb"></div>
+              </div>
+              <div class="qu-sl-hints"><span>Parmakla sürükle</span><span id="quSlBandTag">BAND 2</span></div>
+            </div>
+
+            <!-- En Sağ: PEQ In / Reset / Library -->
+            <div class="qu-right-col">
+              <span class="qu-rtitle">PEQ</span>
+              <button class="qu-inbtn" data-tog="eq.on" data-on="In" data-off="Out">In</button>
+              <button class="qu-rstbtn" id="eqFlat">Reset</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===== COMP ===== -->
+      <div class="view" id="v-comp">
+        <div class="comp-shell">
+          <div class="comp-pages">
+            <!-- PAGE 1/2 -->
+            <div class="cpage on" data-cpage="0">
+              <div class="cp-a">
+                <div class="sc-top3">
+                  <button class="sc-pill" data-tog="comp.scOn" data-on="ON ●" data-off="OFF"><small>SC FILTER</small><b></b></button>
+                  <div class="dd-wrap">
+                    <button class="sc-pill cyan dd-btn" data-dd="scType"><small>TYPE</small><b id="scTypeLbl">HPF ▾</b></button>
+                    <div class="dd-menu" id="dd-scType"></div>
+                  </div>
+                  <div class="dd-wrap">
+                    <button class="sc-pill amber dd-btn" data-dd="scKey"><small>KEY SRC</small><b id="scKeyLbl">SELF ▾</b></button>
+                    <div class="dd-menu" id="dd-scKey"></div>
+                  </div>
+                </div>
+                <svg id="scSvg" viewBox="0 0 200 130" preserveAspectRatio="none"></svg>
+                <div class="num" data-ctl="comp.scFreq" data-min="20" data-max="20000" data-log="1" data-fmt="hz" data-c="green"><span class="lab">SIDECHAIN FILTER FREQ</span><b class="val"></b><i class="bar"><u></u></i></div>
+              </div>
+
+              <div class="cp-b">
+                <div class="lab3">TRANSFER CURVE · <b data-bind="comp.ratio" data-fmt="ratio"></b></div>
+                <div class="sq-box"><svg id="compBig" viewBox="0 0 200 200"></svg></div>
+                <div class="gr-strip">
+                  <span>GR</span>
+                  <svg id="grHist" viewBox="0 0 220 24" preserveAspectRatio="none"></svg>
+                  <b id="grNow">-3.2 dB</b>
+                </div>
+              </div>
+
+              <div class="vgr-col">
+                <span>GR</span>
+                <div class="grtrack"><u id="compGrBig"></u></div>
+                <b id="compGrVal">-3.2</b>
+              </div>
+
+              <div class="cp-c">
+                <div class="kk">
+                  <button class="two am" data-opt="comp.knee" data-val="HARD"></button>
+                  <button class="two cy" data-opt="comp.mode" data-val="COMP"></button>
+                </div>
+                <div class="row3 t">
+                  <div class="num" data-ctl="comp.thr" data-min="-60" data-max="0" data-fmt="db1" data-c="cyan" data-step="0.5"><span class="lab">THRESHOLD</span><b class="val"></b><i class="bar"><u></u></i></div>
+                  <div class="num" data-ctl="comp.ratio" data-min="1" data-max="20" data-log="1" data-fmt="ratio" data-c="cyan"><span class="lab">RATIO</span><b class="val"></b><i class="bar"><u></u></i></div>
+                  <div class="num" data-ctl="comp.makeup" data-min="0" data-max="24" data-fmt="db1p" data-c="green" data-step="0.1"><span class="lab">MAKEUP GAIN</span><b class="val"></b><i class="bar"><u></u></i></div>
+                </div>
+                <div class="row2 t">
+                  <div class="num" data-ctl="comp.att" data-min="0" data-max="120" data-fmt="ms1" data-c="cyan" data-step="0.5"><span class="lab">ATTACK</span><b class="val"></b><i class="bar"><u></u></i></div>
+                  <div class="num" data-ctl="comp.rel" data-min="5" data-max="4000" data-log="1" data-fmt="ms" data-c="cyan"><span class="lab">RELEASE</span><b class="val"></b><i class="bar"><u></u></i></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- PAGE 2/2 -->
+            <div class="cpage" data-cpage="1">
+              <div class="card">
+                <h5 class="cy">DETECTION &amp; ENVELOPE</h5>
+                <div class="lab2">LEVEL SENSING</div>
+                <div class="row2"><button class="chipb" data-opt="comp.det" data-val="PEAK">PEAK</button><button class="chipb" data-opt="comp.det" data-val="RMS">RMS</button></div>
+                <div class="lab2">ENVELOPE CURVE</div>
+                <div class="row2"><button class="chipb" data-opt="comp.env" data-val="LIN">LIN</button><button class="chipb" data-opt="comp.env" data-val="LOG">LOG</button></div>
+                <div class="grow"></div>
+                <button class="btn redo wide" id="compReset">↺ RESET COMPRESSOR</button>
+              </div>
+              <div class="card">
+                <h5 class="am">HOLD &amp; PARALLEL MIX</h5>
+                <div class="num big" data-ctl="comp.hold" data-min="0" data-max="2000" data-fmt="ms" data-c="cyan"><span class="lab">HOLD TIME (0 – 2000 ms)</span><b class="val"></b><i class="bar"><u></u></i></div>
+                <div class="num big" data-ctl="comp.mix" data-min="0" data-max="100" data-fmt="pct" data-c="amber" data-step="1"><span class="lab">PARALLEL MIX (DRY / WET)</span><b class="val"></b><i class="bar"><u></u></i></div>
+              </div>
+              <div class="card">
+                <h5 class="gn">SIDECHAIN KEY SOURCE</h5>
+                <button class="bigbtn cyan" data-opt="comp.key" data-val="SELF">● SELF KEYED (BU KANAL)</button>
+                <div class="row2 g"><button class="chipb" data-opt="comp.key" data-val="CH01">CH 01</button><button class="chipb" data-opt="comp.key" data-val="CH02">CH 02</button><button class="chipb" data-opt="comp.key" data-val="MIX1">MIX 1</button><button class="chipb" data-opt="comp.key" data-val="MIX2">MIX 2</button></div>
+                <button class="btn amber o wide" data-tog="scListen">🎧 SIDECHAIN LISTEN (KEY PAFL)</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="edge-strip">
+            <button class="edge-in amber" data-tog="comp.on" data-on="COMP<br>IN ●" data-off="COMP<br>OFF"></button>
+            <div class="page-ind"><small>PAGE</small><b id="compPageLbl">1 / 2</b></div>
+            <div class="grow"></div>
+            <button class="edge-nav" id="compPrev">◂</button>
+            <button class="edge-nav" id="compNext">▸</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===== SENDS ===== -->
+      <div class="view" id="v-sends">
+        <div class="sends-wrap">
+          <div class="sbox">
+            <div class="sh"><b>AUX / BUS 1–6 SENDS (STAGE MONITORS &amp; SUBGROUPS)</b><small>TAP POINT + LEVEL + ON</small></div>
+            <div id="busRows"></div>
+          </div>
+          <div class="sbox fx">
+            <div class="sh"><b>FX 1–4 SENDS (INTERNAL EFFECTS ROUTING)</b><small>POST-FADER DEFAULT</small></div>
+            <div id="fxRows"></div>
+            <div class="row2 b2"><button class="btn cyan o">🎚 SENDS ON FADER<small>Tüm Kanalları Tek Bus Üzerinden Miksle</small></button><button class="btn flat">⇄ BUS LINK PAN: CENTER<small>Çiftli Stereo Bus (1–2 / 3–4) Pan Dengesi</small></button></div>
+          </div>
+        </div>
+      </div>
+	  <!-- ===== AUTOMIX ===== -->
+      <div class="view" id="v-automix"></div>
+
+    </section>
+
+    <!-- ===== FADER BANKASI ===== -->
+    <section id="bank">
+      <div class="strips" id="strips"></div>
+    </section>
+  </main>
+
+  <!-- ============ SOL ALT RAF: katmanlar ============ -->
+  <aside id="railBot" class="rail">
+    <button class="rb cyan on" data-layer="inputs">INPUTS</button>
+    <button class="rb" data-layer="mix">MIX</button>
+    <button class="rb" data-layer="fx">FX</button>
+    <button class="rb purple" data-layer="mg">MG</button>
+    <button class="rb amber" data-layer="dca">DCAs</button>
+    <button class="rb dim" data-layer="c1">CUSTOM 1</button>
+    <button class="rb dim" data-layer="c2">CUSTOM 2</button>
+    <button class="rb dim" data-layer="c3">CUSTOM 3</button>
+    <div class="grow"></div>
+    <button class="rb cyan o2" id="clrPafl">CLR<br>PAFL</button>
+    <button class="rb red o2" id="safeMute">SAFE<br>MUTE</button>
+  </aside>
+
+  <!-- ============ SAĞ ÜST: MAIN LR & FX / BUS SEÇİCİ (DSP HİZASI) ============ -->
+  <aside id="masterTop">
+    <div class="mtop">
+      <button class="mainsel on" id="mainSel">MAIN LR</button>
+    </div>
+    <div class="mgrid" id="mGrid"></div>
+    <div class="mrow">
+      <button class="mbtn amber" id="sendsFdr">SENDS ON FADER</button>
+    </div>
+  </aside>
+
+  <!-- ============ SAĞ ALT: BAĞIMSIZ MASTER / SEND FADER ============ -->
+  <aside id="master" data-mtype="main">
+    <div class="mf-badge" id="mfBadge">MAIN LR · STEREO</div>
+    <button class="mbtn mf-mute" id="mMute">MUTE</button>
+    <div class="mfader">
+      <div class="m-left">
+        <div class="m-badges">
+          <span class="dcasq" title="DCA Group">DCA</span>
+          <span class="mgsq" title="Mute Group">MG</span>
+        </div>
+        <div class="mscale" id="mScale"></div>
+      </div>
+      <div class="ftrack master" id="mTrack">
+        <div class="lr-inner" id="lrBars">
+          <i id="mmL"></i>
+          <i id="mmR"></i>
+        </div>
+        <div class="cap" id="mCap"><i></i></div>
+      </div>
+      <div class="mgr" id="mSideInfo">
+        <div class="grtrack" title="Compressor GR"><u id="mGr"></u></div>
+        <span class="gsq on" title="Gate">G</span>
+        <span class="vlab" id="mfVlab">MAIN LR</span>
+      </div>
+    </div>
+    <div class="mread" id="mRead">0.0 dB · LR</div>
+  </aside>
+
+  
+  <!-- ============ ROUTING & I/O PATCH + CUSTOM KATMAN MODÜLÜ ============ -->
+  <section id="routingScreen" class="hidden">
+    <!-- Sol Üst Raf: Ana Routing Modları -->
+    <aside class="rt-rail-top rail">
+      <button class="rb cyan on" data-rtab="io">I/O<br>PATCH</button>
+      <button class="rb" data-rtab="custom">CUSTOM<br>LAYER</button>
+      <button class="rb" data-rtab="groups">DCA /<br>MUTE GRP</button>
+    </aside>
+
+    <!-- Sol Alt Raf: Seçili Moda Göre Dinamik Değişen Alt Seçenekler -->
+    <aside class="rt-rail-bot rail" id="rtBotRail"></aside>
+
+    <!-- Orta Çalışma Alanı (Sağdaki MAIN LR & FX/BUS paneli açık kalır) -->
+    <div class="rt-center" id="rtCenter"></div>
+  </section>
+  
+  <!-- ============ FX RACK MODÜLÜ (MEVCUT FX SEKMESİ) ============ -->
+  <section id="fxScreen" class="hidden"></section>
+  
+  <!-- ============ SCENES & CUE FLOW MODÜLÜ ============ -->
+  <section id="scenesScreen" class="hidden"></section>
+  
+  <!-- ============ TOOLS (KAYIT & MINI PLAYER + SAHA ARAÇLARI) ============ -->
+  <section id="toolsScreen" class="hidden"></section>
+
+  <!-- ============ SETUP & ACCESS (NETWORK, ACCESS LOCKS, SYSTEM, BACKUP) ============ -->
+  <section id="settingsScreen" class="hidden"></section>
+
+  <!-- ============ DİĞER EKRANLAR (YEDEK PLACEHOLDER) ============ -->
+  <section id="placeholder" class="hidden">
+    <div class="phbox"><div class="phtitle" id="phTitle">FX</div><p id="phText">Bu ekranın tasarımı hazır; kodlaması bir sonraki adımda eklenecek.</p><button class="btn cyan" id="phBack">◀ PROCESSING'E DÖN</button></div>
+  </section>
+
+  <!-- ============ MİKSER SEÇİM PENCERESİ ============ -->
+  <div id="modal" class="hidden">
+    <div class="mwin">
+      <div class="mhead"><b>NEXTGEN MIX · MİKSER SEÇİMİ &amp; AĞ BAĞLANTISI</b><button class="x" id="mClose">✕</button></div>
+      <div class="mtabs" id="mTabs">
+        <button class="on" data-f="all">TÜM MİKSERLER</button><button data-f="bm">BEHRINGER / MIDAS</button><button data-f="ah">ALLEN &amp; HEATH</button><button data-f="saved">KAYITLI CİHAZLAR</button>
+      </div>
+      <div class="devs" id="devs"></div>
+      <div class="manual">
+        <h6>MANUEL IP BAĞLANTISI &amp; OTOMATİK AĞ TARAMA</h6>
+        <div class="mrow2">
+          <label>MİKSER IP ADRESİ:<input id="ipIn" value="192.168.1.54" inputmode="decimal"></label>
+          <label>PORT / PROTOKOL:<div class="ro" id="portRo">10024 · OSC</div></label>
+          <button class="btn amber" id="btnScan">🔍 AĞI TARA</button>
+          <button class="btn green" id="btnConn">⚡ BAĞLAN</button>
+        </div>
+        <div class="mstat" id="mStat"><i class="led"></i><span>Durum: <b>Behringer XR18 (Firmware 1.22)</b> ile çift yönlü senkronizasyon aktif · Gecikme: <b>2 ms</b></span></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+</div>
+<script src="modules/state.js"></script>
+<script src="modules/osc.js"></script>
+<script src="modules/mixer-bridge.js"></script>
+<script src="modules/routing.js"></script>
+<script src="modules/processing.js"></script>
+<script src="modules/fx.js"></script>
+<script src="modules/scenes.js"></script>
+<script src="modules/tools.js"></script>
+<script src="modules/settings.js"></script>
+
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
+</script>
+</body>
+</html>

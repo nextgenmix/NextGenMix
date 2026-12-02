@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">NextGen Mix</string>
+    <string name="title_activity_main">NextGen Mix</string>
+    <string name="package_name">com.nextgenmix.controller</string>
+    <string name="custom_url_scheme">com.nextgenmix.controller</string>
+</resources>

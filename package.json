@@ -1,0 +1,20 @@
+{
+  "name": "nextgen-mix",
+  "version": "1.0.0",
+  "description": "NextGen Mix — XR18 tablet kontrol (Android)",
+  "private": true,
+  "scripts": {
+    "cap:sync": "npx cap sync android",
+    "cap:open": "npx cap open android",
+    "www:serve": "npx --yes serve www -p 4173"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/app": "^6.0.2",
+    "@capacitor/core": "^6.2.0",
+    "@capacitor/status-bar": "^6.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.0"
+  }
+}

@@ -1,0 +1,47 @@
+/* NextGen Mix — minimal service worker (cache shell for offline / install) */
+const CACHE = 'ngmix-shell-v1';
+const SHELL = [
+  './',
+  './index.html',
+  './manifest.json',
+  './style.css',
+  './modules/state.js',
+  './modules/routing.css',
+  './modules/routing.js',
+  './modules/processing.js',
+  './modules/fx.css',
+  './modules/fx.js',
+  './modules/scenes.css',
+  './modules/scenes.js',
+  './modules/tools.css',
+  './modules/tools.js',
+  './modules/settings.css',
+  './modules/settings.js',
+  './icons/icon.svg',
+  './icons/icon-192.png',
+  './icons/icon-512.png'
+];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (e) => {
+  e.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))
+    ).then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  e.respondWith(
+    caches.match(req).then((hit) => hit || fetch(req).then((res) => {
+      const copy = res.clone();
+      caches.open(CACHE).then((c) => c.put(req, copy));
+      return res;
+    }).catch(() => caches.match('./index.html')))
+  );
+});
