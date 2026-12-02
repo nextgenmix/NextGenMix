@@ -1,8 +1,6 @@
 /* =========================================================
    NEXTGEN MIX · modules/mixer-bridge.js
-   Tablet ↔ XR18 bağlantı katmanı
-   - DEMO: UI test (OSC yok)
-   - UDP: Capacitor native plugin ile gerçek mikser
+   Tablet ↔ XR18 bağlantı katmanı (Native Java UDP Köprülü)
    ========================================================= */
 (() => {
 'use strict';
@@ -11,6 +9,12 @@ const $ = NG.$ || ((s, r = document) => r.querySelector(s));
 
 const DEFAULT_PORT = 10024;
 const XREMOTE_MS = 8000;
+
+function uint8ToBase64(u8) {
+  let bin = '';
+  for (let i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
+  return btoa(bin);
+}
 
 NG.MixerBridge = {
   mode: 'demo',          // 'demo' | 'udp'
@@ -31,17 +35,40 @@ NG.MixerBridge = {
   },
 
   async init() {
-    // Capacitor UDP plugin varsa kullan (eklenti adını tek yerden yönet)
     const cap = window.Capacitor;
-    if (cap && cap.Plugins && (cap.Plugins.UdpSocket || cap.Plugins.NGUdp)) {
-      this._udp = cap.Plugins.UdpSocket || cap.Plugins.NGUdp;
+    if (window.NativeUdp) {
+      // MainActivity.java içindeki doğrudan Android DatagramSocket köprüsü
+      this._udp = {
+        send: async ({ address, port, packet }) => {
+          window.NativeUdp.sendBase64(address, port, uint8ToBase64(packet));
+        }
+      };
       this.mode = 'udp';
-      console.info('[NG] UDP transport hazır');
+      console.info('[NG] Native Android UDP köprüsü hazır');
+    } else if (cap && cap.Plugins && (cap.Plugins.UdpSocket || cap.Plugins.NGUdp)) {
+      const plugin = cap.Plugins.UdpSocket || cap.Plugins.NGUdp;
+      this._udp = {
+        create: plugin.create ? (opts) => plugin.create(opts) : null,
+        send: ({ address, port, packet }) => plugin.send({ address, port, data: Array.from(packet) })
+      };
+      this.mode = 'udp';
+      console.info('[NG] Capacitor UDP plugin hazır');
     } else {
       this.mode = 'demo';
-      console.info('[NG] DEMO mod — gerçek OSC için Capacitor UDP eklentisi gerekir');
+      console.info('[NG] DEMO mod — tarayıcı ortamı');
     }
     this._loadSaved();
+
+    // XR18'den gelen geri bildirim paketlerini dinle
+    window.onNativeOscPacket = (b64) => {
+      try {
+        const bin = atob(b64);
+        const u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        const msg = NG.oscParse ? NG.oscParse(u8) : null;
+        if (msg) this._emit('message', msg);
+      } catch (_) {}
+    };
   },
 
   _loadSaved() {
@@ -75,9 +102,8 @@ NG.MixerBridge = {
 
     try {
       if (this._udp && this._udp.create) {
-        await this._udp.create({ port: 0 }); // ephemeral local port
+        await this._udp.create({ port: 0 });
       }
-      // xinfo / info ile canlılık
       await this.send('/xinfo', []);
       this.connected = true;
       this._emit('status', { connected: true, mode: 'udp', host: this.host, port: this.port });
@@ -98,7 +124,6 @@ NG.MixerBridge = {
 
   _startXremote() {
     this._stopXremote();
-    // XR18: /xremote aboneliği ~10 sn; periyodik yenile
     const tick = () => {
       if (!this.connected) return;
       this.send(NG.xr18.paths.xremote(), []);
@@ -111,10 +136,6 @@ NG.MixerBridge = {
     this._xremoteTimer = null;
   },
 
-  /**
-   * @param {string} address
-   * @param {Array<{type:string,value:any}>} args
-   */
   async send(address, args = []) {
     const packet = NG.oscBuild(address, args);
     if (this.mode === 'demo') {
@@ -122,12 +143,10 @@ NG.MixerBridge = {
       return;
     }
     if (!this._udp) throw new Error('UDP plugin yok');
-    // Plugin API beklenen şekil (adapter): send({ address, port, data: number[] })
-    const data = Array.from(packet);
     await this._udp.send({
       address: this.host,
       port: this.port,
-      data
+      packet
     });
     this._emit('sent', { address, args });
   },
@@ -138,7 +157,6 @@ NG.MixerBridge = {
     return this.send(NG.xr18.paths.fader(chIndex), [{ type: 'f', value: n }]);
   },
   setMute(chIndex, muted) {
-    // XR18: on=1 ses açık, on=0 mute
     return this.send(NG.xr18.paths.mute(chIndex), [{ type: 'i', value: muted ? 0 : 1 }]);
   },
   setLrDb(db) {
@@ -146,7 +164,6 @@ NG.MixerBridge = {
     return this.send(NG.xr18.paths.lr(), [{ type: 'f', value: n }]);
   },
   setPan(chIndex, pan01) {
-    // 0..1 sol..sağ (UI pan -100..100 ise dönüştür)
     const v = typeof pan01 === 'number' && Math.abs(pan01) > 1
       ? (pan01 + 100) / 200
       : pan01;
@@ -154,7 +171,16 @@ NG.MixerBridge = {
   }
 };
 
-// Otomatik init (DOM hazır olunca)
+// Geriye dönük uyumluluk için NG.sendOsc kısayolu
+NG.sendOsc = function(address, ...args) {
+  const formatted = args.map(v => {
+    if (typeof v === 'string') return { type: 's', value: v };
+    if (Number.isInteger(v)) return { type: 'i', value: v };
+    return { type: 'f', value: Number(v) };
+  });
+  return NG.MixerBridge.send(address, formatted);
+};
+
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', () => NG.MixerBridge.init());
 } else {

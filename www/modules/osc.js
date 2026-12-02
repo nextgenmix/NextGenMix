@@ -121,4 +121,75 @@ NG.xr18 = {
     xinfo: () => `/xinfo`,
   }
 };
+/* === ANDROID NATIVE UDP BRIDGE (XR18 / X32 DIRECT) === */
+(function () {
+  if (!window.NativeUdp) return;
+
+  function toBase64(uint8) {
+    let bin = "";
+    for (let i = 0; i < uint8.length; i++) bin += String.fromCharCode(uint8[i]);
+    return btoa(bin);
+  }
+
+  function packOsc(address, args = []) {
+    const pad4 = (n) => (4 - (n % 4)) % 4;
+    const enc = new TextEncoder();
+    const parts = [];
+
+    const addrBytes = enc.encode(address + "\0");
+    parts.push(addrBytes, new Uint8Array(pad4(addrBytes.length)));
+
+    let tags = ",";
+    const argParts = [];
+    for (const a of args) {
+      if (typeof a === "number") {
+        if (Number.isInteger(a)) {
+          tags += "i";
+          const b = new ArrayBuffer(4);
+          new DataView(b).setInt32(0, a, false);
+          argParts.push(new Uint8Array(b));
+        } else {
+          tags += "f";
+          const b = new ArrayBuffer(4);
+          new DataView(b).setFloat32(0, a, false);
+          argParts.push(new Uint8Array(b));
+        }
+      } else if (typeof a === "string") {
+        tags += "s";
+        const sb = enc.encode(a + "\0");
+        argParts.push(sb, new Uint8Array(pad4(sb.length)));
+      }
+    }
+
+    const tagBytes = enc.encode(tags + "\0");
+    parts.push(tagBytes, new Uint8Array(pad4(tagBytes.length)), ...argParts);
+
+    const total = parts.reduce((s, p) => s + p.length, 0);
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const p of parts) {
+      out.set(p, offset);
+      offset += p.length;
+    }
+    return out;
+  }
+
+  const origSend = window.NG && window.NG.sendOsc;
+  window.NG = window.NG || {};
+  window.NG.sendOsc = function (address, ...args) {
+    const net = window.NG.S && window.NG.S.settings && window.NG.S.settings.network;
+    const host = net ? net.ipOctets.join(".") : "192.168.1.54";
+    const port = net ? Number(net.port) || 10024 : 10024;
+    const pkt = packOsc(address, args);
+    window.NativeUdp.sendBase64(host, port, toBase64(pkt));
+    if (typeof origSend === "function") origSend(address, ...args);
+  };
+
+  setInterval(() => {
+    const net = window.NG.S && window.NG.S.settings && window.NG.S.settings.network;
+    if (net && net.connected) {
+      window.NG.sendOsc("/xremote");
+    }
+  }, 8000);
+
 })();
