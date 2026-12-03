@@ -21,7 +21,7 @@ NG.TAPS = ['PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD', 'SUBGRP'];
 NG.mkCh = function(i, o = {}) {
   const isAux18 = i >= 16;
   const ch = {
-    name: 'CH ' + String(i + 1).padStart(2, '0'), icon: '', color: null, db: 0, mute: false, pafl: false,
+    name: 'CH ' + String(i + 1).padStart(2, '0'), icon: '', color: null, db: 0, mute: false, pafl: false, lrAssign: true,
     mg: [0, 0, 0, 0], dca: [0, 0, 0, 0], pan: 0, gain: 22 + (i % 5) * 2, trim: 0,
     v48: false, phase: false, lc: true, lcFreq: 100, src: 'LOCAL XLR', link: false,
     auxIn: isAux18, usbStereo: isAux18,
@@ -79,22 +79,32 @@ NG.S = {
 NG.G = {
   rta: true, safe: false, scListen: false, sendsFdr: false,
   mTarget: 'main',
+  lastSendTarget: 'bus0',
   mdb: 0, mmute: false, mpafl: false,
   fxDb: [-4, -6, -8, -10], fxMute: [false, false, false, false], fxPafl: [false, false, false, false],
-  busDb: [0, -2, -3, -4, 0, -2], busMute: [false, false, false, false, false, false], busPafl: [false, false, false, false, false, false]
+  busDb: [0, -2, -3, -4, 0, -2], busMute: [false, false, false, false, false, false], busPafl: [false, false, false, false, false, false],
+  dcaDb: [0, 0, 0, 0], dcaMute: [false, false, false, false], dcaNames: ['VOKAL DCA', 'MÜZİK DCA', 'EFEKT DCA', 'KONUŞMA DCA'],
+  mgMute: [false, false, false, false], mgNames: ['MUTE GRP 1', 'MUTE GRP 2', 'MUTE GRP 3', 'MUTE GRP 4']
 };
 
 NG.cur = () => NG.S.ch[NG.S.sel];
 NG.chCode = i => i >= 16 ? 'AUX' + (i - 15) : 'CH' + String(i + 1).padStart(2, '0');
 
 NG.getFaderMeta = function(id) {
+  const bridge = NG.MixerBridge;
   if (id === 'main') {
     return {
       id: 'main', kind: 'main', code: 'MAIN', name: 'MAIN LR', icon: '👑', color: '#1ec8ff',
       getDb: () => NG.G.mdb,
-      setDb: v => { NG.G.mdb = v; },
+      setDb: v => {
+        NG.G.mdb = v;
+        if (bridge) bridge.setStripFader('main', 0, v);
+      },
       getMute: () => NG.G.mmute,
-      toggleMute: () => { NG.G.mmute = !NG.G.mmute; },
+      toggleMute: () => {
+        NG.G.mmute = !NG.G.mmute;
+        if (bridge) bridge.setStripMute('main', 0, NG.G.mmute);
+      },
       getPafl: () => NG.G.mpafl,
       togglePafl: () => { NG.G.mpafl = !NG.G.mpafl; }
     };
@@ -103,37 +113,122 @@ NG.getFaderMeta = function(id) {
   const idx = +idxStr;
   if (type === 'ch') {
     const c = NG.S.ch[idx];
+    const isSendsMode = () => !!(NG.G.mTarget && NG.G.mTarget !== 'main');
+    const getSendRef = () => {
+      if (NG.G.mTarget.startsWith('bus')) {
+        const bi = +NG.G.mTarget.slice(3);
+        return { ref: c.sends.bus[bi], num: bi + 1, label: 'B' + (bi + 1) };
+      }
+      const fi = +NG.G.mTarget.slice(2);
+      return { ref: c.sends.fx[fi], num: 7 + fi, label: 'F' + (fi + 1) };
+    };
     return {
       id, kind: 'ch', chIdx: idx, code: NG.chCode(idx), name: c.name, icon: c.icon,
       color: c.color || (idx >= 16 ? '#c97aff' : '#2ee673'),
-      getDb: () => c.db,
-      setDb: v => { c.db = v; NG.S.sel = idx; },
-      getMute: () => c.mute,
-      toggleMute: () => { c.mute = !c.mute; },
+      getDb: () => isSendsMode() ? getSendRef().ref.db : c.db,
+      setDb: v => {
+        NG.S.sel = idx;
+        if (isSendsMode()) {
+          const s = getSendRef();
+          s.ref.db = v;
+          if (idx >= 16 && NG.S.ch[16] && NG.S.ch[17]) {
+            const other = idx === 16 ? NG.S.ch[17] : NG.S.ch[16];
+            if (s.num <= 6) other.sends.bus[s.num - 1].db = v;
+            else other.sends.fx[s.num - 7].db = v;
+          }
+          if (bridge) bridge.setSendLevel(idx, s.num, v);
+          return;
+        }
+        c.db = v;
+        if (idx >= 16 && NG.S.ch[16] && NG.S.ch[17]) {
+          NG.S.ch[16].db = v;
+          NG.S.ch[17].db = v;
+        }
+        if (bridge) bridge.setStripFader('ch', idx, v);
+      },
+      getMute: () => isSendsMode() ? !getSendRef().ref.on : c.mute,
+      toggleMute: () => {
+        if (isSendsMode()) {
+          const s = getSendRef();
+          s.ref.on = !s.ref.on;
+          if (bridge) bridge.setSendOn(idx, s.num, s.ref.on);
+          return;
+        }
+        c.mute = !c.mute;
+        if (idx >= 16 && NG.S.ch[16] && NG.S.ch[17]) {
+          NG.S.ch[16].mute = c.mute;
+          NG.S.ch[17].mute = c.mute;
+        }
+        if (bridge) bridge.setStripMute('ch', idx, c.mute);
+      },
       getPafl: () => c.pafl,
       togglePafl: () => { c.pafl = !c.pafl; }
     };
   }
   if (type === 'bus') {
     return {
-      id, kind: 'bus', code: 'BUS' + (idx + 1), name: NG.BUS_NAMES[idx], icon: '🔊', color: '#ff9f1c',
+      id, kind: 'bus', busIdx: idx, code: 'BUS' + (idx + 1), name: NG.BUS_NAMES[idx], icon: '🔊', color: '#ff9f1c',
       getDb: () => NG.G.busDb[idx],
-      setDb: v => { NG.G.busDb[idx] = v; },
+      setDb: v => {
+        NG.G.busDb[idx] = v;
+        if (bridge) bridge.setStripFader('bus', idx, v);
+      },
       getMute: () => NG.G.busMute[idx],
-      toggleMute: () => { NG.G.busMute[idx] = !NG.G.busMute[idx]; },
+      toggleMute: () => {
+        NG.G.busMute[idx] = !NG.G.busMute[idx];
+        if (bridge) bridge.setStripMute('bus', idx, NG.G.busMute[idx]);
+      },
       getPafl: () => NG.G.busPafl[idx],
       togglePafl: () => { NG.G.busPafl[idx] = !NG.G.busPafl[idx]; }
     };
   }
   if (type === 'fx') {
     return {
-      id, kind: 'fx', code: 'FX' + (idx + 1), name: NG.FX_NAMES[idx][0], icon: '✨', color: '#c97aff',
+      id, kind: 'fx', fxIdx: idx, code: 'FX' + (idx + 1), name: NG.FX_NAMES[idx][0], icon: '✨', color: '#c97aff',
       getDb: () => NG.G.fxDb[idx],
-      setDb: v => { NG.G.fxDb[idx] = v; },
+      setDb: v => {
+        NG.G.fxDb[idx] = v;
+        if (bridge) bridge.setStripFader('fx', idx, v);
+      },
       getMute: () => NG.G.fxMute[idx],
-      toggleMute: () => { NG.G.fxMute[idx] = !NG.G.fxMute[idx]; },
+      toggleMute: () => {
+        NG.G.fxMute[idx] = !NG.G.fxMute[idx];
+        if (bridge) bridge.setStripMute('fx', idx, NG.G.fxMute[idx]);
+      },
       getPafl: () => NG.G.fxPafl[idx],
       togglePafl: () => { NG.G.fxPafl[idx] = !NG.G.fxPafl[idx]; }
+    };
+  }
+  if (type === 'dca') {
+    return {
+      id, kind: 'dca', dcaIdx: idx, code: 'DCA' + (idx + 1), name: NG.G.dcaNames[idx] || ('DCA ' + (idx + 1)), icon: '🎚', color: '#ff9f1c',
+      getDb: () => NG.G.dcaDb[idx],
+      setDb: v => {
+        const prev = NG.G.dcaDb[idx];
+        NG.G.dcaDb[idx] = v;
+        if (bridge) bridge.setDcaFader(idx, prev, v);
+      },
+      getMute: () => NG.G.dcaMute[idx],
+      toggleMute: () => {
+        NG.G.dcaMute[idx] = !NG.G.dcaMute[idx];
+        if (bridge) bridge.setDcaMute(idx, NG.G.dcaMute[idx]);
+      },
+      getPafl: () => false,
+      togglePafl: () => {}
+    };
+  }
+  if (type === 'mg') {
+    return {
+      id, kind: 'mg', mgIdx: idx, code: 'MG' + (idx + 1), name: NG.G.mgNames[idx] || ('MUTE GRP ' + (idx + 1)), icon: '🔇', color: '#c97aff',
+      getDb: () => NG.G.mgMute[idx] ? -100 : 0,
+      setDb: () => {},
+      getMute: () => NG.G.mgMute[idx],
+      toggleMute: () => {
+        NG.G.mgMute[idx] = !NG.G.mgMute[idx];
+        if (bridge) bridge.setMuteGroup(idx, NG.G.mgMute[idx]);
+      },
+      getPafl: () => false,
+      togglePafl: () => {}
     };
   }
   return null;
@@ -163,7 +258,8 @@ NG.FMT = {
   db1p: (v, p) => (p.endsWith('makeup') && v > 0 ? '+' : '') + v.toFixed(1) + ' dB',
   thr: v => 'THR ' + Math.round(v) + 'dB', hz: NG.hz, ms: v => (v < 10 ? v.toFixed(1) : Math.round(v)) + ' ms', ms1: v => v.toFixed(1) + ' ms',
   ratio: v => v.toFixed(1) + ' : 1', pct: v => Math.round(v) + ' %', q: v => v.toFixed(2) + ' Q',
-  panv: v => v === 0 ? 'CENTER' : (v < 0 ? 'L' + Math.abs(Math.round(v)) : 'R' + Math.round(v)),
+  panv: v => v === 0 ? '0' : (v < 0 ? 'L ' + Math.abs(Math.round(v)) : 'R ' + Math.round(v)),
+  pan0: v => Math.round(v) === 0 ? '0' : (v < 0 ? 'L ' + Math.abs(Math.round(v)) : 'R ' + Math.round(v)),
   pans: v => String(Math.round(v)),
 };
 NG.toT = (v, a, b, log) => log ? Math.log(v / a) / Math.log(b / a) : (v - a) / (b - a);

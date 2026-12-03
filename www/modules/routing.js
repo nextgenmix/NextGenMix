@@ -55,11 +55,13 @@ function renderBotRail() {
     });
     $('#rtMacroAnalog', rail).onclick = () => {
       S.ch.forEach(c => c.src = 'LOCAL XLR');
+      if (NG.MixerBridge) NG.MixerBridge.setAllChannelsInputSource(false);
       NG.renderRouting();
       if (NG.renderAll) NG.renderAll();
     };
     $('#rtMacroVsc', rail).onclick = () => {
       S.ch.forEach(c => c.src = 'USB B');
+      if (NG.MixerBridge) NG.MixerBridge.setAllChannelsInputSource(true);
       NG.renderRouting();
       if (NG.renderAll) NG.renderAll();
     };
@@ -105,9 +107,12 @@ function renderBotRail() {
       NG.renderRouting();
     });
     $('#rtClearGrp', rail).onclick = () => {
-      S.ch.forEach(c => {
+      S.ch.forEach((c, idx) => {
         if (S.rt.grpSub === 'dca') c.dca = [0, 0, 0, 0];
-        else c.mg = [0, 0, 0, 0];
+        else {
+          c.mg = [0, 0, 0, 0];
+          if (NG.MixerBridge) NG.MixerBridge.setChMuteGroups(idx, c.mg);
+        }
       });
       NG.renderRouting();
       if (NG.renderAll) NG.renderAll();
@@ -230,12 +235,13 @@ function renderInputList(body) {
 
     $$('.rt-ptbtn', row).forEach(b => b.onclick = () => {
       const nextSrc = b.dataset.s;
-      if (isAux18 && nextSrc === 'USB B') {
-        S.ch[16].src = 'USB B';
-        S.ch[17].src = 'USB B';
+      if (isAux18) {
+        S.ch[16].src = nextSrc;
+        S.ch[17].src = nextSrc;
       } else {
         c.src = nextSrc;
       }
+      if (NG.MixerBridge) NG.MixerBridge.setInputSource(i, nextSrc === 'USB B');
       NG.renderRouting();
       if (NG.renderAll) NG.renderAll();
     });
@@ -267,7 +273,9 @@ function renderInputMatrix(body) {
   wrap.innerHTML = `<table class="rt-xtable"><thead>${head}</thead><tbody>${rows}</tbody></table>`;
   $$('.rt-xcell', wrap).forEach(cell => cell.onclick = () => {
     const r = +cell.dataset.r;
-    S.ch[r].src = S.rt.ioPort === 'usb' ? 'USB B' : 'LOCAL XLR';
+    const isUsb = S.rt.ioPort === 'usb';
+    S.ch[r].src = isUsb ? 'USB B' : 'LOCAL XLR';
+    if (NG.MixerBridge) NG.MixerBridge.setInputSource(r, isUsb);
     NG.renderRouting();
     if (NG.renderAll) NG.renderAll();
   });
@@ -278,9 +286,9 @@ function renderOutputList(body) {
   const grid = document.createElement('div');
   grid.className = 'rt-io-grid';
   const outs = [
-    ...BUS_NAMES.map((n, k) => ({ out: `AUX OUT ${k + 1} (XLR)`, src: `BUS ${k + 1} · ${n}`, tap: 'POST-FD' })),
-    { out: 'MAIN OUT L (XLR)', src: 'MAIN LR · LEFT', tap: 'POST-FD' },
-    { out: 'MAIN OUT R (XLR)', src: 'MAIN LR · RIGHT', tap: 'POST-FD' }
+    ...BUS_NAMES.map((n, k) => ({ auxNum: k + 1, out: `AUX OUT ${k + 1} (XLR)`, src: `BUS ${k + 1} · ${n}`, tap: 'POST-FD' })),
+    { auxNum: 0, out: 'MAIN OUT L (XLR)', src: 'MAIN LR · LEFT', tap: 'POST-FD' },
+    { auxNum: 0, out: 'MAIN OUT R (XLR)', src: 'MAIN LR · RIGHT', tap: 'POST-FD' }
   ];
   outs.forEach(o => {
     const row = document.createElement('div');
@@ -290,7 +298,9 @@ function renderOutputList(body) {
       <div class="rt-io-sw"><button class="rt-ptbtn on-xlr">${o.tap}</button></div>`;
     row.querySelector('button').onclick = e => {
       const idx = TAPS.indexOf(e.target.textContent);
-      e.target.textContent = TAPS[(idx + 1) % TAPS.length];
+      const nextTap = TAPS[(idx + 1) % TAPS.length];
+      e.target.textContent = nextTap;
+      if (o.auxNum > 0 && NG.MixerBridge) NG.MixerBridge.setAuxOutTap(o.auxNum, nextTap);
     };
     grid.appendChild(row);
   });
@@ -300,15 +310,19 @@ function renderOutputList(body) {
 function renderUsbList(body) {
   const grid = document.createElement('div');
   grid.className = 'rt-io-grid';
+  const USB_TAPS = ['ANALOG PRE', 'INPUT', 'PRE-EQ', 'POST-EQ', 'PRE-FADER', 'POST-FADER'];
   for (let i = 0; i < 18; i++) {
     const c = S.ch[i];
+    const tapIdx = typeof c.usbTapIdx === 'number' ? c.usbTapIdx : 0;
     const row = document.createElement('div');
     row.className = 'rt-io-row';
     row.innerHTML = `
       <div class="rt-io-ch"><b>USB ${String(i + 1).padStart(2, '0')}</b><span>${chCode(i)} · ${c.name}</span></div>
-      <div class="rt-io-sw"><button class="rt-ptbtn on-usb">ANALOG PRE-EQ</button></div>`;
+      <div class="rt-io-sw"><button class="rt-ptbtn on-usb">${USB_TAPS[tapIdx]}</button></div>`;
     row.querySelector('button').onclick = e => {
-      e.target.textContent = e.target.textContent === 'ANALOG PRE-EQ' ? 'POST-FADER' : 'ANALOG PRE-EQ';
+      c.usbTapIdx = ((typeof c.usbTapIdx === 'number' ? c.usbTapIdx : 0) + 1) % USB_TAPS.length;
+      e.target.textContent = USB_TAPS[c.usbTapIdx];
+      if (NG.MixerBridge) NG.MixerBridge.setUsbSendTap(i + 1, c.usbTapIdx);
     };
     grid.appendChild(row);
   }
@@ -464,6 +478,7 @@ function renderGroupsScreen(center) {
       row.onclick = e => {
         if (e.target.closest('.rt-gbtn')) return;
         arr[qIdx] ^= 1;
+        if (!isDca && NG.MixerBridge) NG.MixerBridge.setChMuteGroups(i, c.mg);
         NG.renderRouting();
         if (NG.renderAll) NG.renderAll();
       };
@@ -472,6 +487,7 @@ function renderGroupsScreen(center) {
     $$('.rt-gbtn', row).forEach(b => b.onclick = e => {
       e.stopPropagation();
       arr[+b.dataset.k] ^= 1;
+      if (!isDca && NG.MixerBridge) NG.MixerBridge.setChMuteGroups(i, c.mg);
       NG.renderRouting();
       if (NG.renderAll) NG.renderAll();
     });

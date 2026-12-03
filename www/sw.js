@@ -1,11 +1,14 @@
-/* NextGen Mix — minimal service worker (cache shell for offline / install) */
-const CACHE = 'ngmix-shell-v1';
+/* NextGen Mix — service worker (network-first, offline shell fallback) */
+const CACHE = 'ngmix-shell-v20';
 const SHELL = [
   './',
   './index.html',
   './manifest.json',
   './style.css',
   './modules/state.js',
+  './modules/osc.js',
+  './modules/drivers/xr18-driver.js',
+  './modules/mixer-bridge.js',
   './modules/routing.css',
   './modules/routing.js',
   './modules/processing.js',
@@ -38,10 +41,12 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   e.respondWith(
-    caches.match(req).then((hit) => hit || fetch(req).then((res) => {
-      const copy = res.clone();
-      caches.open(CACHE).then((c) => c.put(req, copy));
+    fetch(req).then((res) => {
+      if (res && res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(req, copy));
+      }
       return res;
-    }).catch(() => caches.match('./index.html')))
+    }).catch(() => caches.match(req).then((hit) => hit || caches.match('./index.html')))
   );
 });

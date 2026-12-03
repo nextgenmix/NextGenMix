@@ -810,16 +810,55 @@
     const editUser = acc.users.find((u) => u.id === acc.selectedEditUserId) || acc.users[0];
 
     switch (act) {
-      case "net-toggle":
-        net.connected = !net.connected;
+      case "net-toggle": {
+        const ip = net.ipOctets.join(".");
+        const port = parseInt(net.port, 10) || 10024;
+        if (NG.MixerBridge) {
+          if (NG.MixerBridge.connected && NG.MixerBridge.mode === "udp") {
+            NG.MixerBridge.disconnect("Kullanıcı bağlantıyı kesti");
+            net.connected = false;
+          } else {
+            NG.MixerBridge.connect(ip, port, S.mixer === "demo" ? "xr18" : (S.mixer || "xr18")).then(() => {
+              renderSettingsScreen();
+            });
+          }
+        } else {
+          net.connected = !net.connected;
+        }
         break;
+      }
       case "net-scan":
         net.scanning = true;
         renderSettingsScreen();
-        setTimeout(() => {
-          net.scanning = false;
-          renderSettingsScreen();
-        }, 450);
+        if (NG.MixerBridge && typeof NG.MixerBridge.discover === "function") {
+          NG.MixerBridge.discover(1500).then((found) => {
+            if (Array.isArray(found) && found.length > 0) {
+              found.forEach((f, idx) => {
+                const existing = net.devices.find((d) => d.ip === f.ip);
+                if (existing) {
+                  existing.name = `${f.name || f.model}${f.firmware ? " (FW " + f.firmware + ")" : ""}`;
+                  existing.port = String(f.port || 10024);
+                } else {
+                  net.devices.unshift({
+                    id: "dev-found-" + idx + "-" + f.ip,
+                    name: `${f.name || f.model}${f.firmware ? " (FW " + f.firmware + ")" : ""}`,
+                    ip: f.ip,
+                    port: String(f.port || 10024),
+                    ping: "CANLI",
+                    connected: false
+                  });
+                }
+              });
+            }
+            net.scanning = false;
+            renderSettingsScreen();
+          });
+        } else {
+          setTimeout(() => {
+            net.scanning = false;
+            renderSettingsScreen();
+          }, 450);
+        }
         return;
       case "net-pick-dev": {
         const id = el.dataset.id;
@@ -828,7 +867,11 @@
           if (d.connected) {
             net.ipOctets = d.ip.split(".");
             net.port = d.port;
-            net.connected = true;
+            if (NG.MixerBridge) {
+              NG.MixerBridge.connect(d.ip, parseInt(d.port, 10) || 10024, "xr18").then(() => renderSettingsScreen());
+            } else {
+              net.connected = true;
+            }
           }
         });
         break;
@@ -855,14 +898,24 @@
         if (net.activeField === "PORT") net.port = "";
         else net.ipOctets[Number(net.activeField.replace("OCT", "")) - 1] = "0";
         break;
-      case "num-apply":
-        net.connected = true;
+      case "num-apply": {
+        const ip = net.ipOctets.join(".");
+        const port = parseInt(net.port, 10) || 10024;
+        if (NG.MixerBridge) {
+          NG.MixerBridge.connect(ip, port, "xr18").then(() => renderSettingsScreen());
+        } else {
+          net.connected = true;
+        }
         break;
+      }
       case "net-oscmode":
         net.oscMode = val;
         break;
       case "sys-sr-pick":
         sys.sampleRate = val;
+        if (NG.MixerBridge && typeof NG.MixerBridge.setSampleRate === "function") {
+          NG.MixerBridge.setSampleRate(val);
+        }
         break;
       case "sys-clock":
         sys.clockSource = sys.clockSource === "INTERNAL" ? "EXTERNAL" : "INTERNAL";
@@ -873,6 +926,9 @@
         break;
       case "sys-awake":
         sys.keepAwake = !sys.keepAwake;
+        if (NG.MixerBridge && typeof NG.MixerBridge.setKeepScreenOn === "function") {
+          NG.MixerBridge.setKeepScreenOn(sys.keepAwake);
+        }
         break;
       case "sys-fine":
         sys.fineFader = !sys.fineFader;
@@ -881,17 +937,28 @@
         sys.panicMode = val;
         break;
       case "sys-sync-all":
-        if (typeof NG.sendOsc === "function") NG.sendOsc("/xremote");
+        if (NG.MixerBridge && typeof NG.MixerBridge.requestFullSync === "function") {
+          NG.MixerBridge.requestFullSync();
+        } else if (typeof NG.sendOsc === "function") {
+          NG.sendOsc("/xremote");
+        }
         break;
       case "sys-reset":
         if (Array.isArray(S.ch)) {
-          S.ch.forEach((ch) => {
+          S.ch.forEach((ch, idx) => {
             ch.db = 0;
             ch.mute = false;
             ch.pan = 0;
             ch.gain = 20;
             ch.lc = true;
             ch.lcFreq = 100;
+            if (NG.MixerBridge) {
+              NG.MixerBridge.setStripFader("ch", idx, 0);
+              NG.MixerBridge.setStripMute("ch", idx, false);
+              NG.MixerBridge.setPan(idx, 0);
+              NG.MixerBridge.setHpfOn(idx, true);
+              NG.MixerBridge.setHpfFreq(idx, 100);
+            }
           });
         }
         if (NG.G) {

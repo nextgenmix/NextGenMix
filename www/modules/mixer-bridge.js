@@ -1,160 +1,793 @@
 /* =========================================================
    NEXTGEN MIX · modules/mixer-bridge.js
-   Tablet ↔ XR18 bağlantı katmanı
-   - DEMO: UI test (OSC yok)
-   - UDP: Capacitor native plugin ile gerçek mikser
+   Evrensel Mikser Köprüsü:
+   - Transport Katmanı (Android NativeUdp / iOS Plugin / DEMO)
+   - Aktif Sürücü (şimdi XR18; ileride X32, M32, Qu-24, Wing, Flow8, dLive)
+   - Gerçek /xinfo El Sıkışma + Otomatik Ağ Tarama
+   - Wi-Fi Watchdog (2.5s Keep-Alive, 3.5s Weak, 6.5s Silent Reconnect + Delta-Sync)
+   - 2 Dalgalı Tam Senkronizasyon + Canlı Metre Deposu + Echo-Guard + Fader Throttle
    ========================================================= */
 (() => {
 'use strict';
 const NG = window.NG = window.NG || {};
-const $ = NG.$ || ((s, r = document) => r.querySelector(s));
 
-const DEFAULT_PORT = 10024;
-const XREMOTE_MS = 8000;
+const KEEPALIVE_MS = 2500;
+const METER_SUB_MS = 4500;
+const HEALTH_TICK_MS = 1000;
+const WEAK_SEC = 3.5;
+const RECONNECT_SEC = 6.5;
+const LOCAL_ECHO_GUARD_MS = 180;
+const FADER_THROTTLE_MS = 25;
 
 NG.MixerBridge = {
   mode: 'demo',          // 'demo' | 'udp'
+  driverId: 'xr18',
   host: '192.168.1.54',
-  port: DEFAULT_PORT,
+  port: 10024,
   connected: false,
-  _xremoteTimer: null,
-  _listeners: [],
-  _udp: null,
+  health: 'IDLE',        // 'IDLE' | 'CONNECTING' | 'OK' | 'WEAK' | 'RECONNECTING' | 'DEMO' | 'ERROR'
+  healthMsg: 'DEMO MODU',
+  mixerInfo: null,       // { ip, name, model, firmware }
+  syncState: { active: false, done: 0, total: 0 },
 
-  on(fn) { this._listeners.push(fn); return () => {
-    this._listeners = this._listeners.filter(f => f !== fn);
-  }; },
-  _emit(ev, data) {
-    for (const fn of this._listeners) {
-      try { fn(ev, data); } catch (e) { console.warn(e); }
-    }
+  // Canlı donanım metreleri (UDP bağlıyken gerçek XR18 verisi)
+  meters: {
+    live: false,
+    lastMeterTs: 0,
+    ch: new Float32Array(18).fill(-90),
+    bus: new Float32Array(6).fill(-90),
+    fx: new Float32Array(4).fill(-90),
+    lr: new Float32Array(2).fill(-90),
+    rta: new Float32Array(100).fill(-90),
+    gateGr: new Float32Array(16).fill(0),
+    compGr: new Float32Array(16).fill(0),
+    busCompGr: new Float32Array(6).fill(0),
+    lrCompGr: 0
   },
 
-  async init() {
-    // Capacitor UDP plugin varsa kullan (eklenti adını tek yerden yönet)
+  _udp: null,
+  _listeners: [],
+  _lastRxTs: 0,
+  _reconnectAttempts: 0,
+  _keepAliveTimer: null,
+  _meterTimer: null,
+  _healthTimer: null,
+  _syncGen: 0,
+  _handshakeWaiter: null,
+  _discoverBucket: null,
+  _localTouchTs: Object.create(null),
+  _throttleTimers: Object.create(null),
+  _throttlePending: Object.create(null),
+  _rafRenderScheduled: false,
+  _trafficLog: [],
+
+  /* ---------------- Olay Sistemi ---------------- */
+  on(fn) {
+    this._listeners.push(fn);
+    return () => { this._listeners = this._listeners.filter(f => f !== fn); };
+  },
+  _emit(ev, data) {
+    for (let i = 0; i < this._listeners.length; i++) {
+      try { this._listeners[i](ev, data); } catch (e) { console.warn('[NG Bridge]', e); }
+    }
+  },
+  _logTraffic(dir, address, args) {
+    this._trafficLog.push({ ts: Date.now(), dir, address, args });
+    if (this._trafficLog.length > 120) this._trafficLog.shift();
+  },
+  getTrafficLog() {
+    return this._trafficLog.slice();
+  },
+
+  getDriver() {
+    return NG.Drivers ? NG.Drivers.get(this.driverId) : null;
+  },
+
+  /* ---------------- Başlatma & Transport Seçimi ---------------- */
+  init() {
     const cap = window.Capacitor;
-    if (cap && cap.Plugins && (cap.Plugins.UdpSocket || cap.Plugins.NGUdp)) {
-      this._udp = cap.Plugins.UdpSocket || cap.Plugins.NGUdp;
+    if (window.NativeUdp && typeof window.NativeUdp.sendBase64 === 'function') {
+      this._udp = {
+        send: (host, port, packet) => {
+          window.NativeUdp.sendBase64(host, port, NG.oscBase64.encode(packet));
+        },
+        broadcast: (port, packet) => {
+          const b64 = NG.oscBase64.encode(packet);
+          if (typeof window.NativeUdp.broadcastBase64 === 'function') {
+            window.NativeUdp.broadcastBase64(port, b64);
+          } else {
+            window.NativeUdp.sendBase64('255.255.255.255', port, b64);
+          }
+        },
+        setKeepScreenOn: (on) => {
+          if (typeof window.NativeUdp.setKeepScreenOn === 'function') {
+            window.NativeUdp.setKeepScreenOn(!!on);
+          }
+        }
+      };
       this.mode = 'udp';
-      console.info('[NG] UDP transport hazır');
+      console.info('[NG] Android NativeUdp köprüsü hazır');
+    } else if (cap && cap.Plugins && (cap.Plugins.UdpSocket || cap.Plugins.NGUdp)) {
+      const plugin = cap.Plugins.UdpSocket || cap.Plugins.NGUdp;
+      this._udp = {
+        send: (host, port, packet) => plugin.send({ address: host, port, data: Array.from(packet) }),
+        broadcast: (port, packet) => plugin.send({ address: '255.255.255.255', port, data: Array.from(packet) }),
+        setKeepScreenOn: () => {}
+      };
+      this.mode = 'udp';
+      console.info('[NG] Capacitor UDP plugin hazır');
     } else {
       this.mode = 'demo';
-      console.info('[NG] DEMO mod — gerçek OSC için Capacitor UDP eklentisi gerekir');
+      this.connected = true;
+      this.health = 'DEMO';
+      this.healthMsg = 'DEMO MODU · TARAYICI ÖNİZLEME';
+      console.info('[NG] DEMO mod — masaüstü tarayıcı / sanal XR18');
     }
+
     this._loadSaved();
+
+    // Android MainActivity.java'dan gelen tüm UDP paketleri buraya düşer
+    window.onNativeOscPacket = (b64, senderIp, senderPort) => {
+      try {
+        const u8 = NG.oscBase64.decode(b64);
+        const msg = NG.oscParse(u8);
+        if (msg) this._onIncomingMessage(msg, senderIp || this.host, senderPort || this.port);
+      } catch (e) {
+        console.warn('[NG] OSC parse hatası:', e);
+      }
+    };
+
+    this._emitStatus();
   },
 
   _loadSaved() {
     try {
-      const raw = localStorage.getItem('ngmix_bridge_v1');
+      const raw = localStorage.getItem('ngmix_bridge_v2') || localStorage.getItem('ngmix_bridge_v1');
       if (!raw) return;
       const j = JSON.parse(raw);
       if (j.host) this.host = j.host;
       if (j.port) this.port = j.port | 0;
+      if (j.driverId) this.driverId = j.driverId;
     } catch (_) {}
   },
   _save() {
     try {
-      localStorage.setItem('ngmix_bridge_v1', JSON.stringify({
-        host: this.host, port: this.port
+      localStorage.setItem('ngmix_bridge_v2', JSON.stringify({
+        host: this.host, port: this.port, driverId: this.driverId
       }));
     } catch (_) {}
   },
 
-  async connect(host, port) {
+  _emitStatus() {
+    const payload = {
+      connected: this.connected,
+      mode: this.mode,
+      driverId: this.driverId,
+      host: this.host,
+      port: this.port,
+      health: this.health,
+      healthMsg: this.healthMsg,
+      info: this.mixerInfo,
+      sync: { ...this.syncState }
+    };
+    // Settings ekranındaki ağ durumu ile senkron tut
+    if (NG.S && NG.S.settings && NG.S.settings.network) {
+      const net = NG.S.settings.network;
+      net.connected = this.connected;
+      if (this.host && /^\d+\.\d+\.\d+\.\d+$/.test(this.host)) {
+        net.ipOctets = this.host.split('.');
+      }
+      net.port = String(this.port);
+    }
+    this._emit('status', payload);
+  },
+
+  setKeepScreenOn(on) {
+    if (this._udp && this._udp.setKeepScreenOn) this._udp.setKeepScreenOn(on);
+  },
+
+  /* ---------------- Otomatik Ağ Tarama (/xinfo Broadcast) ---------------- */
+  async discover(timeoutMs = 1500) {
+    if (this.mode === 'demo' || !this._udp) {
+      await new Promise(r => setTimeout(r, 450));
+      return [
+        { id: 'xr18', driverId: 'xr18', ip: this.host || '192.168.1.54', port: 10024, name: 'Behringer XR18 (Demo)', model: 'XR18', firmware: '1.22', simulated: true },
+        { id: 'x32',  driverId: 'x32',  ip: '192.168.1.60', port: 10023, name: 'X32 Compact (Yakında)', model: 'X32C', firmware: '4.09', simulated: true }
+      ];
+    }
+
+    const found = new Map();
+    this._discoverBucket = found;
+    const pkt = NG.oscBuild('/xinfo', []);
+    // XR18 (10024) ve X32/M32 (10023) portlarına broadcast gönder
+    this._udp.broadcast(10024, pkt);
+    this._udp.broadcast(10023, pkt);
+    setTimeout(() => {
+      if (this._discoverBucket === found) {
+        this._udp.broadcast(10024, pkt);
+      }
+    }, 350);
+
+    await new Promise(r => setTimeout(r, timeoutMs));
+    if (this._discoverBucket === found) this._discoverBucket = null;
+    return Array.from(found.values());
+  },
+
+  /* ---------------- Bağlantı Kurma (Gerçek /xinfo Handshake) ---------------- */
+  async connect(host, port, driverId) {
+    if (driverId) this.driverId = driverId;
     if (host) this.host = String(host).trim();
-    if (port) this.port = parseInt(port, 10) || DEFAULT_PORT;
+    const drv = this.getDriver();
+    if (port) this.port = parseInt(port, 10) || (drv ? drv.defaultPort : 10024);
+    else if (drv && !this.port) this.port = drv.defaultPort;
     this._save();
 
-    if (this.mode === 'demo') {
+    this._stopTimers();
+    this._syncGen++;
+
+    // DEMO seçiliyse veya tarayıcıda çalışıyorsak sanal moda geç
+    if (this.driverId === 'demo' || this.mode === 'demo' || !this._udp) {
       this.connected = true;
-      this._emit('status', { connected: true, mode: 'demo', host: this.host });
-      this._startXremote();
-      return { ok: true, mode: 'demo' };
+      this.meters.live = false;
+      this.health = 'DEMO';
+      this.healthMsg = 'DEMO MODU · SANAL XR18 AKTİF';
+      this.mixerInfo = { ip: this.host, name: 'XR18 (Demo)', model: 'XR18', firmware: 'Demo' };
+      this._emitStatus();
+      return { ok: true, mode: 'demo', info: this.mixerInfo };
     }
 
-    try {
-      if (this._udp && this._udp.create) {
-        await this._udp.create({ port: 0 }); // ephemeral local port
-      }
-      // xinfo / info ile canlılık
-      await this.send('/xinfo', []);
-      this.connected = true;
-      this._emit('status', { connected: true, mode: 'udp', host: this.host, port: this.port });
-      this._startXremote();
-      return { ok: true, mode: 'udp' };
-    } catch (e) {
+    // Henüz sürücüsü yazılmamış mikser seçildiyse kullanıcıyı net bilgilendir
+    const profile = NG.Drivers.getProfile(this.driverId);
+    if (profile && !profile.ready) {
       this.connected = false;
-      this._emit('status', { connected: false, error: String(e) });
-      return { ok: false, error: String(e) };
+      this.health = 'ERROR';
+      this.healthMsg = `${profile.name} sürücüsü sıradaki aşamada eklenecek`;
+      this._emitStatus();
+      return { ok: false, error: this.healthMsg };
+    }
+
+    this.connected = false;
+    this.meters.live = false;
+    this.health = 'CONNECTING';
+    this.healthMsg = `${this.host}:${this.port} doğrulanıyor…`;
+    this._emitStatus();
+
+    const myGen = this._syncGen;
+    const handshakeCmd = drv.handshakeCmd();
+
+    // Masaüstü Python'daki gibi 4 deneme x 750ms ile gerçek /xinfo yanıtı bekle
+    let info = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (myGen !== this._syncGen) return { ok: false, error: 'İptal edildi' };
+      const waiter = new Promise(resolve => {
+        const t = setTimeout(() => {
+          if (this._handshakeWaiter && this._handshakeWaiter.resolve === resolve) {
+            this._handshakeWaiter = null;
+          }
+          resolve(null);
+        }, 750);
+        this._handshakeWaiter = { resolve, timer: t };
+      });
+      this._sendRaw(handshakeCmd.address, handshakeCmd.args);
+      info = await waiter;
+      if (info) break;
+    }
+
+    if (myGen !== this._syncGen) return { ok: false, error: 'İptal edildi' };
+    if (!info) {
+      this.connected = false;
+      this.health = 'ERROR';
+      this.healthMsg = 'XR18 yanıt vermedi (IP, aynı Wi-Fi ve UDP 10024 kontrol edin)';
+      this._emitStatus();
+      return { ok: false, error: this.healthMsg };
+    }
+
+    // Gerçek bağlantı onaylandı!
+    this.connected = true;
+    this.mixerInfo = info;
+    this._lastRxTs = performance.now();
+    this._reconnectAttempts = 0;
+    this.health = 'OK';
+    this.healthMsg = `${info.model || 'XR18'} BAĞLI · CANLI`;
+    this._emitStatus();
+
+    // Watchdog + Metre Aboneliği + 2 Dalgalı Tam Senkronizasyon başlat
+    this._startWatchdog();
+    this.requestFullSync();
+
+    return { ok: true, mode: 'udp', info };
+  },
+
+  disconnect(reason = 'Bağlantı kesildi') {
+    this._syncGen++;
+    this._stopTimers();
+    if (this._handshakeWaiter) {
+      clearTimeout(this._handshakeWaiter.timer);
+      this._handshakeWaiter.resolve(null);
+      this._handshakeWaiter = null;
+    }
+    this.connected = false;
+    this.meters.live = false;
+    this.health = this.mode === 'demo' ? 'DEMO' : 'IDLE';
+    this.healthMsg = reason;
+    this._emitStatus();
+  },
+
+  /* ---------------- Wi-Fi Watchdog & Metre Aboneliği ---------------- */
+  _startWatchdog() {
+    this._stopTimers();
+    const drv = this.getDriver();
+    if (!drv || this.mode !== 'udp') return;
+
+    const sendKeepAlive = () => {
+      if (!this.connected) return;
+      const ka = drv.keepAliveCmd();
+      this._sendRaw(ka.address, ka.args);
+    };
+    const sendMeterSubs = () => {
+      if (!this.connected) return;
+      const subs = drv.meterSubscribeCmds();
+      for (let i = 0; i < subs.length; i++) {
+        this._sendRaw(subs[i].address, subs[i].args);
+      }
+    };
+
+    sendKeepAlive();
+    sendMeterSubs();
+
+    this._keepAliveTimer = setInterval(sendKeepAlive, KEEPALIVE_MS);
+    this._meterTimer = setInterval(sendMeterSubs, METER_SUB_MS);
+    this._healthTimer = setInterval(() => this._checkHealth(), HEALTH_TICK_MS);
+  },
+
+  _stopTimers() {
+    if (this._keepAliveTimer) clearInterval(this._keepAliveTimer);
+    if (this._meterTimer) clearInterval(this._meterTimer);
+    if (this._healthTimer) clearInterval(this._healthTimer);
+    this._keepAliveTimer = null;
+    this._meterTimer = null;
+    this._healthTimer = null;
+  },
+
+  _checkHealth() {
+    if (!this.connected || this.mode !== 'udp') return;
+    const drv = this.getDriver();
+    const silenceSec = (performance.now() - this._lastRxTs) / 1000;
+
+    if (silenceSec >= WEAK_SEC && drv) {
+      const hi = drv.handshakeCmd();
+      this._sendRaw(hi.address, hi.args);
+    }
+
+    if (silenceSec >= RECONNECT_SEC) {
+      this._reconnectAttempts++;
+      this.health = 'RECONNECTING';
+      this.healthMsg = `Wİ-Fİ GECİKMESİ (${Math.round(silenceSec)}s) · YENİLENİYOR (#${this._reconnectAttempts})`;
+      if (drv) {
+        const ka = drv.keepAliveCmd();
+        this._sendRaw(ka.address, ka.args);
+        const subs = drv.meterSubscribeCmds();
+        for (let i = 0; i < subs.length; i++) this._sendRaw(subs[i].address, subs[i].args);
+      }
+      this._emitStatus();
+    } else if (silenceSec >= WEAK_SEC) {
+      if (this.health !== 'WEAK') {
+        this.health = 'WEAK';
+        this.healthMsg = `SİNYAL ZAYIF (${silenceSec.toFixed(1)}s) · KONTROL AÇIK`;
+        this._emitStatus();
+      }
     }
   },
 
-  disconnect() {
-    this.connected = false;
-    this._stopXremote();
-    this._emit('status', { connected: false });
+  /* ---------------- 2 Dalgalı Tam Senkronizasyon & Delta Sync ---------------- */
+  async requestFullSync() {
+    if (!this.connected || this.mode !== 'udp') return;
+    const drv = this.getDriver();
+    if (!drv || !drv.buildSyncQueries) return;
+
+    const myGen = this._syncGen;
+    const { wave1, wave2 } = drv.buildSyncQueries();
+    const all = wave1.concat(wave2);
+    this.syncState = { active: true, done: 0, total: all.length };
+    this._emitStatus();
+
+    for (let i = 0; i < all.length; i++) {
+      if (myGen !== this._syncGen || !this.connected) return;
+      this._sendRaw(all[i], []);
+      this.syncState.done = i + 1;
+
+      // XR18 UDP tamponu taşmasın diye kontrollü paketleme (Python ile uyumlu)
+      if (i < wave1.length) {
+        if (i % 16 === 15) await new Promise(r => setTimeout(r, 8));
+      } else {
+        if (i % 12 === 11) await new Promise(r => setTimeout(r, 14));
+      }
+    }
+
+    if (myGen === this._syncGen) {
+      this.syncState.active = false;
+      this._emitStatus();
+      this._scheduleUiRender();
+    }
   },
 
-  _startXremote() {
-    this._stopXremote();
-    // XR18: /xremote aboneliği ~10 sn; periyodik yenile
-    const tick = () => {
-      if (!this.connected) return;
-      this.send(NG.xr18.paths.xremote(), []);
-    };
-    tick();
-    this._xremoteTimer = setInterval(tick, XREMOTE_MS);
-  },
-  _stopXremote() {
-    if (this._xremoteTimer) clearInterval(this._xremoteTimer);
-    this._xremoteTimer = null;
+  async requestDeltaSync() {
+    if (!this.connected || this.mode !== 'udp') return;
+    const drv = this.getDriver();
+    if (!drv || !drv.buildDeltaSyncQueries) return;
+    const myGen = this._syncGen;
+    const list = drv.buildDeltaSyncQueries();
+    for (let i = 0; i < list.length; i++) {
+      if (myGen !== this._syncGen || !this.connected) return;
+      this._sendRaw(list[i], []);
+      if (i % 12 === 11) await new Promise(r => setTimeout(r, 8));
+    }
   },
 
-  /**
-   * @param {string} address
-   * @param {Array<{type:string,value:any}>} args
-   */
-  async send(address, args = []) {
-    const packet = NG.oscBuild(address, args);
-    if (this.mode === 'demo') {
-      this._emit('sent', { address, args, demo: true });
+  /* ---------------- Gelen OSC Paketlerini İşleme ---------------- */
+  _onIncomingMessage(msg, senderIp, senderPort) {
+    const now = performance.now();
+    const drv = this.getDriver();
+
+    // 1. /xinfo yakalama (hem Discovery hem Handshake hem Watchdog için)
+    if (msg.address === '/xinfo') {
+      const a = msg.args || [];
+      const ip = (a[0] && String(a[0])) || senderIp || this.host;
+      const name = (a[1] && String(a[1])) || 'XR18 Mixer';
+      const model = (a[2] && String(a[2])) || 'XR18';
+      const firmware = (a[3] && String(a[3])) || '';
+      const info = { ip, port: senderPort || this.port, name, model, firmware };
+
+      if (this._discoverBucket) {
+        const isX32 = /X32|M32/i.test(model);
+        this._discoverBucket.set(ip, {
+          id: isX32 ? 'x32' : 'xr18',
+          driverId: isX32 ? 'x32' : 'xr18',
+          ip,
+          port: isX32 ? 10023 : 10024,
+          name,
+          model,
+          firmware
+        });
+      }
+      if (this._handshakeWaiter && (!senderIp || senderIp === this.host || ip === this.host)) {
+        clearTimeout(this._handshakeWaiter.timer);
+        const res = this._handshakeWaiter.resolve;
+        this._handshakeWaiter = null;
+        res(info);
+      }
+    }
+
+    // Bağlı olduğumuz mikser dışından gelen paketleri (tarama hariç) yoksay
+    if (this.connected && senderIp && senderIp !== this.host && msg.address !== '/xinfo') {
       return;
     }
-    if (!this._udp) throw new Error('UDP plugin yok');
-    // Plugin API beklenen şekil (adapter): send({ address, port, data: number[] })
-    const data = Array.from(packet);
-    await this._udp.send({
-      address: this.host,
-      port: this.port,
-      data
-    });
-    this._emit('sent', { address, args });
+
+    // Watchdog RX zaman damgasını güncelle
+    const wasDegraded = this.health === 'WEAK' || this.health === 'RECONNECTING';
+    this._lastRxTs = now;
+    this._reconnectAttempts = 0;
+    if (this.connected && this.mode === 'udp' && this.health !== 'OK') {
+      this.health = 'OK';
+      this.healthMsg = `${(this.mixerInfo && this.mixerInfo.model) || 'XR18'} BAĞLI · CANLI`;
+      this._emitStatus();
+      if (wasDegraded) this.requestDeltaSync();
+    }
+
+    // 2. Metre paketleri (/meters/1, /meters/2, /meters/6) — UI re-render gerektirmez, rAF tick okur
+    if (msg.address.startsWith('/meters')) {
+      if (drv && drv.handleMeterPacket) {
+        drv.handleMeterPacket(msg.address, msg.args, this.meters);
+      }
+      return;
+    }
+
+    this._logTraffic('RX', msg.address, msg.args);
+
+    // 3. Echo-guard: Kullanıcı o parametreyi son 180ms içinde elle oynattıysa eski yankıyı ezme
+    const touched = this._localTouchTs[msg.address];
+    if (touched && (now - touched) < LOCAL_ECHO_GUARD_MS) {
+      return;
+    }
+
+    // 4. Parametreyi NG.S / NG.G içine işle ve tek rAF içinde arayüzü tazele
+    if (drv && drv.applyParameter && NG.S && NG.G) {
+      const changed = drv.applyParameter(msg.address, msg.args, NG.S, NG.G);
+      if (changed) this._scheduleUiRender();
+    }
+    this._emit('message', msg);
   },
 
-  /* ---- Yüksek seviye XR18 komutları (UI buradan çağırır) ---- */
-  setFaderDb(chIndex, db) {
-    const n = NG.xr18.faderDbToFloat(db);
-    return this.send(NG.xr18.paths.fader(chIndex), [{ type: 'f', value: n }]);
+  _scheduleUiRender() {
+    if (this._rafRenderScheduled) return;
+    this._rafRenderScheduled = true;
+    requestAnimationFrame(() => {
+      this._rafRenderScheduled = false;
+      if (typeof NG.renderAll === 'function') NG.renderAll();
+    });
   },
-  setMute(chIndex, muted) {
-    // XR18: on=1 ses açık, on=0 mute
-    return this.send(NG.xr18.paths.mute(chIndex), [{ type: 'i', value: muted ? 0 : 1 }]);
+
+  /* ---------------- Paket Gönderimi + Fader Throttle ---------------- */
+  _sendRaw(address, args = []) {
+    const packet = NG.oscBuild(address, args);
+    this._logTraffic('TX', address, args);
+    if (this.mode === 'udp' && this._udp) {
+      this._udp.send(this.host, this.port, packet);
+    }
+    this._emit('sent', { address, args, demo: this.mode === 'demo' });
   },
-  setLrDb(db) {
-    const n = NG.xr18.faderDbToFloat(db);
-    return this.send(NG.xr18.paths.lr(), [{ type: 'f', value: n }]);
+
+  /* ---------------- Kiosk / Yetki Denetimi (Python KioskPolicy ile uyumlu) ---------------- */
+  _canSendAddress(address) {
+    // Sistem / bağlantı paketlerine her zaman izin ver
+    if (!address || address === '/xinfo' || address === '/xremote' || address.startsWith('/meters')) return true;
+    const acc = NG.S && NG.S.settings && NG.S.settings.access;
+    if (!acc || !Array.isArray(acc.users)) return true;
+    const user = acc.users.find(u => u.id === acc.activeUserId);
+    if (!user || user.id === 'u-foh' || user.level === 'ADMIN') return true;
+    const perms = user.perms || {};
+
+    if (address.startsWith('/headamp/') || address.includes('/preamp/')) {
+      if (perms.preamp === false) return false;
+    }
+    if (address.includes('/eq/') || address.includes('/dyn/') || address.includes('/gate/')) {
+      if (perms.processing === false) return false;
+    }
+    if (address.startsWith('/fx/') || address.startsWith('/rtn/') || address.startsWith('/fxsend/')) {
+      if (perms.fx === false) return false;
+    }
+    if (address.startsWith('/routing/') || address.includes('/config/insrc')) {
+      if (perms.routing === false) return false;
+    }
+    if (address.startsWith('/-snap/')) {
+      if (perms.scenes === false) return false;
+    }
+    if (address.startsWith('/lr/')) {
+      if (perms.mainLr === false) return false;
+    }
+    const chM = address.match(/^\/ch\/(\d{2})\//);
+    if (chM && Array.isArray(user.allowedChannels)) {
+      const chNum = +chM[1];
+      if (!user.allowedChannels.includes(chNum)) return false;
+    }
+    return true;
   },
-  setPan(chIndex, pan01) {
-    // 0..1 sol..sağ (UI pan -100..100 ise dönüştür)
-    const v = typeof pan01 === 'number' && Math.abs(pan01) > 1
-      ? (pan01 + 100) / 200
-      : pan01;
-    return this.send(NG.xr18.paths.pan(chIndex), [{ type: 'f', value: v }]);
-  }
+
+  send(address, args = [], opts = {}) {
+    if (!address) return;
+    if (!this._canSendAddress(address)) {
+      this._emit('blocked', { address, reason: 'Kiosk / Yetki kilidi aktif' });
+      return;
+    }
+    this._localTouchTs[address] = performance.now();
+    if (opts.throttleKey) {
+      this._throttlePending[opts.throttleKey] = { address, args };
+      if (!this._throttleTimers[opts.throttleKey]) {
+        const flush = () => {
+          const item = this._throttlePending[opts.throttleKey];
+          delete this._throttlePending[opts.throttleKey];
+          if (item) {
+            this._sendRaw(item.address, item.args);
+            this._throttleTimers[opts.throttleKey] = setTimeout(flush, FADER_THROTTLE_MS);
+          } else {
+            delete this._throttleTimers[opts.throttleKey];
+          }
+        };
+        flush();
+      }
+      return;
+    }
+    this._sendRaw(address, args);
+  },
+
+  _execCmd(cmd, opts) {
+    if (!cmd) return;
+    if (Array.isArray(cmd)) {
+      for (let i = 0; i < cmd.length; i++) this.send(cmd[i].address, cmd[i].args, opts);
+    } else {
+      this.send(cmd.address, cmd.args, opts);
+    }
+  },
+
+  /* ---------------- Yüksek Seviye Evrensel Mikser API (UI Burayı Çağırır) ---------------- */
+  setStripFader(kind, idx0, db) {
+    const drv = this.getDriver();
+    if (!drv) return;
+    const key = `fdr:${kind}:${idx0}`;
+    this._execCmd(drv.cmdFader(kind, idx0, db), { throttleKey: key });
+  },
+  setStripMute(kind, idx0, muted) {
+    const drv = this.getDriver();
+    if (!drv) return;
+    this._execCmd(drv.cmdMute(kind, idx0, muted));
+  },
+  setStripPan(kind, idx0, pan100) {
+    const drv = this.getDriver();
+    if (!drv) return;
+    this._execCmd(drv.cmdPan(kind, idx0, pan100), { throttleKey: `pan:${kind}:${idx0}` });
+  },
+
+  // Geriye dönük kısa yardımcılar
+  setFaderDb(chIdx0, db) { this.setStripFader('ch', chIdx0, db); },
+  setMute(chIdx0, muted) { this.setStripMute('ch', chIdx0, muted); },
+  setLrDb(db)            { this.setStripFader('main', 0, db); },
+  setLrMute(muted)       { this.setStripMute('main', 0, muted); },
+  setPan(chIdx0, pan100) { this.setStripPan('ch', chIdx0, pan100); },
+
+  // Mute Groups (XR18 donanım MG 1..4)
+  setMuteGroup(mgIdx0, muted) {
+    const drv = this.getDriver();
+    if (!drv || !drv.cmdMuteGroup) return;
+    this._execCmd(drv.cmdMuteGroup(mgIdx0, muted));
+  },
+  setChMuteGroups(chIdx0, mgArr) {
+    const drv = this.getDriver();
+    if (!drv || !drv.cmdChMuteGroupMask) return;
+    this._execCmd(drv.cmdChMuteGroupMask(chIdx0, mgArr));
+  },
+  clearSolo() {
+    const drv = this.getDriver();
+    if (!drv || !drv.cmdClearSolo) return;
+    this._execCmd(drv.cmdClearSolo());
+  },
+
+  // Yazılımsal iDCA (XR18'de donanım DCA olmadığı için üye kanallara delta uygular)
+  setDcaFader(dcaIdx0, prevDb, newDb) {
+    if (!NG.S || !NG.S.ch) return;
+    const delta = newDb - prevDb;
+    if (Math.abs(delta) < 0.01) return;
+    NG.S.ch.forEach((c, idx) => {
+      if (c.dca && c.dca[dcaIdx0]) {
+        const next = Math.max(-100, Math.min(10, Math.round((c.db + delta) * 10) / 10));
+        c.db = next;
+        this.setStripFader('ch', idx, next);
+      }
+    });
+  },
+  setDcaMute(dcaIdx0, muted) {
+    if (!NG.S || !NG.S.ch) return;
+    NG.S.ch.forEach((c, idx) => {
+      if (c.dca && c.dca[dcaIdx0]) {
+        c.mute = !!muted;
+        this.setStripMute('ch', idx, c.mute);
+      }
+    });
+  },
+
+  // Phase 2/3 Processing metotları (Preamp / EQ / Gate / Comp / Sends / Automix / Link / Insert)
+  setPreampGain(chIdx0, db)     { const d = this.getDriver(); if (d) this._execCmd(d.cmdPreampGain(chIdx0, db), { throttleKey: `gain:${chIdx0}` }); },
+  setUsbTrim(chIdx0, db)        { const d = this.getDriver(); if (d) this._execCmd(d.cmdUsbTrim(chIdx0, db), { throttleKey: `trim:${chIdx0}` }); },
+  setPhantom(chIdx0, on)        { const d = this.getDriver(); if (d) this._execCmd(d.cmdPhantom(chIdx0, on)); },
+  setPhase(chIdx0, inv)         { const d = this.getDriver(); if (d) this._execCmd(d.cmdPhase(chIdx0, inv)); },
+  setHpfOn(chIdx0, on)          { const d = this.getDriver(); if (d) this._execCmd(d.cmdHpfOn(chIdx0, on)); },
+  setHpfFreq(chIdx0, hz)        { const d = this.getDriver(); if (d) this._execCmd(d.cmdHpfFreq(chIdx0, hz), { throttleKey: `hpf:${chIdx0}` }); },
+  setInputSource(chIdx0, isUsb) { const d = this.getDriver(); if (d) this._execCmd(d.cmdInputSource(chIdx0, isUsb)); },
+  setChannelName(kind, idx0, n) { const d = this.getDriver(); if (d) this._execCmd(d.cmdChannelName(kind, idx0, n)); },
+  setChannelColor(kind, idx0, c){ const d = this.getDriver(); if (d) this._execCmd(d.cmdChannelColor(kind, idx0, c)); },
+  setMainAssign(chIdx0, on)     { const d = this.getDriver(); if (d && d.cmdMainAssign) this._execCmd(d.cmdMainAssign(chIdx0, on)); },
+  setChannelLink(chIdx0, on)    { const d = this.getDriver(); if (d && d.cmdChannelLink) this._execCmd(d.cmdChannelLink(chIdx0, on)); },
+  setChannelInsert(chIdx0, on, slot) { const d = this.getDriver(); if (d && d.cmdChannelInsert) this._execCmd(d.cmdChannelInsert(chIdx0, on, slot)); },
+  setEqOn(chIdx0, on)           { const d = this.getDriver(); if (d) this._execCmd(d.cmdEqOn(chIdx0, on)); },
+  setEqBand(chIdx0, bIdx0, p, immediate) {
+    const d = this.getDriver();
+    if (!d) return;
+    const cmds = d.cmdEqBand(chIdx0, bIdx0, p);
+    for (let i = 0; i < cmds.length; i++) {
+      this.send(cmds[i].address, cmds[i].args, immediate ? {} : { throttleKey: `eq:${cmds[i].address}` });
+    }
+  },
+  setGate(chIdx0, p, immediate) {
+    const d = this.getDriver();
+    if (!d) return;
+    const cmds = d.cmdGate(chIdx0, p);
+    for (let i = 0; i < cmds.length; i++) {
+      this.send(cmds[i].address, cmds[i].args, immediate ? {} : { throttleKey: `gate:${cmds[i].address}` });
+    }
+  },
+  setComp(chIdx0, p, immediate) {
+    const d = this.getDriver();
+    if (!d) return;
+    const cmds = d.cmdComp(chIdx0, p);
+    for (let i = 0; i < cmds.length; i++) {
+      this.send(cmds[i].address, cmds[i].args, immediate ? {} : { throttleKey: `comp:${cmds[i].address}` });
+    }
+  },
+  setSendLevel(chIdx0, num, db) { const d = this.getDriver(); if (d) this._execCmd(d.cmdSendLevel(chIdx0, num, db), { throttleKey: `snd:${chIdx0}:${num}` }); },
+  setSendOn(chIdx0, num, on)    { const d = this.getDriver(); if (d) this._execCmd(d.cmdSendOn(chIdx0, num, on)); },
+  setSendTap(chIdx0, num, tap)  { const d = this.getDriver(); if (d && d.cmdSendTap) this._execCmd(d.cmdSendTap(chIdx0, num, tap)); },
+  setAutomixEnable(on)          { const d = this.getDriver(); if (d && d.cmdAutomixEnable) this._execCmd(d.cmdAutomixEnable(on)); },
+  setAutomixGroup(chIdx0, grp)  { const d = this.getDriver(); if (d && d.cmdAutomixGroup) this._execCmd(d.cmdAutomixGroup(chIdx0, grp)); },
+  setAutomixWeight(chIdx0, w)   { const d = this.getDriver(); if (d && d.cmdAutomixWeight) this._execCmd(d.cmdAutomixWeight(chIdx0, w), { throttleKey: `amixw:${chIdx0}` }); },
+
+  /** Kanal parametresini UI path'ine göre (örn. "gain", "gate.thr", "comp.ratio") tek noktadan miksere iletir */
+  syncControlPath(chIdx0, path, val) {
+    switch (path) {
+      case 'gain':        return this.setPreampGain(chIdx0, val);
+      case 'trim':        return this.setUsbTrim(chIdx0, val);
+      case 'v48':         return this.setPhantom(chIdx0, !!val);
+      case 'phase':       return this.setPhase(chIdx0, !!val);
+      case 'lc':          return this.setHpfOn(chIdx0, !!val);
+      case 'lcFreq':      return this.setHpfFreq(chIdx0, val);
+      case 'pan':         return this.setPan(chIdx0, val);
+      case 'src':         return this.setInputSource(chIdx0, val === 'USB B');
+      case 'link':        return this.setChannelLink(chIdx0, !!val);
+      case 'insOn':       return this.setChannelInsert(chIdx0, !!val);
+      case 'amix':        return this.setAutomixGroup(chIdx0, val);
+      case 'eq.on':       return this.setEqOn(chIdx0, !!val);
+      case 'gate.on':     return this.setGate(chIdx0, { on: !!val }, true);
+      case 'gate.mode':   return this.setGate(chIdx0, { mode: val }, true);
+      case 'gate.thr':    return this.setGate(chIdx0, { thr: val });
+      case 'gate.range':  return this.setGate(chIdx0, { range: val });
+      case 'gate.att':    return this.setGate(chIdx0, { att: val });
+      case 'gate.hold':   return this.setGate(chIdx0, { hold: val });
+      case 'gate.rel':    return this.setGate(chIdx0, { rel: val });
+      case 'gate.keyOn':  return this.setGate(chIdx0, { keyOn: !!val }, true);
+      case 'gate.fltType':return this.setGate(chIdx0, { fltType: val }, true);
+      case 'gate.keyFreq':return this.setGate(chIdx0, { keyFreq: val });
+      case 'gate.keySrc': return this.setGate(chIdx0, { keySrc: val }, true);
+      case 'comp.on':     return this.setComp(chIdx0, { on: !!val }, true);
+      case 'comp.thr':    return this.setComp(chIdx0, { thr: val });
+      case 'comp.ratio':  return this.setComp(chIdx0, { ratio: val });
+      case 'comp.makeup': return this.setComp(chIdx0, { makeup: val });
+      case 'comp.att':    return this.setComp(chIdx0, { att: val });
+      case 'comp.hold':   return this.setComp(chIdx0, { hold: val });
+      case 'comp.rel':    return this.setComp(chIdx0, { rel: val });
+      case 'comp.mix':    return this.setComp(chIdx0, { mix: val });
+      case 'comp.knee':   return this.setComp(chIdx0, { knee: val }, true);
+      case 'comp.mode':   return this.setComp(chIdx0, { mode: val }, true);
+      case 'comp.det':    return this.setComp(chIdx0, { det: val }, true);
+      case 'comp.env':    return this.setComp(chIdx0, { env: val }, true);
+      case 'comp.scOn':   return this.setComp(chIdx0, { scOn: !!val }, true);
+      case 'comp.scType': return this.setComp(chIdx0, { scType: val }, true);
+      case 'comp.scFreq': return this.setComp(chIdx0, { scFreq: val });
+      case 'comp.key':    return this.setComp(chIdx0, { key: val }, true);
+    }
+  },
+
+  /** Bir kanalın tüm işleme ayarlarını (Copy/Paste, Preset veya Reset CH sonrası) XR18'e toplu gönderir */
+  pushFullChannel(chIdx0, c, blocks) {
+    if (!c) return;
+    const all = !blocks;
+    if (all || blocks.pre) {
+      this.setPreampGain(chIdx0, c.gain);
+      this.setHpfOn(chIdx0, c.lc);
+      this.setHpfFreq(chIdx0, c.lcFreq);
+      this.setPhase(chIdx0, c.phase);
+    }
+    if (all || blocks.pan) this.setPan(chIdx0, c.pan);
+    if (all || blocks.peq) {
+      this.setEqOn(chIdx0, c.eq.on);
+      c.eq.bands.forEach((b, k) => this.setEqBand(chIdx0, k, { shape: b.shape || 'bell', f: b.f, g: b.g, q: b.q }, true));
+    }
+    if (all || blocks.gate) this.setGate(chIdx0, c.gate, true);
+    if (all || blocks.comp) this.setComp(chIdx0, c.comp, true);
+    if (blocks && blocks.sends && c.sends) {
+      c.sends.bus.forEach((s, k) => { this.setSendLevel(chIdx0, k + 1, s.db); this.setSendOn(chIdx0, k + 1, s.on); });
+      c.sends.fx.forEach((s, k) => { this.setSendLevel(chIdx0, 7 + k, s.db); this.setSendOn(chIdx0, 7 + k, s.on); });
+    }
+  },
+
+  /* ---------------- Phase 3: FX Rack, Routing, Snapshots, Oscillator, System ---------------- */
+  setFxType(slotIdx0, typeId)       { const d = this.getDriver(); if (d && d.cmdFxType) this._execCmd(d.cmdFxType(slotIdx0, typeId)); },
+  setFxParam(slotIdx0, parIdx, norm){ const d = this.getDriver(); if (d && d.cmdFxParam) this._execCmd(d.cmdFxParam(slotIdx0, parIdx, norm), { throttleKey: `fxp:${slotIdx0}:${parIdx}` }); },
+  setAllChannelsInputSource(isUsb)  {
+    for (let i = 0; i < 16; i++) this.setInputSource(i, isUsb);
+    this.setInputSource(16, isUsb);
+  },
+  setUsbSendTap(usbCh1To18, tapIdx) { const d = this.getDriver(); if (d && d.cmdUsbSendTap) this._execCmd(d.cmdUsbSendTap(usbCh1To18, tapIdx)); },
+  setAuxOutTap(aux1To6, tapName)    { const d = this.getDriver(); if (d && d.cmdAuxOutTap) this._execCmd(d.cmdAuxOutTap(aux1To6, tapName)); },
+  setOscillator(params)             { const d = this.getDriver(); if (d && d.cmdOscillator) this._execCmd(d.cmdOscillator(params)); },
+  setAfsLrEq(on, filters)           { const d = this.getDriver(); if (d && d.cmdLrEq) this._execCmd(d.cmdLrEq(on, filters)); },
+  loadHardwareSnapshot(slot1To64)   { const d = this.getDriver(); if (d && d.cmdSnapshotLoad) this._execCmd(d.cmdSnapshotLoad(slot1To64)); },
+  saveHardwareSnapshot(slot, name)  { const d = this.getDriver(); if (d && d.cmdSnapshotSave) this._execCmd(d.cmdSnapshotSave(slot, name)); },
+  setSampleRate(srStr)              { const d = this.getDriver(); if (d && d.cmdSampleRate) this._execCmd(d.cmdSampleRate(srStr)); }
 };
 
-// Otomatik init (DOM hazır olunca)
+// Tek ve çakışmasız NG.sendOsc kısayolu
+NG.sendOsc = function(address, ...args) {
+  return NG.MixerBridge.send(address, args);
+};
+
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', () => NG.MixerBridge.init());
 } else {

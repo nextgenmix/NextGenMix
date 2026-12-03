@@ -280,6 +280,7 @@ function wireFxEvents(root, idx) {
     e.stopPropagation();
     const k = +b.dataset.fxact;
     S.fxRack[k].active = !S.fxRack[k].active;
+    if (NG.MixerBridge) NG.MixerBridge.setStripMute('fx', k, !S.fxRack[k].active || S.fxRack[k].mute);
     NG.renderFx();
   });
 
@@ -288,6 +289,7 @@ function wireFxEvents(root, idx) {
     const k = +b.dataset.fxmute;
     S.fxRack[k].mute = !S.fxRack[k].mute;
     G.fxMute[k] = S.fxRack[k].mute;
+    if (NG.MixerBridge) NG.MixerBridge.setStripMute('fx', k, G.fxMute[k]);
     if (NG.renderAll) NG.renderAll();
     NG.renderFx();
   });
@@ -299,7 +301,7 @@ function wireFxEvents(root, idx) {
 
   $('#fxBackProc', root).onclick = () => NG.setScreen('processing');
 
-  // Front Panel 12 kaydırıcı + 4 anahtar olayları
+  // Front Panel 12 kaydırıcı + 4 anahtar olayları (DOM yıkmadan akıcı sürükleme)
   $$('[data-fpidx]', root).forEach(cell => {
     const k = +cell.dataset.fpidx;
     const item = fx.ext[k];
@@ -308,7 +310,11 @@ function wireFxEvents(root, idx) {
       const r = cell.getBoundingClientRect();
       const t = clamp((e.clientX - r.left) / r.width, 0, 1);
       item.val = Math.round(item.min + t * (item.max - item.min));
-      NG.renderFx();
+      const fill = $('.fx-fp-cfill', cell);
+      const valB = $('.fx-fp-ctop b', cell);
+      if (fill) fill.style.width = (t * 100) + '%';
+      if (valB) valB.textContent = `${Math.round(item.val)}${item.unit}`;
+      if (NG.MixerBridge) NG.MixerBridge.setFxParam(idx, k + 1, t);
     };
     cell.addEventListener('pointerdown', e => { dragging = true; cell.setPointerCapture(e.pointerId); upd(e); });
     cell.addEventListener('pointermove', e => { if (dragging) upd(e); });
@@ -320,6 +326,7 @@ function wireFxEvents(root, idx) {
   $$('[data-fpsw]', root).forEach(btn => btn.onclick = () => {
     const k = +btn.dataset.fpsw;
     fx.switches[k].on = !fx.switches[k].on;
+    if (NG.MixerBridge) NG.MixerBridge.setFxParam(idx, 13 + k, fx.switches[k].on ? 1 : 0);
     NG.renderFx();
   });
 
@@ -350,8 +357,13 @@ function wireFxEvents(root, idx) {
       const now = performance.now();
       if (lastTap && now - lastTap < 2000) {
         const ms = clamp(now - lastTap, 60, 1000);
-        if (fx.kind === 'delay') fx.main = Math.round(ms);
-        else fx.p1 = Math.round(clamp(ms / 6, 5, 120));
+        if (fx.kind === 'delay') {
+          fx.main = Math.round(ms);
+          if (NG.MixerBridge) NG.MixerBridge.setFxParam(idx, 2, clamp(fx.main / 3000, 0, 1));
+        } else {
+          fx.p1 = Math.round(clamp(ms / 6, 5, 120));
+          if (NG.MixerBridge) NG.MixerBridge.setFxParam(idx, 1, clamp(fx.p1 / 120, 0, 1));
+        }
       }
       lastTap = now;
       e.currentTarget.classList.add('tap-flash');
@@ -359,10 +371,19 @@ function wireFxEvents(root, idx) {
     };
   }
 
+  const FX_PAR_MAP = { p1: 1, main: 2, damp: 3, lc: 4, p2: 5, width: 6, p3: 7 };
+
   $$('[data-fxknob]', root).forEach(kb => {
     const key = kb.dataset.fxknob;
     const min = +kb.dataset.min, max = +kb.dataset.max;
     let startY = 0, startVal = fx[key], dragging = false;
+
+    const fmtKnob = (k, v) => {
+      if (k === 'main') return fx.kind === 'delay' ? Math.round(v) + ' ms' : (fx.kind === 'mod' ? Math.round(v) + ' %' : v.toFixed(2) + ' s');
+      if (k === 'p1') return fx.kind === 'delay' ? Math.round(v) + ' %' : Math.round(v) + ' ms';
+      if (k === 'p2') return (v / 1000).toFixed(1) + ' kHz';
+      return Math.round(v) + ' %';
+    };
 
     kb.addEventListener('pointerdown', e => {
       dragging = true;
@@ -375,9 +396,23 @@ function wireFxEvents(root, idx) {
       const delta = (startY - e.clientY) / 140;
       const next = clamp(startVal + delta * (max - min), min, max);
       fx[key] = key === 'main' && fx.kind === 'reverb' ? Math.round(next * 100) / 100 : Math.round(next);
-      NG.renderFx();
+      const t = clamp((fx[key] - min) / (max - min), 0, 1);
+      const pill = $('.fx-knob-pill', kb);
+      if (pill) pill.textContent = fmtKnob(key, fx[key]);
+      const svg = $('.fx-knob-svg', kb);
+      if (svg) {
+        const size = +svg.getAttribute('width') || 54;
+        const r = size / 2 - 6, cx = size / 2, cy = size / 2, circ = 2 * Math.PI * r, arcLen = circ * 0.75;
+        const arcs = svg.querySelectorAll('circle');
+        if (arcs[1]) arcs[1].setAttribute('stroke-dasharray', `${arcLen * t} ${circ}`);
+        const ln = svg.querySelector('line');
+        if (ln) ln.setAttribute('transform', `rotate(${-135 + t * 270} ${cx} ${cy})`);
+      }
+      if (NG.MixerBridge && FX_PAR_MAP[key]) {
+        NG.MixerBridge.setFxParam(idx, FX_PAR_MAP[key], t);
+      }
     });
-    const end = () => { dragging = false; };
+    const end = () => { if (dragging) { dragging = false; NG.renderFx(); } };
     kb.addEventListener('pointerup', end);
     kb.addEventListener('pointercancel', end);
   });
@@ -390,17 +425,23 @@ function wireFxEvents(root, idx) {
       const r = sl.getBoundingClientRect();
       const t = clamp((e.clientX - r.left) / r.width, 0, 1);
       const val = min + t * (max - min);
+      const fill = $('.fx-slim-fill', sl);
+      const valB = $('.fx-slim-top b', sl);
+      if (fill) fill.style.width = (t * 100) + '%';
       if (key === 'ret') {
         G.fxDb[idx] = Math.round(val * 10) / 10;
+        if (valB) valB.textContent = (G.fxDb[idx] > 0 ? '+' : '') + G.fxDb[idx].toFixed(1) + ' dB';
+        if (NG.MixerBridge) NG.MixerBridge.setStripFader('fx', idx, G.fxDb[idx]);
         if (NG.renderAll) NG.renderAll();
       } else {
         fx[key] = Math.round(val);
+        if (valB) valB.textContent = key === 'lc' ? (Math.round(val) + ' Hz') : (Math.round(val) + '%');
+        if (NG.MixerBridge && FX_PAR_MAP[key]) NG.MixerBridge.setFxParam(idx, FX_PAR_MAP[key], t);
       }
-      NG.renderFx();
     };
     sl.addEventListener('pointerdown', e => { dragging = true; sl.setPointerCapture(e.pointerId); upd(e); });
     sl.addEventListener('pointermove', e => { if (dragging) upd(e); });
-    const end = () => { dragging = false; };
+    const end = () => { if (dragging) { dragging = false; NG.renderFx(); } };
     sl.addEventListener('pointerup', end);
     sl.addEventListener('pointercancel', end);
   });
@@ -412,7 +453,14 @@ function wireFxEvents(root, idx) {
 
   if ($('#fxSendClear', root)) {
     $('#fxSendClear', root).onclick = () => {
-      S.ch.forEach(c => { c.sends.fx[idx].db = -100; c.sends.fx[idx].on = false; });
+      S.ch.forEach((c, chIdx) => {
+        c.sends.fx[idx].db = -100;
+        c.sends.fx[idx].on = false;
+        if (NG.MixerBridge) {
+          NG.MixerBridge.setSendLevel(chIdx, 7 + idx, -100);
+          NG.MixerBridge.setSendOn(chIdx, 7 + idx, false);
+        }
+      });
       if (NG.renderAll) NG.renderAll();
       NG.renderFx();
     };
@@ -420,20 +468,31 @@ function wireFxEvents(root, idx) {
 
   $$('[data-fxsendch]', root).forEach(tr => {
     const chIdx = +tr.dataset.fxsendch;
+    const strip = tr.closest('.fx-fstrip');
     let dragging = false;
     const upd = e => {
       const r = tr.getBoundingClientRect();
       const t = clamp(1 - (e.clientY - r.top) / r.height, 0, 1);
       let db = -60 + t * 70;
       if (db < -57) db = -100;
-      S.ch[chIdx].sends.fx[idx].db = Math.round(db * 2) / 2;
-      S.ch[chIdx].sends.fx[idx].on = db > -99;
-      if (NG.renderAll) NG.renderAll();
-      NG.renderFx();
+      const rounded = Math.round(db * 2) / 2;
+      S.ch[chIdx].sends.fx[idx].db = rounded;
+      S.ch[chIdx].sends.fx[idx].on = rounded > -99;
+      const effT = rounded <= -99 ? 0 : t;
+      const fill = $('.fx-fs-fill', tr);
+      const cap = $('.fx-fs-cap', tr);
+      const valEl = strip ? $('.fx-fs-val', strip) : null;
+      if (fill) fill.style.height = (effT * 100) + '%';
+      if (cap) cap.style.top = ((1 - effT) * 86 + 7) + '%';
+      if (valEl) valEl.textContent = rounded <= -99 ? '-∞' : rounded.toFixed(1);
+      if (NG.MixerBridge) {
+        NG.MixerBridge.setSendLevel(chIdx, 7 + idx, rounded);
+        NG.MixerBridge.setSendOn(chIdx, 7 + idx, rounded > -99);
+      }
     };
     tr.addEventListener('pointerdown', e => { dragging = true; tr.setPointerCapture(e.pointerId); upd(e); });
     tr.addEventListener('pointermove', e => { if (dragging) upd(e); });
-    const end = () => { dragging = false; };
+    const end = () => { if (dragging) { dragging = false; if (NG.renderAll) NG.renderAll(); } };
     tr.addEventListener('pointerup', end);
     tr.addEventListener('pointercancel', end);
   });

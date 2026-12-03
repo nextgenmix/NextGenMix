@@ -1,0 +1,812 @@
+/* =========================================================
+   NEXTGEN MIX · modules/drivers/xr18-driver.js
+   Behringer XR18 / MR18 Tam Çift Yönlü OSC Sürücüsü
+   (Masaüstü Python osc_engine.py & xr18_pro_utilities.py ile birebir uyumlu)
+   ========================================================= */
+(() => {
+'use strict';
+const NG = window.NG = window.NG || {};
+
+/* ---------- XR18 Renk Haritası (Behringer 0..15 → UI Hex) ---------- */
+// XR18 renk kodları: 0=OFF, 1=RED, 2=GN, 3=YE, 4=BL, 5=MG, 6=CY, 7=WH (8..15 ters renkler)
+const XR_COLOR_TO_HEX = [
+  '#5b6e82', '#ff3b47', '#2ee673', '#ffe14d', '#1ec8ff', '#c97aff', '#1ec8ff', '#eef4fa',
+  '#5b6e82', '#ff3b47', '#2ee673', '#ff9f1c', '#1ec8ff', '#c97aff', '#1ec8ff', '#eef4fa'
+];
+const HEX_TO_XR_COLOR = {
+  '#2ee673': 2,
+  '#ff3b47': 1,
+  '#ff9f1c': 11,
+  '#ffe14d': 3,
+  '#1ec8ff': 6,
+  '#c97aff': 5,
+  '#eef4fa': 7,
+  '#5b6e82': 0
+};
+
+const COMP_RATIOS = [1.1, 1.3, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 7.0, 10.0, 20.0, 100.0];
+const EQ_SHAPES = ['lcut', 'lshelf', 'bell', 'veq', 'hshelf', 'hcut'];
+const GATE_MODES = ['EXP2', 'EXP3', 'EXP4', 'GATE', 'DUCK'];
+const SC_FLT_MAP = { HPF: 1, LPF: 3, BPF: 5, PEAK: 7 };
+const SC_FLT_REV = { 0: 'HPF', 1: 'HPF', 2: 'LPF', 3: 'LPF', 4: 'BPF', 5: 'BPF', 6: 'BPF', 7: 'PEAK', 8: 'PEAK' };
+const KEY_SRC_MAP = { SELF: 0 };
+const KEY_SRC_REV = { 0: 'SELF' };
+for (let i = 1; i <= 16; i++) {
+  const k = 'CH' + String(i).padStart(2, '0');
+  KEY_SRC_MAP[k] = i;
+  KEY_SRC_REV[i] = k;
+}
+for (let b = 1; b <= 6; b++) {
+  const bk = 'BUS' + b;
+  const mk = 'MIX' + b;
+  KEY_SRC_MAP[bk] = 16 + b;
+  KEY_SRC_MAP[mk] = 16 + b;
+  KEY_SRC_REV[16 + b] = bk;
+}
+const BUS_TAP_MAP = { 'PRE-EQ': 1, 'POST-EQ': 2, 'PRE-FD': 3, 'POST-FD': 4, 'SUBGRP': 5 };
+const BUS_TAP_REV = { 0: 'PRE-EQ', 1: 'PRE-EQ', 2: 'POST-EQ', 3: 'PRE-FD', 4: 'POST-FD', 5: 'SUBGRP' };
+
+/* ---------- XR18 Değer Dönüştürücüler (Python XR18Converter ile birebir) ---------- */
+const conv = {
+  faderDbToFloat(db) {
+    if (db <= -89.5) return 0.0;
+    if (db >= 10.0) return 1.0;
+    if (db > 0.0) return 0.75 + (db / 40.0);
+    if (db > -20.0) return 0.5 + ((db + 20.0) / 80.0);
+    if (db > -60.0) return 0.25 + ((db + 60.0) / 160.0);
+    return Math.max(0.0, (db + 90.0) / 240.0);
+  },
+  floatToFaderDb(norm) {
+    const n = Math.max(0, Math.min(1, Number(norm)));
+    if (n < 0.01) return -100;
+    let db;
+    if (n >= 0.75) db = (n - 0.75) * 40.0;
+    else if (n >= 0.5) db = (n - 0.5) * 80.0 - 20.0;
+    else if (n >= 0.25) db = (n - 0.25) * 160.0 - 60.0;
+    else db = n * 240.0 - 90.0;
+    return Math.round(db * 10) / 10;
+  },
+  freqToFloat(hz) {
+    const h = Math.max(20, Math.min(20000, Number(hz)));
+    return Math.max(0, Math.min(1, Math.log10(h / 20) / 3));
+  },
+  floatToFreq(n) {
+    const v = Math.max(0, Math.min(1, Number(n)));
+    return Math.round(20 * Math.pow(1000, v));
+  },
+  eqGainToFloat(db) {
+    const d = Math.max(-15, Math.min(15, Number(db)));
+    return (d + 15) / 30;
+  },
+  floatToEqGain(n) {
+    const v = Math.max(0, Math.min(1, Number(n)));
+    return Math.round(((v - 0.5) * 30) * 10) / 10;
+  },
+  qToFloat(q) {
+    const qv = Math.max(0.3, Math.min(10, Number(q)));
+    return (qv - 0.3) / 9.7;
+  },
+  floatToQ(n) {
+    const v = Math.max(0, Math.min(1, Number(n)));
+    return Math.round((0.3 + v * 9.7) * 10) / 10;
+  },
+  gainDbToFloat(db) {
+    const d = Math.max(-12, Math.min(60, Number(db)));
+    return (d + 12) / 72;
+  },
+  floatToGainDb(n) {
+    const v = Math.max(0, Math.min(1, Number(n)));
+    return Math.round((-12 + v * 72) * 10) / 10;
+  },
+  usbTrimToFloat(db) {
+    const d = Math.max(-18, Math.min(18, Number(db)));
+    return (d + 18) / 36;
+  },
+  floatToUsbTrim(n) {
+    const v = Math.max(0, Math.min(1, Number(n)));
+    return Math.round((-18 + v * 36) * 10) / 10;
+  },
+  hpfToFloat(hz) {
+    const h = Math.max(20, Math.min(400, Number(hz)));
+    return Math.max(0, Math.min(1, Math.log(h / 20) / Math.log(20)));
+  },
+  floatToHpf(n) {
+    const v = Math.max(0, Math.min(1, Number(n)));
+    return Math.round(20 * Math.pow(20, v));
+  },
+  panToFloat(pan100) {
+    const p = typeof pan100 === 'number' && Math.abs(pan100) > 1 ? (pan100 + 100) / 200 : Number(pan100);
+    return Math.max(0, Math.min(1, p));
+  },
+  floatToPan(n) {
+    const v = Math.max(0, Math.min(1, Number(n)));
+    return Math.round((v * 200) - 100);
+  },
+  gateThrToFloat(db) { return Math.max(0, Math.min(1, (db + 80) / 80)); },
+  floatToGateThr(n)  { return Math.round((-80 + Math.max(0, Math.min(1, n)) * 80) * 10) / 10; },
+  gateRangeToFloat(db) { return Math.max(0, Math.min(1, db / 60)); },
+  floatToGateRange(n)  { return Math.round((Math.max(0, Math.min(1, n)) * 60) * 10) / 10; },
+  attMsToFloat(ms)   { return Math.max(0, Math.min(1, Number(ms) / 120)); },
+  floatToAttMs(n)    { return Math.round(Math.max(0, Math.min(1, n)) * 120 * 2) / 2; },
+  holdMsToFloat(ms)  {
+    const v = Math.max(0.02, Math.min(2000, Number(ms) || 0.02));
+    return Math.max(0, Math.min(1, Math.log(v / 0.02) / Math.log(2000 / 0.02)));
+  },
+  floatToHoldMs(n)   {
+    const v = Math.max(0, Math.min(1, Number(n)));
+    return Math.round(0.02 * Math.pow(2000 / 0.02, v));
+  },
+  relMsToFloat(ms)   {
+    const v = Math.max(5, Math.min(4000, Number(ms) || 5));
+    return Math.max(0, Math.min(1, Math.log(v / 5) / Math.log(4000 / 5)));
+  },
+  floatToRelMs(n)    {
+    const v = Math.max(0, Math.min(1, Number(n)));
+    return Math.round(5 * Math.pow(4000 / 5, v));
+  },
+  amixWeightToFloat(db) { return Math.max(0, Math.min(1, (Number(db) + 12) / 24)); },
+  floatToAmixWeight(n)  { return Math.round((-12 + Math.max(0, Math.min(1, n)) * 24) * 2) / 2; },
+  compThrToFloat(db) { return Math.max(0, Math.min(1, (db + 60) / 60)); },
+  floatToCompThr(n)  { return Math.round((-60 + Math.max(0, Math.min(1, n)) * 60) * 10) / 10; },
+  compMgainToFloat(db) { return Math.max(0, Math.min(1, db / 24)); },
+  floatToCompMgain(n)  { return Math.round((Math.max(0, Math.min(1, n)) * 24) * 10) / 10; },
+  compRatioToIdx(ratio) {
+    let best = 0, bestDiff = Infinity;
+    for (let i = 0; i < COMP_RATIOS.length; i++) {
+      const diff = Math.abs(COMP_RATIOS[i] - ratio);
+      if (diff < bestDiff) { bestDiff = diff; best = i; }
+    }
+    return best;
+  },
+  idxToCompRatio(idx) {
+    return COMP_RATIOS[Math.max(0, Math.min(COMP_RATIOS.length - 1, idx | 0))];
+  },
+  eqShapeToIdx(shape) {
+    if (shape === 'lcut') return 0;
+    if (shape === 'lshelf') return 1;
+    if (shape === 'veq') return 3;
+    if (shape === 'hshelf') return 4;
+    if (shape === 'hcut') return 5;
+    return 2; // PEQ bell
+  },
+  idxToEqShape(idx) {
+    return EQ_SHAPES[idx | 0] || 'bell';
+  },
+  xrColorToHex(id) {
+    const idx = id | 0;
+    return idx === 0 ? null : (XR_COLOR_TO_HEX[idx] || '#1ec8ff');
+  },
+  hexToXrColor(hex) {
+    if (!hex) return 0;
+    return HEX_TO_XR_COLOR[String(hex).toLowerCase()] ?? 6;
+  }
+};
+
+function chPad(n) { return String(n).padStart(2, '0'); }
+
+/** UI strip tipini ve 0-tabanlı indeksini XR18 OSC prefix'ine çevirir */
+function stripPrefix(kind, idx0) {
+  if (kind === 'main' || kind === 'lr') return '/lr';
+  if (kind === 'bus') return `/bus/${idx0 + 1}`;
+  if (kind === 'fx' || kind === 'fxrtn') return `/rtn/${idx0 + 1}`;
+  if (kind === 'fxsend') return `/fxsend/${idx0 + 1}`;
+  if (kind === 'aux' || (kind === 'ch' && idx0 >= 16)) return '/rtn/aux';
+  return `/ch/${chPad(idx0 + 1)}`;
+}
+
+/** XR18 /meters/* ikili blob paketini çözer (4-byte count + N x int16 LE / 256.0 dB) */
+function parseMeterBlob(blob) {
+  if (!(blob instanceof Uint8Array) || blob.length < 8) return null;
+  const dv = new DataView(blob.buffer, blob.byteOffset, blob.byteLength);
+  const maxItems = Math.floor((blob.length - 4) / 2);
+  const cLE = dv.getUint32(0, true);
+  const cBE = dv.getUint32(0, false);
+  const n = (cLE > 0 && cLE <= maxItems) ? cLE : ((cBE > 0 && cBE <= maxItems) ? cBE : maxItems);
+  const vals = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const raw = dv.getInt16(4 + i * 2, true);
+    vals[i] = Math.max(-90, Math.min(0, raw / 256.0));
+  }
+  return vals;
+}
+
+const xr18Driver = {
+  id: 'xr18',
+  name: 'Behringer XR18 / MR18',
+  defaultPort: 10024,
+  protocol: 'osc-udp',
+  conv,
+  stripPrefix,
+
+  /** Kimlik sorgu paketi */
+  handshakeCmd() { return { address: '/xinfo', args: [] }; },
+  /** Keep-alive paketi (2.5 sn'de bir) */
+  keepAliveCmd() { return { address: '/xremote', args: [] }; },
+  /** Canlı metre abonelik paketleri (4.5 sn'de bir) */
+  meterSubscribeCmds() {
+    return [
+      { address: '/meters', args: [{ type: 's', value: '/meters/1' }] },
+      { address: '/meters', args: [{ type: 's', value: '/meters/2' }] },
+      { address: '/meters', args: [{ type: 's', value: '/meters/6' }] }
+    ];
+  },
+
+  /** 2 Dalgalı tam senkronizasyon sorgu listesi (Python _full_sync_sequence ile birebir) */
+  buildSyncQueries() {
+    const wave1 = [
+      '/lr/mix/fader', '/lr/mix/on',
+      '/rtn/aux/mix/fader', '/rtn/aux/mix/on', '/rtn/aux/config/name', '/rtn/aux/config/color',
+      '/config/mute/1', '/config/mute/2', '/config/mute/3', '/config/mute/4'
+    ];
+    for (let ch = 1; ch <= 16; ch++) {
+      const p = `/ch/${chPad(ch)}`;
+      wave1.push(
+        `${p}/mix/fader`, `${p}/mix/on`, `${p}/mix/lr`,
+        `${p}/config/name`, `${p}/config/color`, `${p}/grp/mute`
+      );
+    }
+    for (let b = 1; b <= 6; b++) {
+      wave1.push(`/bus/${b}/mix/fader`, `/bus/${b}/mix/on`, `/bus/${b}/config/name`, `/bus/${b}/config/color`);
+    }
+    for (let f = 1; f <= 4; f++) {
+      wave1.push(`/rtn/${f}/mix/fader`, `/rtn/${f}/mix/on`, `/fxsend/${f}/mix/fader`, `/fxsend/${f}/mix/on`);
+    }
+
+    const wave2 = [];
+    for (let ch = 1; ch <= 16; ch++) {
+      const p = `/ch/${chPad(ch)}`;
+      wave2.push(
+        `${p}/mix/pan`, `${p}/eq/on`, `${p}/dyn/on`, `${p}/gate/on`,
+        `${p}/preamp/hpon`, `${p}/preamp/hpf`, `${p}/preamp/invert`, `${p}/preamp/rtntrim`,
+        `${p}/config/insrc`,
+        `/headamp/${chPad(ch)}/gain`, `/headamp/${chPad(ch)}/phantom`,
+        `${p}/insert/on`, `${p}/insert/sel`,
+        `${p}/gate/thr`, `${p}/gate/range`, `${p}/gate/mode`,
+        `${p}/gate/attack`, `${p}/gate/hold`, `${p}/gate/release`,
+        `${p}/gate/filter/on`, `${p}/gate/filter/type`, `${p}/gate/filter/f`, `${p}/gate/keysrc`,
+        `${p}/dyn/thr`, `${p}/dyn/ratio`, `${p}/dyn/mgain`, `${p}/dyn/mix`,
+        `${p}/dyn/mode`, `${p}/dyn/knee`, `${p}/dyn/det`, `${p}/dyn/env`,
+        `${p}/dyn/attack`, `${p}/dyn/hold`, `${p}/dyn/release`,
+        `${p}/dyn/filter/on`, `${p}/dyn/filter/type`, `${p}/dyn/filter/f`, `${p}/dyn/keysrc`,
+        `${p}/automix/group`, `${p}/automix/weight`
+      );
+      for (let b = 1; b <= 4; b++) {
+        wave2.push(`${p}/eq/${b}/type`, `${p}/eq/${b}/f`, `${p}/eq/${b}/g`, `${p}/eq/${b}/q`);
+      }
+      for (let s = 1; s <= 10; s++) {
+        wave2.push(`${p}/mix/${chPad(s)}/level`, `${p}/mix/${chPad(s)}/on`, `${p}/mix/${chPad(s)}/tap`);
+      }
+    }
+    for (let ch = 1; ch <= 15; ch += 2) {
+      wave2.push(`/config/chlink/${ch}-${ch + 1}`);
+    }
+    wave2.push('/config/amixenable/X', '/config/amixenable/Y');
+    for (let f = 1; f <= 4; f++) {
+      wave2.push(`/fx/${f}/type`);
+      for (let par = 1; par <= 8; par++) wave2.push(`/fx/${f}/par/${chPad(par)}`);
+    }
+    return { wave1, wave2 };
+  },
+
+  /** Kopma sonrası hızlı Delta-Sync sorguları (sadece kritik fader/mute/LR) */
+  buildDeltaSyncQueries() {
+    const list = ['/lr/mix/fader', '/lr/mix/on', '/rtn/aux/mix/fader', '/rtn/aux/mix/on'];
+    for (let ch = 1; ch <= 16; ch++) {
+      list.push(`/ch/${chPad(ch)}/mix/fader`, `/ch/${chPad(ch)}/mix/on`);
+    }
+    for (let b = 1; b <= 6; b++) list.push(`/bus/${b}/mix/fader`, `/bus/${b}/mix/on`);
+    for (let f = 1; f <= 4; f++) list.push(`/rtn/${f}/mix/fader`, `/rtn/${f}/mix/on`);
+    for (let m = 1; m <= 4; m++) list.push(`/config/mute/${m}`);
+    return list;
+  },
+
+  /* ---------- Giden Komut Üreticileri ---------- */
+  cmdFader(kind, idx0, db) {
+    return { address: `${stripPrefix(kind, idx0)}/mix/fader`, args: [{ type: 'f', value: conv.faderDbToFloat(db) }] };
+  },
+  cmdMute(kind, idx0, muted) {
+    return { address: `${stripPrefix(kind, idx0)}/mix/on`, args: [{ type: 'i', value: muted ? 0 : 1 }] };
+  },
+  cmdPan(kind, idx0, pan100) {
+    return { address: `${stripPrefix(kind, idx0)}/mix/pan`, args: [{ type: 'f', value: conv.panToFloat(pan100) }] };
+  },
+  cmdMuteGroup(mgIdx0, muted) {
+    return { address: `/config/mute/${mgIdx0 + 1}`, args: [{ type: 'i', value: muted ? 1 : 0 }] };
+  },
+  cmdChMuteGroupMask(chIdx0, mgArr) {
+    if (chIdx0 >= 16) return null;
+    let mask = 0;
+    for (let k = 0; k < 4; k++) if (mgArr[k]) mask |= (1 << k);
+    return { address: `/ch/${chPad(chIdx0 + 1)}/grp/mute`, args: [{ type: 'i', value: mask }] };
+  },
+  cmdClearSolo() {
+    return { address: '/-action/clearsolo', args: [{ type: 'i', value: 1 }] };
+  },
+  cmdPreampGain(chIdx0, gainDb) {
+    if (chIdx0 >= 16) return null;
+    return { address: `/headamp/${chPad(chIdx0 + 1)}/gain`, args: [{ type: 'f', value: conv.gainDbToFloat(gainDb) }] };
+  },
+  cmdUsbTrim(chIdx0, trimDb) {
+    return { address: `${stripPrefix('ch', chIdx0)}/preamp/rtntrim`, args: [{ type: 'f', value: conv.usbTrimToFloat(trimDb) }] };
+  },
+  cmdPhantom(chIdx0, on) {
+    if (chIdx0 >= 16) return null;
+    return { address: `/headamp/${chPad(chIdx0 + 1)}/phantom`, args: [{ type: 'i', value: on ? 1 : 0 }] };
+  },
+  cmdPhase(chIdx0, inverted) {
+    return { address: `${stripPrefix('ch', chIdx0)}/preamp/invert`, args: [{ type: 'i', value: inverted ? 1 : 0 }] };
+  },
+  cmdHpfOn(chIdx0, on) {
+    if (chIdx0 >= 16) return null;
+    return { address: `/ch/${chPad(chIdx0 + 1)}/preamp/hpon`, args: [{ type: 'i', value: on ? 1 : 0 }] };
+  },
+  cmdHpfFreq(chIdx0, hz) {
+    if (chIdx0 >= 16) return null;
+    return { address: `/ch/${chPad(chIdx0 + 1)}/preamp/hpf`, args: [{ type: 'f', value: conv.hpfToFloat(hz) }] };
+  },
+  cmdInputSource(chIdx0, isUsb) {
+    if (chIdx0 >= 16) return { address: '/rtn/aux/config/rtnsw', args: [{ type: 'i', value: isUsb ? 1 : 0 }] };
+    return { address: `/ch/${chPad(chIdx0 + 1)}/config/insrc`, args: [{ type: 'i', value: isUsb ? 1 : 0 }] };
+  },
+  cmdChannelName(kind, idx0, name) {
+    return { address: `${stripPrefix(kind, idx0)}/config/name`, args: [{ type: 's', value: String(name || '').slice(0, 12) }] };
+  },
+  cmdChannelColor(kind, idx0, hex) {
+    return { address: `${stripPrefix(kind, idx0)}/config/color`, args: [{ type: 'i', value: conv.hexToXrColor(hex) }] };
+  },
+  cmdEqOn(chIdx0, on) {
+    return { address: `${stripPrefix('ch', chIdx0)}/eq/on`, args: [{ type: 'i', value: on ? 1 : 0 }] };
+  },
+  cmdEqBand(chIdx0, bandIdx0, { shape, f, g, q }) {
+    const p = `${stripPrefix('ch', chIdx0)}/eq/${bandIdx0 + 1}`;
+    const cmds = [];
+    if (shape !== undefined) cmds.push({ address: `${p}/type`, args: [{ type: 'i', value: conv.eqShapeToIdx(shape) }] });
+    if (f !== undefined) cmds.push({ address: `${p}/f`, args: [{ type: 'f', value: conv.freqToFloat(f) }] });
+    if (g !== undefined) cmds.push({ address: `${p}/g`, args: [{ type: 'f', value: conv.eqGainToFloat(g) }] });
+    if (q !== undefined) cmds.push({ address: `${p}/q`, args: [{ type: 'f', value: conv.qToFloat(q) }] });
+    return cmds;
+  },
+  cmdGate(chIdx0, params) {
+    if (chIdx0 >= 16) return [];
+    const p = `/ch/${chPad(chIdx0 + 1)}/gate`;
+    const cmds = [];
+    if (params.on !== undefined) cmds.push({ address: `${p}/on`, args: [{ type: 'i', value: params.on ? 1 : 0 }] });
+    if (params.thr !== undefined) cmds.push({ address: `${p}/thr`, args: [{ type: 'f', value: conv.gateThrToFloat(params.thr) }] });
+    if (params.range !== undefined) cmds.push({ address: `${p}/range`, args: [{ type: 'f', value: conv.gateRangeToFloat(params.range) }] });
+    if (params.att !== undefined) cmds.push({ address: `${p}/attack`, args: [{ type: 'f', value: conv.attMsToFloat(params.att) }] });
+    if (params.hold !== undefined) cmds.push({ address: `${p}/hold`, args: [{ type: 'f', value: conv.holdMsToFloat(params.hold) }] });
+    if (params.rel !== undefined) cmds.push({ address: `${p}/release`, args: [{ type: 'f', value: conv.relMsToFloat(params.rel) }] });
+    if (params.mode !== undefined) {
+      const mIdx = Math.max(0, GATE_MODES.indexOf(params.mode));
+      cmds.push({ address: `${p}/mode`, args: [{ type: 'i', value: mIdx }] });
+    }
+    if (params.keyOn !== undefined) cmds.push({ address: `${p}/filter/on`, args: [{ type: 'i', value: params.keyOn ? 1 : 0 }] });
+    if (params.fltType !== undefined) cmds.push({ address: `${p}/filter/type`, args: [{ type: 'i', value: SC_FLT_MAP[params.fltType] ?? 1 }] });
+    if (params.keyFreq !== undefined) cmds.push({ address: `${p}/filter/f`, args: [{ type: 'f', value: conv.freqToFloat(params.keyFreq) }] });
+    if (params.keySrc !== undefined) cmds.push({ address: `${p}/keysrc`, args: [{ type: 'i', value: KEY_SRC_MAP[params.keySrc] ?? 0 }] });
+    return cmds;
+  },
+  cmdComp(chIdx0, params) {
+    if (chIdx0 >= 16) return [];
+    const p = `/ch/${chPad(chIdx0 + 1)}/dyn`;
+    const cmds = [];
+    if (params.on !== undefined) cmds.push({ address: `${p}/on`, args: [{ type: 'i', value: params.on ? 1 : 0 }] });
+    if (params.thr !== undefined) cmds.push({ address: `${p}/thr`, args: [{ type: 'f', value: conv.compThrToFloat(params.thr) }] });
+    if (params.ratio !== undefined) cmds.push({ address: `${p}/ratio`, args: [{ type: 'i', value: conv.compRatioToIdx(params.ratio) }] });
+    if (params.makeup !== undefined) cmds.push({ address: `${p}/mgain`, args: [{ type: 'f', value: conv.compMgainToFloat(params.makeup) }] });
+    if (params.att !== undefined) cmds.push({ address: `${p}/attack`, args: [{ type: 'f', value: conv.attMsToFloat(params.att) }] });
+    if (params.hold !== undefined) cmds.push({ address: `${p}/hold`, args: [{ type: 'f', value: conv.holdMsToFloat(params.hold) }] });
+    if (params.rel !== undefined) cmds.push({ address: `${p}/release`, args: [{ type: 'f', value: conv.relMsToFloat(params.rel) }] });
+    if (params.mix !== undefined) cmds.push({ address: `${p}/mix`, args: [{ type: 'f', value: Math.max(0, Math.min(1, params.mix / 100)) }] });
+    if (params.knee !== undefined) cmds.push({ address: `${p}/knee`, args: [{ type: 'i', value: params.knee === 'SOFT' ? 3 : 0 }] });
+    if (params.mode !== undefined) cmds.push({ address: `${p}/mode`, args: [{ type: 'i', value: params.mode === 'COMP' ? 0 : 1 }] });
+    if (params.det !== undefined) cmds.push({ address: `${p}/det`, args: [{ type: 'i', value: params.det === 'RMS' ? 1 : 0 }] });
+    if (params.env !== undefined) cmds.push({ address: `${p}/env`, args: [{ type: 'i', value: params.env === 'LOG' ? 1 : 0 }] });
+    if (params.scOn !== undefined) cmds.push({ address: `${p}/filter/on`, args: [{ type: 'i', value: params.scOn ? 1 : 0 }] });
+    if (params.scType !== undefined) cmds.push({ address: `${p}/filter/type`, args: [{ type: 'i', value: SC_FLT_MAP[params.scType] ?? 1 }] });
+    if (params.scFreq !== undefined) cmds.push({ address: `${p}/filter/f`, args: [{ type: 'f', value: conv.freqToFloat(params.scFreq) }] });
+    if (params.key !== undefined) cmds.push({ address: `${p}/keysrc`, args: [{ type: 'i', value: KEY_SRC_MAP[params.key] ?? 0 }] });
+    return cmds;
+  },
+  cmdMainAssign(chIdx0, on) {
+    return { address: `${stripPrefix('ch', chIdx0)}/mix/lr`, args: [{ type: 'i', value: on ? 1 : 0 }] };
+  },
+  cmdChannelLink(chIdx0, linked) {
+    if (chIdx0 >= 16) return null;
+    const odd = (chIdx0 % 2 === 0) ? (chIdx0 + 1) : chIdx0;
+    return { address: `/config/chlink/${odd}-${odd + 1}`, args: [{ type: 'i', value: linked ? 1 : 0 }] };
+  },
+  cmdChannelInsert(chIdx0, on, slotIdx0) {
+    if (chIdx0 >= 16) return [];
+    const p = `/ch/${chPad(chIdx0 + 1)}/insert`;
+    const cmds = [];
+    if (slotIdx0 !== undefined) {
+      const selVal = (slotIdx0 >= 0 && slotIdx0 < 4) ? (slotIdx0 * 2 + 1) : 0;
+      cmds.push({ address: `${p}/sel`, args: [{ type: 'i', value: selVal }] });
+    }
+    if (on !== undefined) {
+      cmds.push({ address: `${p}/on`, args: [{ type: 'i', value: on ? 1 : 0 }] });
+    }
+    return cmds;
+  },
+  cmdSendLevel(chIdx0, sendNum1To10, db) {
+    return {
+      address: `${stripPrefix('ch', chIdx0)}/mix/${chPad(sendNum1To10)}/level`,
+      args: [{ type: 'f', value: conv.faderDbToFloat(db) }]
+    };
+  },
+  cmdSendOn(chIdx0, sendNum1To10, on) {
+    return {
+      address: `${stripPrefix('ch', chIdx0)}/mix/${chPad(sendNum1To10)}/on`,
+      args: [{ type: 'i', value: on ? 1 : 0 }]
+    };
+  },
+  cmdSendTap(chIdx0, sendNum1To10, tapName) {
+    const val = sendNum1To10 <= 6
+      ? (BUS_TAP_MAP[tapName] ?? 3)
+      : (tapName === 'PRE' ? 3 : 4);
+    return {
+      address: `${stripPrefix('ch', chIdx0)}/mix/${chPad(sendNum1To10)}/tap`,
+      args: [{ type: 'i', value: val }]
+    };
+  },
+  cmdAutomixEnable(on) {
+    const v = on ? 1 : 0;
+    return [
+      { address: '/config/amixenable/X', args: [{ type: 'i', value: v }] },
+      { address: '/config/amixenable/Y', args: [{ type: 'i', value: v }] }
+    ];
+  },
+  cmdAutomixGroup(chIdx0, grpStr) {
+    if (chIdx0 >= 16) return null;
+    const v = grpStr === 'X' ? 1 : (grpStr === 'Y' ? 2 : 0);
+    return { address: `/ch/${chPad(chIdx0 + 1)}/automix/group`, args: [{ type: 'i', value: v }] };
+  },
+  cmdAutomixWeight(chIdx0, weightDb) {
+    if (chIdx0 >= 16) return null;
+    return { address: `/ch/${chPad(chIdx0 + 1)}/automix/weight`, args: [{ type: 'f', value: conv.amixWeightToFloat(weightDb) }] };
+  },
+
+  /* ---------- Phase 3: FX Rack, Routing, Snapshots, Oscillator, System ---------- */
+  cmdFxType(slotIdx0, typeId) {
+    return { address: `/fx/${slotIdx0 + 1}/type`, args: [{ type: 'i', value: typeId | 0 }] };
+  },
+  cmdFxParam(slotIdx0, parIdx1To64, norm01) {
+    const v = Math.max(0, Math.min(1, Number(norm01)));
+    return { address: `/fx/${slotIdx0 + 1}/par/${chPad(parIdx1To64)}`, args: [{ type: 'f', value: v }] };
+  },
+  cmdUsbSendTap(usbCh1To18, tapIdx0To5) {
+    return { address: `/routing/usb/${chPad(usbCh1To18)}/pos`, args: [{ type: 'i', value: tapIdx0To5 | 0 }] };
+  },
+  cmdAuxOutTap(auxOut1To6, tapName) {
+    return { address: `/routing/aux/${chPad(auxOut1To6)}/pos`, args: [{ type: 'i', value: BUS_TAP_MAP[tapName] ?? 4 }] };
+  },
+  cmdOscillator(params) {
+    const cmds = [];
+    if (params.on !== undefined) cmds.push({ address: '/config/osc/on', args: [{ type: 'i', value: params.on ? 1 : 0 }] });
+    if (params.wave !== undefined) {
+      const tIdx = params.wave === 'PINK' ? 1 : (params.wave === 'WHITE' ? 2 : 0);
+      cmds.push({ address: '/config/osc/type', args: [{ type: 'i', value: tIdx }] });
+    }
+    if (params.levelDbfs !== undefined) {
+      const norm = Math.max(0, Math.min(1, (Number(params.levelDbfs) + 60) / 60));
+      cmds.push({ address: '/config/osc/level', args: [{ type: 'f', value: norm }] });
+    }
+    if (params.freqHz !== undefined) {
+      cmds.push({ address: '/config/osc/f1', args: [{ type: 'f', value: conv.freqToFloat(params.freqHz) }] });
+    }
+    if (params.target !== undefined) {
+      let dest = 0; // Main LR
+      const m = String(params.target).match(/(?:AUX|BUS)\s*(\d+)/i);
+      if (m) dest = Math.max(1, Math.min(6, +m[1]));
+      cmds.push({ address: '/config/osc/dest', args: [{ type: 'i', value: dest }] });
+    }
+    return cmds;
+  },
+  cmdLrEq(on, bands) {
+    const cmds = [];
+    if (on !== undefined) cmds.push({ address: '/lr/eq/on', args: [{ type: 'i', value: on ? 1 : 0 }] });
+    if (Array.isArray(bands)) {
+      for (let i = 0; i < Math.min(4, bands.length); i++) {
+        const b = bands[i];
+        const p = `/lr/eq/${i + 1}`;
+        cmds.push({ address: `${p}/type`, args: [{ type: 'i', value: 2 }] }); // PEQ Bell
+        cmds.push({ address: `${p}/f`, args: [{ type: 'f', value: conv.freqToFloat(b.hz || 1000) }] });
+        cmds.push({ address: `${p}/g`, args: [{ type: 'f', value: conv.eqGainToFloat(b.active ? (b.gain || 0) : 0) }] });
+        cmds.push({ address: `${p}/q`, args: [{ type: 'f', value: conv.qToFloat(Math.min(10, b.q || 10)) }] });
+      }
+    }
+    return cmds;
+  },
+  cmdSnapshotLoad(slot1To64) {
+    return { address: '/-snap/load', args: [{ type: 'i', value: Math.max(1, Math.min(64, slot1To64 | 0)) }] };
+  },
+  cmdSnapshotSave(slot1To64, name) {
+    const s = Math.max(1, Math.min(64, slot1To64 | 0));
+    const cmds = [];
+    if (name) cmds.push({ address: `/-snap/${chPad(s)}/name`, args: [{ type: 's', value: String(name).slice(0, 16) }] });
+    cmds.push({ address: '/-snap/save', args: [{ type: 'i', value: s }] });
+    return cmds;
+  },
+  cmdSampleRate(srStr) {
+    const idx = String(srStr).includes('44.1') ? 1 : 0;
+    return { address: '/config/audio/sr', args: [{ type: 'i', value: idx }] };
+  },
+
+  /* ---------- Gelen Paket İşleme (XR18 → UI State & Metreler) ---------- */
+  handleMeterPacket(address, args, meters) {
+    if (!args || !(args[0] instanceof Uint8Array)) return false;
+    const vals = parseMeterBlob(args[0]);
+    if (!vals) return false;
+
+    if (address === '/meters/6') {
+      // 16 Gate GR + 16 Ch Comp GR + 6 Bus Comp GR + Main LR Comp GR
+      if (vals.length >= 32) {
+        for (let i = 0; i < 16; i++) {
+          meters.gateGr[i] = Math.min(60, Math.abs(vals[i]));
+          meters.compGr[i] = Math.min(24, Math.abs(vals[16 + i]));
+        }
+        if (vals.length >= 38) {
+          for (let b = 0; b < 6; b++) meters.busCompGr[b] = Math.min(24, Math.abs(vals[32 + b]));
+        }
+        if (vals.length >= 39) meters.lrCompGr = Math.min(24, Math.abs(vals[38]));
+        meters.live = true;
+        meters.lastMeterTs = performance.now();
+      }
+      return true;
+    }
+
+    if (address === '/meters/2' || vals.length >= 100) {
+      const len = Math.min(100, vals.length);
+      for (let i = 0; i < len; i++) meters.rta[i] = vals[i];
+      meters.live = true;
+      meters.lastMeterTs = performance.now();
+      return true;
+    }
+
+    // /meters/1: 0..15 Ch, 16..17 Aux L/R, 18..25 FX Rtn 1..4 L/R, 26..31 Bus 1..6, 32..33 Main L/R
+    for (let i = 0; i < 16 && i < vals.length; i++) meters.ch[i] = vals[i];
+    if (vals.length >= 18) {
+      meters.ch[16] = vals[16];
+      meters.ch[17] = vals[17];
+    }
+    for (let f = 0; f < 4; f++) {
+      const idx = 18 + f * 2;
+      if (vals.length >= idx + 2) meters.fx[f] = Math.max(vals[idx], vals[idx + 1]);
+    }
+    for (let b = 0; b < 6; b++) {
+      if (vals.length > 26 + b) meters.bus[b] = vals[26 + b];
+    }
+    if (vals.length >= 34) {
+      meters.lr[0] = vals[32];
+      meters.lr[1] = vals[33];
+    }
+    meters.live = true;
+    meters.lastMeterTs = performance.now();
+    return true;
+  },
+
+  /**
+   * XR18'den gelen tek bir OSC parametresini NG.S / NG.G durumuna yazar.
+   * @returns {boolean} UI güncellemesi gerekiyorsa true
+   */
+  applyParameter(address, args, S, G) {
+    if (!args || args.length === 0 || !S || !G) return false;
+    const val = args[0];
+
+    // Main LR
+    if (address === '/lr/mix/fader') { G.mdb = conv.floatToFaderDb(val); return true; }
+    if (address === '/lr/mix/on')    { G.mmute = !val; return true; }
+
+    // Mute Groups (/config/mute/1..4)
+    let m = address.match(/^\/config\/mute\/([1-4])$/);
+    if (m) {
+      if (G.mgMute) G.mgMute[+m[1] - 1] = !!val;
+      return true;
+    }
+
+    // Channel Stereo Link (/config/chlink/1-2 .. 15-16)
+    m = address.match(/^\/config\/chlink\/(\d+)-(\d+)$/);
+    if (m) {
+      const a = +m[1] - 1, b = +m[2] - 1;
+      if (S.ch[a]) S.ch[a].link = !!val;
+      if (S.ch[b]) S.ch[b].link = !!val;
+      return true;
+    }
+
+    // Automix Master Enable (/config/amixenable/X|Y)
+    if (address === '/config/amixenable/X' || address === '/config/amixenable/Y') {
+      if (!S.automix) S.automix = { on: true, mode: 'GAIN SHARING', bank: 0 };
+      if (address.endsWith('/X')) S.automix._xOn = !!val;
+      else S.automix._yOn = !!val;
+      S.automix.on = !!(S.automix._xOn || S.automix._yOn);
+      return true;
+    }
+
+    // Aux Stereo Return (/rtn/aux/...) -> UI'da CH17 & CH18 (index 16 & 17)
+    if (address.startsWith('/rtn/aux/')) {
+      const cL = S.ch[16], cR = S.ch[17];
+      if (!cL || !cR) return false;
+      if (address === '/rtn/aux/mix/fader') { const db = conv.floatToFaderDb(val); cL.db = db; cR.db = db; return true; }
+      if (address === '/rtn/aux/mix/on')    { cL.mute = !val; cR.mute = !val; return true; }
+      if (address === '/rtn/aux/mix/pan')   { const p = conv.floatToPan(val); cL.pan = p; cR.pan = p; return true; }
+      if (address === '/rtn/aux/config/name' && typeof val === 'string' && val.trim()) {
+        cL.name = val.trim(); cR.name = val.trim(); return true;
+      }
+      if (address === '/rtn/aux/config/color') {
+        const hex = conv.xrColorToHex(val); cL.color = hex; cR.color = hex; return true;
+      }
+      if (address === '/rtn/aux/config/rtnsw') {
+        const src = val ? 'USB B' : 'LOCAL XLR'; cL.src = src; cR.src = src; return true;
+      }
+      return false;
+    }
+
+    // Bus 1..6 (/bus/1..6/...)
+    m = address.match(/^\/bus\/([1-6])\/(.+)$/);
+    if (m) {
+      const bi = +m[1] - 1, sub = m[2];
+      if (sub === 'mix/fader') { G.busDb[bi] = conv.floatToFaderDb(val); return true; }
+      if (sub === 'mix/on')    { G.busMute[bi] = !val; return true; }
+      if (sub === 'config/name' && typeof val === 'string' && val.trim()) {
+        NG.BUS_NAMES[bi] = val.trim(); return true;
+      }
+      return false;
+    }
+
+    // FX Return 1..4 (/rtn/1..4/...)
+    m = address.match(/^\/rtn\/([1-4])\/(.+)$/);
+    if (m) {
+      const fi = +m[1] - 1, sub = m[2];
+      if (sub === 'mix/fader') { G.fxDb[fi] = conv.floatToFaderDb(val); return true; }
+      if (sub === 'mix/on') {
+        G.fxMute[fi] = !val;
+        if (S.fxRack && S.fxRack[fi]) S.fxRack[fi].mute = !val;
+        return true;
+      }
+      return false;
+    }
+
+    // FX Rack params (/fx/1..4/type | /fx/1..4/par/01..08)
+    m = address.match(/^\/fx\/([1-4])\/(type|par\/(\d{2}))$/);
+    if (m && S.fxRack && S.fxRack[+m[1] - 1]) {
+      const fx = S.fxRack[+m[1] - 1];
+      if (m[2] === 'type') {
+        fx.xrTypeId = val | 0;
+        return true;
+      }
+      const pNum = +m[3];
+      const nv = Math.max(0, Math.min(1, Number(val)));
+      if (pNum === 1) fx.p1 = Math.round(nv * (fx.kind === 'delay' ? 90 : 120));
+      else if (pNum === 2) fx.main = fx.kind === 'delay' ? Math.round(40 + nv * 960) : (fx.kind === 'reverb' ? Math.round((0.4 + nv * 5.6) * 100) / 100 : Math.round(nv * 100));
+      else if (pNum === 3) fx.damp = Math.round(nv * 100);
+      else if (pNum === 4) fx.lc = Math.round(20 + nv * 480);
+      else if (pNum === 5) fx.p2 = Math.round(1500 + nv * 14500);
+      else if (pNum === 6) fx.width = Math.round(nv * 150);
+      else if (pNum === 7) fx.p3 = Math.round(nv * 100);
+      return true;
+    }
+
+    // Headamp 01..16 (/headamp/01..16/gain|phantom)
+    m = address.match(/^\/headamp\/(\d{2})\/(gain|phantom)$/);
+    if (m) {
+      const ci = +m[1] - 1;
+      const c = S.ch[ci];
+      if (!c) return false;
+      if (m[2] === 'gain')    { c.gain = conv.floatToGainDb(val); return true; }
+      if (m[2] === 'phantom') { c.v48 = !!val; return true; }
+      return false;
+    }
+
+    // Channel 01..16 (/ch/01..16/...)
+    m = address.match(/^\/ch\/(\d{2})\/(.+)$/);
+    if (m) {
+      const ci = +m[1] - 1;
+      const c = S.ch[ci];
+      if (!c) return false;
+      const sub = m[2];
+
+      if (sub === 'mix/fader') { c.db = conv.floatToFaderDb(val); return true; }
+      if (sub === 'mix/on')    { c.mute = !val; return true; }
+      if (sub === 'mix/pan')   { c.pan = conv.floatToPan(val); return true; }
+      if (sub === 'config/name' && typeof val === 'string') {
+        c.name = val.trim() || ('CH ' + chPad(ci + 1)); return true;
+      }
+      if (sub === 'config/color') { c.color = conv.xrColorToHex(val); return true; }
+      if (sub === 'config/insrc') { c.src = val ? 'USB B' : 'LOCAL XLR'; return true; }
+      if (sub === 'grp/mute') {
+        const mask = val | 0;
+        for (let k = 0; k < 4; k++) c.mg[k] = (mask & (1 << k)) ? 1 : 0;
+        return true;
+      }
+      if (sub === 'preamp/hpon')    { c.lc = !!val; return true; }
+      if (sub === 'preamp/hpf')     { c.lcFreq = conv.floatToHpf(val); return true; }
+      if (sub === 'preamp/invert')  { c.phase = !!val; return true; }
+      if (sub === 'preamp/rtntrim') { c.trim = conv.floatToUsbTrim(val); return true; }
+
+      // EQ
+      if (sub === 'eq/on') { c.eq.on = !!val; return true; }
+      const eqm = sub.match(/^eq\/([1-4])\/(type|f|g|q)$/);
+      if (eqm) {
+        const b = c.eq.bands[+eqm[1] - 1];
+        if (!b) return false;
+        if (eqm[2] === 'type') b.shape = conv.idxToEqShape(val);
+        else if (eqm[2] === 'f') b.f = conv.floatToFreq(val);
+        else if (eqm[2] === 'g') b.g = conv.floatToEqGain(val);
+        else if (eqm[2] === 'q') b.q = conv.floatToQ(val);
+        return true;
+      }
+
+      // Main LR assign & Insert
+      if (sub === 'mix/lr') { c.lrAssign = !!val; return true; }
+      if (sub === 'insert/on') { c.insOn = !!val; return true; }
+      if (sub === 'insert/sel') {
+        const iv = val | 0;
+        c.insSlot = iv > 0 ? Math.floor((iv - 1) / 2) : -1;
+        return true;
+      }
+
+      // Gate
+      if (sub === 'gate/on')          { c.gate.on = !!val; return true; }
+      if (sub === 'gate/thr')         { c.gate.thr = conv.floatToGateThr(val); return true; }
+      if (sub === 'gate/range')       { c.gate.range = conv.floatToGateRange(val); return true; }
+      if (sub === 'gate/attack')      { c.gate.att = conv.floatToAttMs(val); return true; }
+      if (sub === 'gate/hold')        { c.gate.hold = conv.floatToHoldMs(val); return true; }
+      if (sub === 'gate/release')     { c.gate.rel = conv.floatToRelMs(val); return true; }
+      if (sub === 'gate/mode')        { c.gate.mode = GATE_MODES[val | 0] || 'GATE'; return true; }
+      if (sub === 'gate/filter/on')   { c.gate.keyOn = !!val; return true; }
+      if (sub === 'gate/filter/type') { c.gate.fltType = SC_FLT_REV[val | 0] || 'HPF'; return true; }
+      if (sub === 'gate/filter/f')    { c.gate.keyFreq = conv.floatToFreq(val); return true; }
+      if (sub === 'gate/keysrc')      { c.gate.keySrc = KEY_SRC_REV[val | 0] || 'SELF'; return true; }
+
+      // Dynamics / Comp
+      if (sub === 'dyn/on')          { c.comp.on = !!val; return true; }
+      if (sub === 'dyn/thr')         { c.comp.thr = conv.floatToCompThr(val); return true; }
+      if (sub === 'dyn/ratio')       { c.comp.ratio = conv.idxToCompRatio(val); return true; }
+      if (sub === 'dyn/mgain')       { c.comp.makeup = conv.floatToCompMgain(val); return true; }
+      if (sub === 'dyn/attack')      { c.comp.att = conv.floatToAttMs(val); return true; }
+      if (sub === 'dyn/hold')        { c.comp.hold = conv.floatToHoldMs(val); return true; }
+      if (sub === 'dyn/release')     { c.comp.rel = conv.floatToRelMs(val); return true; }
+      if (sub === 'dyn/mix')         { c.comp.mix = Math.round(Math.max(0, Math.min(1, val)) * 100); return true; }
+      if (sub === 'dyn/knee')        { c.comp.knee = (val | 0) >= 2 ? 'SOFT' : 'HARD'; return true; }
+      if (sub === 'dyn/mode')        { c.comp.mode = (val | 0) === 0 ? 'COMP' : 'LIMITER'; return true; }
+      if (sub === 'dyn/det')         { c.comp.det = (val | 0) === 1 ? 'RMS' : 'PEAK'; return true; }
+      if (sub === 'dyn/env')         { c.comp.env = (val | 0) === 1 ? 'LOG' : 'LIN'; return true; }
+      if (sub === 'dyn/filter/on')   { c.comp.scOn = val ? 1 : 0; return true; }
+      if (sub === 'dyn/filter/type') { c.comp.scType = SC_FLT_REV[val | 0] || 'HPF'; return true; }
+      if (sub === 'dyn/filter/f')    { c.comp.scFreq = conv.floatToFreq(val); return true; }
+      if (sub === 'dyn/keysrc')      { c.comp.key = KEY_SRC_REV[val | 0] || 'SELF'; return true; }
+
+      // Bus 1-6 & FX 1-4 Sends (/ch/XX/mix/01..10/level|on|tap)
+      const sm = sub.match(/^mix\/(\d{2})\/(level|on|tap)$/);
+      if (sm) {
+        const sNum = +sm[1];
+        if (sNum >= 1 && sNum <= 6) {
+          const sd = c.sends.bus[sNum - 1];
+          if (sm[2] === 'level') sd.db = conv.floatToFaderDb(val);
+          else if (sm[2] === 'on') sd.on = !!val;
+          else if (sm[2] === 'tap') sd.tap = BUS_TAP_REV[val | 0] || 'PRE-FD';
+          return true;
+        }
+        if (sNum >= 7 && sNum <= 10) {
+          const sd = c.sends.fx[sNum - 7];
+          if (sm[2] === 'level') sd.db = conv.floatToFaderDb(val);
+          else if (sm[2] === 'on') sd.on = !!val;
+          else if (sm[2] === 'tap') sd.tap = (val | 0) <= 3 ? 'PRE' : 'POST';
+          return true;
+        }
+      }
+
+      // Automix
+      if (sub === 'automix/group')  { c.amix = val === 1 ? 'X' : (val === 2 ? 'Y' : ''); return true; }
+      if (sub === 'automix/weight') { c.amixW = conv.floatToAmixWeight(val); return true; }
+    }
+
+    return false;
+  }
+};
+
+NG.Drivers.register('xr18', xr18Driver);
+// Geriye dönük uyumluluk
+NG.xr18 = conv;
+})();

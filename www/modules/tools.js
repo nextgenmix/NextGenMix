@@ -147,11 +147,13 @@
     const ply = T.player;
     if (!ply.ceremonySafe || !ply.autoMutePodium) return;
     const chIdx = (ply.podiumCh || 1) - 1;
-    if (Array.isArray(S.channels) && S.channels[chIdx]) {
-      S.channels[chIdx].mute = !!isPlayingNow;
-      if (typeof NG.renderMixer === "function") NG.renderMixer();
+    if (Array.isArray(S.ch) && S.ch[chIdx]) {
+      S.ch[chIdx].mute = !!isPlayingNow;
+      if (typeof NG.renderAll === "function") NG.renderAll();
     }
-    if (typeof NG.sendOsc === "function") {
+    if (NG.MixerBridge && typeof NG.MixerBridge.setMute === "function") {
+      NG.MixerBridge.setMute(chIdx, !!isPlayingNow);
+    } else if (typeof NG.sendOsc === "function") {
       const chPad = String(ply.podiumCh || 1).padStart(2, "0");
       NG.sendOsc(`/ch/${chPad}/mix/on`, isPlayingNow ? 0 : 1);
     }
@@ -194,6 +196,15 @@
 
   function syncWebAudioSigGen() {
     const sg = T.siggen;
+    if (NG.MixerBridge && typeof NG.MixerBridge.setOscillator === "function") {
+      NG.MixerBridge.setOscillator({
+        on: sg.on,
+        wave: sg.wave,
+        freqHz: sg.freqHz,
+        levelDbfs: sg.levelDbfs,
+        target: sg.target
+      });
+    }
     if (activeNode) {
       try { activeNode.stop(); } catch (_) {}
       try { activeNode.disconnect(); } catch (_) {}
@@ -923,6 +934,9 @@
         break;
       case "sg-dest":
         sg.target = val;
+        if (NG.MixerBridge && typeof NG.MixerBridge.setOscillator === "function") {
+          NG.MixerBridge.setOscillator({ target: sg.target });
+        }
         break;
       case "sg-hz":
         sg.freqHz = clamp(Number(val) || 1000, 20, 20000);
@@ -951,6 +965,7 @@
         break;
       case "fb-toggle":
         fb.enabled = !fb.enabled;
+        if (NG.MixerBridge && NG.MixerBridge.setAfsLrEq) NG.MixerBridge.setAfsLrEq(fb.enabled, fb.filters);
         break;
       case "fb-mode":
         fb.mode = val;
@@ -966,6 +981,7 @@
             empty.gain = fb.stepDb;
             fb.selectedSlot = empty.id;
           }
+          if (NG.MixerBridge && NG.MixerBridge.setAfsLrEq) NG.MixerBridge.setAfsLrEq(fb.enabled, fb.filters);
         }
         break;
       case "fb-clear":
@@ -976,6 +992,7 @@
             f.gain = 0;
           }
         });
+        if (NG.MixerBridge && NG.MixerBridge.setAfsLrEq) NG.MixerBridge.setAfsLrEq(fb.enabled, fb.filters);
         break;
       case "fb-sel":
         fb.selectedSlot = Number(id);
@@ -993,6 +1010,7 @@
           empty.q = 16;
           empty.gain = fb.stepDb;
           fb.selectedSlot = empty.id;
+          if (NG.MixerBridge && NG.MixerBridge.setAfsLrEq) NG.MixerBridge.setAfsLrEq(fb.enabled, fb.filters);
         }
         break;
       }
@@ -1031,6 +1049,9 @@
         ply.playing = false;
         syncWebAudioSigGen();
         syncMediaPlayback();
+        if (NG.G) NG.G.mmute = true;
+        if (NG.MixerBridge) NG.MixerBridge.setLrMute(true);
+        if (typeof NG.renderAll === "function") NG.renderAll();
         break;
     }
 
@@ -1096,6 +1117,7 @@
         if (activeNode && activeNode.frequency && audioCtx) {
           activeNode.frequency.setTargetAtTime(T.siggen.freqHz, audioCtx.currentTime, 0.02);
         }
+        if (NG.MixerBridge && NG.MixerBridge.setOscillator) NG.MixerBridge.setOscillator({ freqHz: T.siggen.freqHz });
       });
     }
 
@@ -1109,6 +1131,7 @@
           const linearGain = Math.pow(10, T.siggen.levelDbfs / 20) * 0.35;
           gainNode.gain.setTargetAtTime(linearGain, audioCtx.currentTime, 0.02);
         }
+        if (NG.MixerBridge && NG.MixerBridge.setOscillator) NG.MixerBridge.setOscillator({ levelDbfs: T.siggen.levelDbfs });
       });
     }
 

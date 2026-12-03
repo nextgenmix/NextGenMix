@@ -66,6 +66,7 @@ function applySceneSnapshot(sc) {
   S.scState.undoSnap = makeSnapshot();
 
   const rf = S.scState.rf;
+  const br = NG.MixerBridge;
   const isSafe = (rowName, colIdx) => !!(rf[rowName] && rf[rowName][colIdx]);
 
   sc.snap.ch.forEach((srcCh, i) => {
@@ -79,27 +80,59 @@ function applySceneSnapshot(sc) {
       dst.gate = JSON.parse(JSON.stringify(srcCh.gate));
       dst.comp = JSON.parse(JSON.stringify(srcCh.comp));
       dst.eq = JSON.parse(JSON.stringify(srcCh.eq));
+      if (br) br.pushFullChannel(i, dst, { pre: true, gate: true, peq: true, comp: true });
     }
-    if (!isSafe(rowName, 1)) dst.mute = srcCh.mute; // Mute
-    if (!isSafe(rowName, 2)) dst.db = srcCh.db;     // Level
-    if (!isSafe(rowName, 4)) dst.pan = srcCh.pan;   // Pan
+    if (!isSafe(rowName, 1)) {
+      dst.mute = srcCh.mute; // Mute
+      if (br) br.setStripMute('ch', i, dst.mute);
+    }
+    if (!isSafe(rowName, 2)) {
+      dst.db = srcCh.db;     // Level
+      if (br) br.setStripFader('ch', i, dst.db);
+    }
+    if (!isSafe(rowName, 4)) {
+      dst.pan = srcCh.pan;   // Pan
+      if (br) br.setPan(i, dst.pan);
+    }
     if (!isSafe(rowName, 5)) {                      // Routing
       dst.src = srcCh.src;
       dst.sends = JSON.parse(JSON.stringify(srcCh.sends));
       dst.dca = [...srcCh.dca];
       dst.mg = [...srcCh.mg];
+      if (br) {
+        br.setInputSource(i, dst.src === 'USB B');
+        br.setChMuteGroups(i, dst.mg);
+        dst.sends.bus.forEach((s, k) => { br.setSendLevel(i, k + 1, s.db); br.setSendOn(i, k + 1, s.on); });
+        dst.sends.fx.forEach((s, k) => { br.setSendLevel(i, 7 + k, s.db); br.setSendOn(i, 7 + k, s.on); });
+      }
     }
     if (!isSafe(rowName, 6)) {                      // Name & Colour
       dst.name = srcCh.name;
       dst.color = srcCh.color;
       dst.icon = srcCh.icon;
+      if (br) {
+        br.setChannelName('ch', i, dst.name);
+        br.setChannelColor('ch', i, dst.color);
+      }
     }
   });
 
-  if (!isSafe('Mixes / Aux', 2)) G.busDb = [...sc.snap.g.busDb];
-  if (!isSafe('Mixes / Aux', 1)) G.busMute = [...sc.snap.g.busMute];
-  if (!isSafe('FX Units', 2)) G.fxDb = [...sc.snap.g.fxDb];
-  if (!isSafe('FX Units', 1)) G.fxMute = [...sc.snap.g.fxMute];
+  if (!isSafe('Mixes / Aux', 2)) {
+    G.busDb = [...sc.snap.g.busDb];
+    if (br) G.busDb.forEach((db, k) => br.setStripFader('bus', k, db));
+  }
+  if (!isSafe('Mixes / Aux', 1)) {
+    G.busMute = [...sc.snap.g.busMute];
+    if (br) G.busMute.forEach((m, k) => br.setStripMute('bus', k, m));
+  }
+  if (!isSafe('FX Units', 2)) {
+    G.fxDb = [...sc.snap.g.fxDb];
+    if (br) G.fxDb.forEach((db, k) => br.setStripFader('fx', k, db));
+  }
+  if (!isSafe('FX Units', 1)) {
+    G.fxMute = [...sc.snap.g.fxMute];
+    if (br) G.fxMute.forEach((m, k) => br.setStripMute('fx', k, m));
+  }
 
   if (NG.buildStrips) NG.buildStrips();
   if (NG.renderAll) NG.renderAll();
@@ -305,16 +338,29 @@ function buildPresetsHtml(st) {
 }
 
 function buildShowStorageHtml(st) {
+  const hwSlot = st.hwSnapSlot || 1;
+  const hwName = st.hwSnapName || 'Sahne_01';
   return `
     <div class="rf-shell">
       <div class="rf-head">
-        <b>SHOW DOSYASI &amp; YEDEKLEME (SAHNELER + RECALL FILTER + PRESETLER)</b>
+        <b>SHOW DOSYASI &amp; XR18 DAHİLİ SNAPSHOT (1–64)</b>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <button class="sc-go-btn" id="shSaveLocal" style="padding:0 16px">💾 TARAYICIYA KAYDET</button>
         <button class="sc-cbtn cyan" id="shExportJson" style="height:42px;padding:0 16px">⬇ JSON DIŞA AKTAR</button>
       </div>
-      <div style="font-size:10px;color:var(--mu);line-height:1.5">
+      <div style="margin-top:10px;padding:10px;border:1px solid #1c2c3d;border-radius:8px;background:#0a121c;display:flex;flex-direction:column;gap:8px">
+        <b style="font-size:10px;color:var(--cy);letter-spacing:.4px">XR18 DAHİLİ BELLEK SNAPSHOT (/-snap · 1–64)</b>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <button class="sc-step-btn" id="hwSnapDec">−</button>
+          <span style="font-family:var(--mono);font-size:12px;font-weight:900;min-width:68px;text-align:center;color:#fff">SLOT ${String(hwSlot).padStart(2, '0')}</span>
+          <button class="sc-step-btn" id="hwSnapInc">+</button>
+          <input class="sc-name-in" id="hwSnapName" value="${hwName}" maxlength="16" style="max-width:220px;height:34px" placeholder="Snapshot Adı">
+          <button class="sc-go-btn" id="hwSnapLoad" style="height:34px;padding:0 14px">▶ MİKSERDEN YÜKLE</button>
+          <button class="sc-cbtn cyan" id="hwSnapSave" style="height:34px;padding:0 14px">💾 MİKSERE KAYDET</button>
+        </div>
+      </div>
+      <div style="font-size:10px;color:var(--mu);line-height:1.5;margin-top:6px">
         Toplam <b>${st.list.length} sahne</b> ve <b>${st.presets.length} kanal preseti</b> aktif bellekte tutuluyor. Dışa aktardığınız JSON dosyasını masaüstü Python uygulamasında doğrudan kullanabilirsiniz.
       </div>
     </div>
@@ -399,6 +445,14 @@ function wireScenesEvents(root, st) {
         S.ch = JSON.parse(JSON.stringify(st.undoSnap.ch));
         Object.assign(G, JSON.parse(JSON.stringify(st.undoSnap.g)));
         st.undoSnap = null;
+        if (NG.MixerBridge) {
+          S.ch.forEach((c, i) => {
+            NG.MixerBridge.setStripFader('ch', i, c.db);
+            NG.MixerBridge.setStripMute('ch', i, c.mute);
+          });
+          NG.MixerBridge.setLrDb(G.mdb);
+          NG.MixerBridge.setLrMute(G.mmute);
+        }
         if (NG.buildStrips) NG.buildStrips();
         if (NG.renderAll) NG.renderAll();
         NG.renderScenes();
@@ -485,6 +539,7 @@ function wireScenesEvents(root, st) {
         if (st.presetBlocks.peq) c.eq.on = p.data.eqOn;
         if (st.presetBlocks.comp) { c.comp.on = p.data.compOn; c.comp.ratio = p.data.ratio; c.comp.thr = p.data.thr; }
       }
+      if (NG.MixerBridge) NG.MixerBridge.pushFullChannel(S.sel, c, st.presetBlocks);
       if (NG.renderAll) NG.renderAll();
     };
     $('#cpDelBtn', root).onclick = () => {
@@ -506,6 +561,26 @@ function wireScenesEvents(root, st) {
       a.download = 'nextgen_mix_show.json';
       a.click();
     };
+    if ($('#hwSnapDec', root)) {
+      $('#hwSnapDec', root).onclick = () => { st.hwSnapSlot = Math.max(1, (st.hwSnapSlot || 1) - 1); NG.renderScenes(); };
+      $('#hwSnapInc', root).onclick = () => { st.hwSnapSlot = Math.min(64, (st.hwSnapSlot || 1) + 1); NG.renderScenes(); };
+      $('#hwSnapName', root).onchange = e => { st.hwSnapName = e.target.value.trim() || 'Sahne'; };
+      $('#hwSnapLoad', root).onclick = () => {
+        const slot = st.hwSnapSlot || 1;
+        if (NG.MixerBridge) {
+          NG.MixerBridge.loadHardwareSnapshot(slot);
+          setTimeout(() => NG.MixerBridge.requestFullSync(), 250);
+        }
+        $('#hwSnapLoad', root).textContent = `✓ SLOT ${slot} YÜKLENDİ`;
+      };
+      $('#hwSnapSave', root).onclick = () => {
+        const slot = st.hwSnapSlot || 1;
+        const name = ($('#hwSnapName', root).value || '').trim();
+        st.hwSnapName = name;
+        if (NG.MixerBridge) NG.MixerBridge.saveHardwareSnapshot(slot, name);
+        $('#hwSnapSave', root).textContent = `✓ SLOT ${slot} KAYDEDİLDİ`;
+      };
+    }
   }
 }
 })();
