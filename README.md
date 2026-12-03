@@ -6,20 +6,21 @@ XR18 (ve ileride diğer mikserler) için **dokunmatik tablet kontrol**.
 
 | Katman | Ne işe yarar |
 |--------|----------------|
-| **www/** | Senin bitmiş HTML/CSS/JS arayüzün |
-| **Capacitor** | Bu arayüzü gerçek Android APK yapar |
-| **modules/osc.js** | OSC paketlerini oluşturur (XR18 dili) |
-| **modules/mixer-bridge.js** | Bağlan / fader / mute komutlarını yönetir |
+| **www/** | Dokunmatik HTML/CSS/JS arayüzü (Processing, Routing, FX, Scenes, Tools, Setup/Access) |
+| **Capacitor** | Arayüzü gerçek Android APK yapar |
+| **modules/osc.js** | Saf binary OSC encode/decode ve mikser sürücü kayıt defteri (`NG.Drivers`) |
+| **modules/drivers/xr18-driver.js** | Behringer XR18 / MR18 tam çift yönlü OSC sürücüsü ve canlı metre/RTA çözücüsü |
+| **modules/mixer-bridge.js** | Handshake (`/xinfo`), ağ tarama, Watchdog, 2 dalgalı sync, throttle, echo-guard ve kiosk yetki katmanı |
+| **android/.../MainActivity.java** | `NativeUdp` köprüsü (`DatagramSocket` RX/TX, broadcast tarama, `MulticastLock`, `KEEP_SCREEN_ON`) |
 
 **Masaüstü Python uygulaması bu Android yolunda kullanılmaz.**  
 Tablet, aynı Wi‑Fi’deki XR18’e **doğrudan** konuşur.
 
 ```
-[ Android Tablet APK ]  --UDP OSC:10024-->  [ Behringer XR18 ]
+[ Android Tablet APK (NativeUdp) ]  <--UDP OSC:10024-->  [ Behringer XR18 ]
 ```
 
-İlk kurulumda UDP eklentisi yoksa uygulama **DEMO modda** açılır (arayüz test edilir).  
-Gerçek mikser için aşağıda “UDP eklentisi” adımı var — tek seferlik.
+Masaüstü tarayıcıda (`npm run www:serve`) açıldığında `NativeUdp` olmadığı için uygulama otomatik **DEMO modda** çalışır. Android APK içinde `NativeUdp` otomatik algılanır ve gerçek XR18 bağlantısı açılır.
 
 ---
 
@@ -56,24 +57,23 @@ Android Studio içinde:
 ## XR18’e gerçek bağlantı
 
 1. Tablet ve XR18 **aynı Wi‑Fi** (veya tabletin XR18 erişim noktasına bağlı).  
-2. Uygulamada üstten mikser chip’ine bas → IP gir (ör. `192.168.1.54`) → **BAĞLAN**.  
-3. DEMO yazıyorsa UDP henüz native tarafta yok demektir.
+2. Uygulamada üstten mikser chip’ine bas (veya **Setup → Network & OSC**) → **AĞI TARA** ile XR18’i otomatik bul ya da IP gir (ör. `192.168.1.54`) → **BAĞLAN**.  
+3. `NativeUdp` köprüsü [MainActivity.java](android/app/src/main/java/com/nextgenmix/controller/MainActivity.java) içinde hazırdır; tarayıcıda açıldığında ise otomatik DEMO moduna düşer.
 
-### UDP eklentisi (gerçek OSC)
+### Yerel tarayıcı önizleme (tasarım geliştirme)
 
-Capacitor web tarafı tek başına ham UDP gönderemez; ince bir native eklenti gerekir.  
-`mixer-bridge.js` şu arayüzü bekler:
-
-```js
-Capacitor.Plugins.UdpSocket.send({
-  address: "192.168.1.54",
-  port: 10024,
-  data: [/* byte dizisi */]
-})
+```bash
+npm run www:serve
 ```
 
-İleride bu eklentiyi birlikte ekleriz (hazır community plugin veya 1 küçük Java dosyası).  
-**Şimdilik APK + arayüz + bağlantı UI’si ayağa kalkar; mikser komut altyapısı JS’te hazır.**
+### Android senkronizasyon ve çalıştırma
+
+`www/` altında yapılan her değişiklikten sonra Android tarafına aktarmak için:
+
+```bash
+npm run cap:sync
+npm run cap:open
+```
 
 ---
 
