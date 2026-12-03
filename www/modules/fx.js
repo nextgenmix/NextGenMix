@@ -146,7 +146,7 @@ NG.renderFx = function() {
         ${chList.map(chIdx => {
           const c = S.ch[chIdx];
           const sd = c.sends.fx[idx];
-          const t = sd.db <= -99 ? 0 : clamp((sd.db + 60) / 70, 0, 1);
+          const t = sd.db <= -99 ? 0 : (NG.xr18 ? NG.xr18.faderDbToFloat(sd.db) : clamp((sd.db + 60) / 70, 0, 1));
           const col = c.color || '#2ee673';
           return `
             <div class="fx-fstrip" style="--sc:${col}">
@@ -473,9 +473,9 @@ function wireFxEvents(root, idx) {
     const upd = e => {
       const r = tr.getBoundingClientRect();
       const t = clamp(1 - (e.clientY - r.top) / r.height, 0, 1);
-      let db = -60 + t * 70;
-      if (db < -57) db = -100;
-      const rounded = Math.round(db * 2) / 2;
+      let db = t < 0.015 ? -100 : (NG.xr18 ? NG.xr18.floatToFaderDb(t) : (-60 + t * 70));
+      if (Math.abs(db) <= 0.4) db = 0;
+      const rounded = db <= -99 ? -100 : (db > -20 ? Math.round(db * 2) / 2 : Math.round(db));
       S.ch[chIdx].sends.fx[idx].db = rounded;
       S.ch[chIdx].sends.fx[idx].on = rounded > -99;
       const effT = rounded <= -99 ? 0 : t;

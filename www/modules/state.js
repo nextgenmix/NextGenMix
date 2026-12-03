@@ -16,7 +16,9 @@ NG.BC = ['#ff9f1c', '#2ee673', '#1ec8ff', '#c97aff'];
 NG.INSERT_FX = ['SMR Reverb', 'Stereo Tap Delay', 'Symphonic Chorus', 'ADT Doubler'];
 NG.BUS_NAMES = ['MON SOLİST', 'MON GİTAR', 'MON PİYANO', 'MON DAVUL', 'CANLI YAYIN', 'SUB / FOAYE'];
 NG.FX_NAMES = [['easyVERB', 'VOCAL HALL'], ['echoVERB', 'WARM PLATE'], ['beatDELAY', 'STEREO 1/8D'], ['Double', 'INSERTED MODE']];
-NG.TAPS = ['PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD', 'SUBGRP'];
+NG.TAPS = ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD', 'SUBGRP'];
+NG.FX_TAPS = ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD'];
+NG.OUT_TAPS = ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD', 'POST-FD+M'];
 
 NG.mkCh = function(i, o = {}) {
   const isAux18 = i >= 16;
@@ -25,18 +27,18 @@ NG.mkCh = function(i, o = {}) {
     mg: [0, 0, 0, 0], dca: [0, 0, 0, 0], pan: 0, gain: 22 + (i % 5) * 2, trim: 0,
     v48: false, phase: false, lc: true, lcFreq: 100, src: 'LOCAL XLR', link: false,
     auxIn: isAux18, usbStereo: isAux18,
-    dlyOn: false, dlyMs: 14.5, insOn: false, insSlot: -1, amix: '',
+    dlyOn: false, dlyMs: 14.5, insOn: false, insSlot: -1, amix: '', amixW: 0,
     gate: { on: false, mode: 'GATE', thr: -42, range: 24, att: 10, hold: 140, rel: 420, keyOn: true, keyFreq: 180, fltType: 'HPF', keySrc: 'SELF' },
     comp: { on: false, thr: -18, ratio: 3, makeup: 3.6, att: 30, rel: 160, hold: 181, mix: 100, knee: 'HARD', mode: 'COMP',
             scOn: 1, scType: 'HPF', scFreq: 447, det: 'RMS', env: 'LIN', type: 'DLV-DYN', key: 'SELF' },
     eq: { on: true, bands: [
       { n: '1·LF', on: true, f: 110, g: -3.5, q: 1.2 }, { n: '2·LM', on: true, f: 420, g: -5.2, q: 3.4 },
       { n: '3·HM', on: true, f: 3200, g: 4.2, q: 2.1 }, { n: '4·HF', on: true, f: 9500, g: 3.0, q: 0.9 }] },
-    sends: { bus: [], fx: [] },
+    sends: { bus: [], fx: [], busPan: [0, 0, 0] },
     _in: -40, _open: 1, _gr: 0, _lv: 0,
   };
   for (let k = 0; k < 6; k++) ch.sends.bus.push({ on: [0, 1, 2, 4, 5].includes(k), db: [-2.5, -8, -5.5, -100, 0, -3.5][k], tap: ['PRE-EQ', 'PRE-EQ', 'PRE-FD', 'PRE-EQ', 'POST-FD', 'SUBGRP'][k] });
-  for (let k = 0; k < 4; k++) ch.sends.fx.push({ on: k < 3, db: [-6, -12, -15.5, -100][k], tap: 'POST' });
+  for (let k = 0; k < 4; k++) ch.sends.fx.push({ on: k < 3, db: [-6, -12, -15.5, -100][k], tap: 'POST-FD' });
   return Object.assign(ch, o);
 };
 
@@ -44,10 +46,11 @@ NG.S = {
   scale: 1, sel: 0, bank: 0, view: 'overview', page: { preamp: 0, comp: 0 }, screen: 'processing',
   layer: 'inputs', // 'inputs' | 'c1' | 'c2' | 'c3'
   custom: {
-    c1: ['ch:0', 'ch:1', 'ch:2', 'ch:3', 'ch:4', 'ch:5', 'bus:0', 'fx:0', 'main'],
-    c2: ['ch:8', 'ch:9', 'ch:10', 'ch:11', 'ch:16', 'ch:17', 'main'],
-    c3: ['ch:0', 'ch:3', 'ch:5', 'ch:6', 'ch:7', 'bus:4', 'main']
+    c1: ['ch:0', 'ch:1', 'ch:2', 'blank', 'ch:3', 'ch:4', 'ch:5', 'blank', 'bus:0', 'fx:0', 'main'],
+    c2: ['ch:8', 'ch:9', 'ch:10', 'ch:11', 'blank', 'ch:16', 'main'],
+    c3: ['ch:0', 'ch:3', 'ch:5', 'blank', 'ch:6', 'ch:7', 'ch:16', 'bus:4', 'main']
   },
+  outTaps: ['POST-FD', 'POST-FD', 'POST-FD', 'POST-FD', 'POST-FD', 'POST-FD'],
   rt: { tab: 'custom', layer: 'c1', filter: 'all' },
   fxSel: 0,
   fxRack: [
@@ -57,10 +60,11 @@ NG.S = {
     { id: 3, code: 'FX 4', name: 'Double', sub: 'ADT DOUBLER', color: '#ff9f1c', kind: 'mod', active: false, mute: false, main: 42, p1: 18, p2: 9500, p3: 65, damp: 20, lc: 120, width: 115, mode: 'INSERT', preset: 'THICK VOCAL' }
   ],
   clip: null, mixer: 'xr18', safeMute: false,
+  automix: { xOn: true, yOn: true, on: true, bank: 0 },
   ch: [
-    NG.mkCh(0, { name: 'KÜRSÜ 1', icon: '🎤', color: '#1ec8ff', db: 0, mg: [1, 0, 0, 0], v48: true, gain: 24, gate: { on: true, mode: 'GATE', thr: -42, range: 24, att: 10, hold: 140, rel: 420, keyOn: true, keyFreq: 180, fltType: 'HPF', keySrc: 'SELF' }, comp: { on: true, thr: -18, ratio: 3, makeup: 3.6, att: 30, rel: 160, hold: 181, mix: 100, knee: 'HARD', mode: 'COMP', scOn: 1, scType: 'HPF', scFreq: 447, det: 'RMS', env: 'LIN', type: 'DLV-DYN', key: 'SELF' }, dca: [1, 0, 0, 0] }),
-    NG.mkCh(1, { name: 'TELSİZ 1', icon: '🎤', color: '#2ee673', db: -2.5, gain: 26 }),
-    NG.mkCh(2, { name: 'TELSİZ 2', icon: '🎤', color: '#2ee673', db: -8, mute: true, mg: [1, 0, 0, 0], gain: 26 }),
+    NG.mkCh(0, { name: 'KÜRSÜ 1', icon: '🎤', color: '#1ec8ff', db: 0, mg: [1, 0, 0, 0], v48: true, gain: 24, amix: 'X', amixW: 2, gate: { on: true, mode: 'GATE', thr: -42, range: 24, att: 10, hold: 140, rel: 420, keyOn: true, keyFreq: 180, fltType: 'HPF', keySrc: 'SELF' }, comp: { on: true, thr: -18, ratio: 3, makeup: 3.6, att: 30, rel: 160, hold: 181, mix: 100, knee: 'HARD', mode: 'COMP', scOn: 1, scType: 'HPF', scFreq: 447, det: 'RMS', env: 'LIN', type: 'DLV-DYN', key: 'SELF' }, dca: [1, 0, 0, 0] }),
+    NG.mkCh(1, { name: 'TELSİZ 1', icon: '🎤', color: '#2ee673', db: -2.5, gain: 26, amix: 'X', amixW: 0 }),
+    NG.mkCh(2, { name: 'TELSİZ 2', icon: '🎤', color: '#2ee673', db: -8, mute: true, mg: [1, 0, 0, 0], gain: 26, amix: 'X', amixW: 0 }),
     NG.mkCh(3, { name: 'BAĞLAMA', icon: '🎸', color: '#ff9f1c', db: -1.2, gain: 30, gate: { on: true, mode: 'GATE', thr: -45, range: 20, att: 10, hold: 140, rel: 420, keyOn: true, keyFreq: 180, fltType: 'HPF', keySrc: 'SELF' }, comp: { on: true, thr: -20, ratio: 3, makeup: 3.6, att: 30, rel: 160, hold: 181, mix: 100, knee: 'HARD', mode: 'COMP', scOn: 1, scType: 'HPF', scFreq: 447, det: 'RMS', env: 'LIN', type: 'DLV-DYN', key: 'SELF' } }),
     NG.mkCh(4, { name: 'GİTAR', icon: '🎸', color: '#ff9f1c', db: -4.5, gain: 30 }),
     NG.mkCh(5, { name: 'PİYANO', icon: '🎹', color: '#c97aff', db: -3, gain: 18 }),
@@ -71,9 +75,28 @@ NG.S = {
     NG.mkCh(10, { name: 'BAS', icon: '🎸', color: '#1ec8ff', db: -1.5, gain: 20 }),
     NG.mkCh(11, { name: 'CAJON', icon: '🥁', color: '#ffe14d', db: -4.0, gain: 24 }),
     ...Array.from({ length: 4 }, (_, k) => NG.mkCh(12 + k)),
-    NG.mkCh(16, { name: 'AUX IN L', icon: '🔌', color: '#c97aff', auxIn: true, usbStereo: true }),
-    NG.mkCh(17, { name: 'AUX IN R', icon: '🔌', color: '#c97aff', auxIn: true, usbStereo: true }),
+    NG.mkCh(16, { name: 'AUX IN', icon: '🔌', color: '#c97aff', auxIn: true, usbStereo: true }),
   ],
+};
+
+// Kayıtlı Custom Layer'ları yükle / sakla (eski ch:17 referanslarını otomatik temizle)
+(function loadSavedCustomLayers() {
+  try {
+    const raw = localStorage.getItem('ngmix_custom_layers_v1');
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    ['c1', 'c2', 'c3'].forEach(k => {
+      if (Array.isArray(saved[k])) {
+        NG.S.custom[k] = saved[k].filter(id => id !== 'ch:17');
+      }
+    });
+  } catch (_) {}
+})();
+
+NG.saveCustomLayers = function() {
+  try {
+    localStorage.setItem('ngmix_custom_layers_v1', JSON.stringify(NG.S.custom));
+  } catch (_) {}
 };
 
 NG.G = {
@@ -83,15 +106,23 @@ NG.G = {
   mdb: 0, mmute: false, mpafl: false,
   fxDb: [-4, -6, -8, -10], fxMute: [false, false, false, false], fxPafl: [false, false, false, false],
   busDb: [0, -2, -3, -4, 0, -2], busMute: [false, false, false, false, false, false], busPafl: [false, false, false, false, false, false],
+  busLink: [false, false, false],
   dcaDb: [0, 0, 0, 0], dcaMute: [false, false, false, false], dcaNames: ['VOKAL DCA', 'MÜZİK DCA', 'EFEKT DCA', 'KONUŞMA DCA'],
   mgMute: [false, false, false, false], mgNames: ['MUTE GRP 1', 'MUTE GRP 2', 'MUTE GRP 3', 'MUTE GRP 4']
 };
 
-NG.cur = () => NG.S.ch[NG.S.sel];
-NG.chCode = i => i >= 16 ? 'AUX' + (i - 15) : 'CH' + String(i + 1).padStart(2, '0');
+NG.cur = () => NG.S.ch[NG.S.sel] || NG.S.ch[0];
+NG.chCode = i => i >= 16 ? 'AUX IN' : 'CH' + String(i + 1).padStart(2, '0');
 
 NG.getFaderMeta = function(id) {
   const bridge = NG.MixerBridge;
+  if (id === 'blank') {
+    return {
+      id: 'blank', kind: 'blank', code: 'BLANK', name: 'BOŞLUK', icon: '', color: '#3b526b',
+      getDb: () => -100, setDb: () => {}, getMute: () => false, toggleMute: () => {},
+      getPafl: () => false, togglePafl: () => {}
+    };
+  }
   if (id === 'main') {
     return {
       id: 'main', kind: 'main', code: 'MAIN', name: 'MAIN LR', icon: '👑', color: '#1ec8ff',
@@ -125,40 +156,31 @@ NG.getFaderMeta = function(id) {
     return {
       id, kind: 'ch', chIdx: idx, code: NG.chCode(idx), name: c.name, icon: c.icon,
       color: c.color || (idx >= 16 ? '#c97aff' : '#2ee673'),
-      getDb: () => isSendsMode() ? getSendRef().ref.db : c.db,
+      getDb: () => {
+        if (!isSendsMode()) return c.db;
+        const s = getSendRef();
+        return (s.num <= 6 && s.ref.tap === 'SUBGRP') ? 0 : s.ref.db;
+      },
       setDb: v => {
         NG.S.sel = idx;
         if (isSendsMode()) {
           const s = getSendRef();
+          if (s.num <= 6 && s.ref.tap === 'SUBGRP') return;
           s.ref.db = v;
-          if (idx >= 16 && NG.S.ch[16] && NG.S.ch[17]) {
-            const other = idx === 16 ? NG.S.ch[17] : NG.S.ch[16];
-            if (s.num <= 6) other.sends.bus[s.num - 1].db = v;
-            else other.sends.fx[s.num - 7].db = v;
+          if (s.num <= 6 && Array.isArray(NG.G.busLink) && NG.G.busLink[Math.floor((s.num - 1) / 2)]) {
+            const pairIdx = ((s.num - 1) % 2 === 0) ? s.num : (s.num - 2);
+            c.sends.bus[pairIdx].db = v;
+            if (bridge) bridge.setSendLevel(idx, pairIdx + 1, v);
           }
           if (bridge) bridge.setSendLevel(idx, s.num, v);
           return;
         }
         c.db = v;
-        if (idx >= 16 && NG.S.ch[16] && NG.S.ch[17]) {
-          NG.S.ch[16].db = v;
-          NG.S.ch[17].db = v;
-        }
         if (bridge) bridge.setStripFader('ch', idx, v);
       },
-      getMute: () => isSendsMode() ? !getSendRef().ref.on : c.mute,
+      getMute: () => c.mute,
       toggleMute: () => {
-        if (isSendsMode()) {
-          const s = getSendRef();
-          s.ref.on = !s.ref.on;
-          if (bridge) bridge.setSendOn(idx, s.num, s.ref.on);
-          return;
-        }
         c.mute = !c.mute;
-        if (idx >= 16 && NG.S.ch[16] && NG.S.ch[17]) {
-          NG.S.ch[16].mute = c.mute;
-          NG.S.ch[17].mute = c.mute;
-        }
         if (bridge) bridge.setStripMute('ch', idx, c.mute);
       },
       getPafl: () => c.pafl,

@@ -87,11 +87,14 @@
       <!-- ===== ORTAK KANAL BAŞLIK ÇUBUĞU (TÜM SOL MENÜDE SABİT) ===== -->
       <div class="ovhead" id="chBar">
         <button class="sq" id="prevCh">◀</button>
-        <div class="chname" id="chTitle">CH01 · KÜRSÜ 1</div>
+        <div class="chname" id="chTitle" title="PEQ / GATE / COMP ekranında çift tıkla: Copy / Paste / Reset">CH01 · KÜRSÜ 1</div>
         <button class="sq" id="nextCh">▶</button>
+        <button type="button" class="sq cpr-menu-btn hidden" id="cprMenuBtn" title="Copy / Paste / Reset" aria-label="Copy Paste Reset">⋮</button>
         <div class="ovtitle" id="ovTitle">CHANNEL OVERVIEW (TAP ANY BLOCK)</div>
-        <button class="btn flat hidden" id="btnCopy">COPY</button>
-        <button class="btn flat hidden" id="btnPaste" disabled>PASTE</button>
+        <div class="clip-chip hidden" id="clipChip" title="Aktif kanala yapıştırmak için tıkla">
+          <span id="clipChipTxt">📋 HAFIZA: CH01</span>
+          <button type="button" class="clip-clr" id="clipChipClr" title="Hafızayı temizle" aria-label="Hafızayı temizle">✕</button>
+        </div>
       </div>
 
       <!-- ===== CH VIEW (özet) ===== -->
@@ -608,13 +611,43 @@
       <div class="view" id="v-sends">
         <div class="sends-wrap">
           <div class="sbox">
-            <div class="sh"><b>AUX / BUS 1–6 SENDS (STAGE MONITORS &amp; SUBGROUPS)</b><small>TAP POINT + LEVEL + ON</small></div>
+            <div class="sh"><b>AUX / BUS 1–6 SENDS</b><small id="sendsBusHdr">TAP · ÇİFT TIK: 0 dB</small></div>
+            <div class="sscale" aria-hidden="true">
+              <div class="sscale-bar">
+                <span style="left:0%">-∞</span>
+                <span style="left:25%">-30</span>
+                <span style="left:50%">-10</span>
+                <span class="z" style="left:75%">0</span>
+                <span style="left:100%">+10</span>
+              </div>
+            </div>
             <div id="busRows"></div>
           </div>
+
           <div class="sbox fx">
-            <div class="sh"><b>FX 1–4 SENDS (INTERNAL EFFECTS ROUTING)</b><small>POST-FADER DEFAULT</small></div>
+            <div class="sh"><b>FX 1–4 SENDS</b><small>POST-FD · ÇİFT TIK: 0 dB</small></div>
+            <div class="sscale" aria-hidden="true">
+              <div class="sscale-bar">
+                <span style="left:0%">-∞</span>
+                <span style="left:25%">-30</span>
+                <span style="left:50%">-10</span>
+                <span class="z" style="left:75%">0</span>
+                <span style="left:100%">+10</span>
+              </div>
+            </div>
             <div id="fxRows"></div>
-            <div class="row2 b2"><button class="btn cyan o">🎚 SENDS ON FADER<small>Tüm Kanalları Tek Bus Üzerinden Miksle</small></button><button class="btn flat">⇄ BUS LINK PAN: CENTER<small>Çiftli Stereo Bus (1–2 / 3–4) Pan Dengesi</small></button></div>
+            <div class="b2 single">
+              <button class="btn cyan o" id="sendsSofBtn"><b>🎚 SENDS ON FADER</b><small>Tek Bus / FX Üzerinden Miksle</small></button>
+            </div>
+          </div>
+
+          <div class="sbox pancol">
+            <div class="sh"><b>BUS LINK &amp; PAN</b><small>STEREO ÇİFT</small></div>
+            <div class="bpp-rows" id="busLinkRows"></div>
+            <div class="s-qrow">
+              <button type="button" class="btn flat" id="sendsZeroBus"><b>↺ BUS -∞</b><small>6 Bus Sıfırla</small></button>
+              <button type="button" class="btn flat" id="sendsZeroFx"><b>↺ FX -∞</b><small>4 FX Sıfırla</small></button>
+            </div>
           </div>
         </div>
       </div>
@@ -717,7 +750,26 @@
     <div class="phbox"><div class="phtitle" id="phTitle">FX</div><p id="phText">Bu ekranın tasarımı hazır; kodlaması bir sonraki adımda eklenecek.</p><button class="btn cyan" id="phBack">◀ PROCESSING'E DÖN</button></div>
   </section>
 
-  <!-- ============ MİKSER SEÇİM PENCERESİ ============ -->
+  <!-- ============ QU-PAD TARZI COPY / PASTE / RESET PENCERESİ (PEQ · GATE · COMP) ============ -->
+<div class="cpr-back hidden" id="cprModal">
+  <div class="cpr-box" role="dialog" aria-modal="true" aria-labelledby="cprTitle">
+    <div class="cpr-head">
+      <div class="cpr-head-info">
+        <b id="cprTitle">CH01 · KÜRSÜ 1</b>
+        <small id="cprScope">PEQ BLOĞU · HAFIZA BOŞ</small>
+      </div>
+      <button type="button" class="cpr-close" id="cprClose" aria-label="Kapat">✕</button>
+    </div>
+    <div class="cpr-btns">
+      <button type="button" class="cpr-btn" id="cprCopy"><span>⧉</span><b>COPY</b><small id="cprCopySub">Hafızaya Al</small></button>
+      <button type="button" class="cpr-btn" id="cprPaste" disabled><span>📋</span><b>PASTE</b><small id="cprPasteSub">Hafıza Boş</small></button>
+      <button type="button" class="cpr-btn reset" id="cprReset"><span>↺</span><b>RESET</b><small id="cprResetSub">Sıfırla</small></button>
+    </div>
+  </div>
+</div>
+<div class="cpr-toast hidden" id="cprToast"></div>
+
+<!-- ============ MİKSER SEÇİM PENCERESİ ============ -->
   <div id="modal" class="hidden">
     <div class="mwin">
       <div class="mhead"><b>NEXTGEN MIX · MİKSER SEÇİMİ &amp; AĞ BAĞLANTISI</b><button class="x" id="mClose">✕</button></div>

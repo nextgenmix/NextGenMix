@@ -63,6 +63,15 @@ NG.buildStrips = function() {
     const meta = getFaderMeta(fid);
     if (!meta) return;
 
+    if (meta.kind === 'blank') {
+      const el = document.createElement('div');
+      el.className = 'strip blank-strip';
+      el.dataset.fid = 'blank';
+      el.innerHTML = '<div class="blank-slot" aria-hidden="true"><span></span></div>';
+      box.appendChild(el);
+      return;
+    }
+
     const el = document.createElement('div');
     el.className = 'strip';
     el.dataset.fid = fid;
@@ -73,11 +82,12 @@ NG.buildStrips = function() {
       ticks += `<div class="tk${d === 0 ? ' z' : ''}" style="top:${topCss(dbToT(d))}">${d === 0 ? '<b>0dB</b>' : ''}</div>`;
     });
 
+    const stripCode = (meta.kind === 'ch' && meta.chIdx >= 16) ? 'AUX' : meta.code;
     el.innerHTML = `<button class="mute">MUTE</button><div class="sname"></div>
       <div class="fbody">
         <div class="lside"><span class="dcasq">DCA</span><span class="mgsq">MG</span></div>
         <div class="ftrack"><div class="groove"><div class="fill"></div></div>${ticks}<div class="cap"><i></i></div></div>
-        <div class="side"><div class="gr"><u></u></div><div class="gsq">G<s></s></div><div class="chid">${meta.code}</div></div>
+        <div class="side"><div class="gr"><u></u></div><div class="gsq">G<s></s></div><div class="chid">${stripCode}</div></div>
       </div>
       <div class="dbv"></div><button class="pafl">PAFL</button>`;
     box.appendChild(el);
@@ -97,18 +107,35 @@ NG.buildStrips = function() {
       meta.toggleMute();
       renderStrips();
       if (meta.kind !== 'ch') renderMaster();
-      else if (G.mTarget !== 'main') renderSends();
+      else renderSends();
     };
     $('.pafl', el).onclick = e => {
       e.stopPropagation();
       meta.togglePafl();
       renderStrips();
     };
+    if (meta.kind === 'ch') {
+      el.addEventListener('contextmenu', e => {
+        if (!isCprAllowedView() || e.target.closest('.ftrack,.mute,.pafl')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        S.sel = meta.chIdx;
+        NG.renderAll();
+        openCprModal();
+      });
+    }
     el.addEventListener('click', e => {
       if (box.dataset.dragged === '1' || e.target.closest('.ftrack,.mute,.pafl')) return;
       if (meta.kind === 'ch') {
+        const now = performance.now();
+        const isDbl = (e.detail >= 2) || (lastStripClick.idx === meta.chIdx && (now - lastStripClick.ts) < 460);
+        lastStripClick.idx = meta.chIdx;
+        lastStripClick.ts = isDbl ? 0 : now;
         S.sel = meta.chIdx;
         NG.renderAll();
+        if (isDbl && isCprAllowedView()) {
+          openCprModal();
+        }
       } else if (meta.kind === 'main') {
         G.mTarget = 'main';
         renderMaster();
@@ -159,6 +186,7 @@ function buildStatic() {
       }
       renderMaster();
       renderStrips();
+      renderSends();
     };
     g.appendChild(b);
   });
@@ -167,6 +195,7 @@ function buildStatic() {
     G.sendsFdr = false;
     renderMaster();
     renderStrips();
+    renderSends();
   };
 
   const getCurMasterDb = () => {
@@ -217,6 +246,7 @@ function buildStatic() {
     }
     renderMaster();
     renderStrips();
+    renderSends();
   };
 
   const syncChMg = () => { if (NG.MixerBridge) NG.MixerBridge.setChMuteGroups(S.sel, cur().mg); };
@@ -237,6 +267,7 @@ function buildStatic() {
         const pos = arr.indexOf(fid);
         if (pos !== -1) arr.splice(pos, 1);
         else arr.push(fid);
+        if (NG.saveCustomLayers) NG.saveCustomLayers();
         if (S.layer === ck) NG.buildStrips();
         NG.renderAll();
       };
@@ -250,13 +281,13 @@ function buildStatic() {
     const sendNum = k + 1;
     const r = document.createElement('div');
     r.className = 'bb';
-    r.innerHTML = `<span title="Send ON/MUTE">${isBus ? 'B' + (k + 1) : 'F' + (k - 5)}</span><i><u></u><b class="bb-thumb"></b></i><em></em>`;
+    r.innerHTML = `<span title="Sends on Fader hedefi seç">${isBus ? 'B' + (k + 1) : 'F' + (k - 5)}</span><i><u></u><b class="bb-thumb"></b></i><em></em>`;
     const getSd = () => isBus ? cur().sends.bus[sendIdx] : cur().sends.fx[sendIdx];
     $('span', r).onclick = e => {
       e.stopPropagation();
-      const s = getSd();
-      s.on = !s.on;
-      if (NG.MixerBridge) NG.MixerBridge.setSendOn(S.sel, sendNum, s.on);
+      const targetId = isBus ? ('bus' + sendIdx) : ('fx' + sendIdx);
+      if (G.mTarget === targetId) { G.mTarget = 'main'; G.sendsFdr = false; }
+      else { G.mTarget = targetId; G.lastSendTarget = targetId; G.sendsFdr = true; }
       NG.renderAll();
     };
     const bar = $('i', r);
@@ -264,21 +295,21 @@ function buildStatic() {
     const updBar = e => {
       const rect = bar.getBoundingClientRect();
       const t = clamp((e.clientX - rect.left) / rect.width, 0, 1);
-      let db = -60 + t * 70;
-      if (db < -57) db = -100;
-      const rounded = Math.round(db * 2) / 2;
+      const rounded = tToSendDb(t);
       const s = getSd();
       s.db = rounded;
       s.on = rounded > -99;
+      syncSendPartner(S.sel, isBus ? 'bus' : 'fx', sendIdx, { db: rounded, on: s.on });
       if (NG.MixerBridge) {
         NG.MixerBridge.setSendLevel(S.sel, sendNum, rounded);
         NG.MixerBridge.setSendOn(S.sel, sendNum, s.on);
       }
-      NG.renderAll();
+      renderSends();
+      if (G.mTarget !== 'main') renderStrips();
     };
     bar.addEventListener('pointerdown', e => { e.stopPropagation(); bdr = true; bar.setPointerCapture(e.pointerId); updBar(e); });
     bar.addEventListener('pointermove', e => { if (bdr) updBar(e); });
-    const endBar = () => { bdr = false; };
+    const endBar = () => { if (bdr) { bdr = false; NG.renderAll(); } };
     bar.addEventListener('pointerup', endBar);
     bar.addEventListener('pointercancel', endBar);
     bb.appendChild(r);
@@ -335,6 +366,7 @@ function buildStatic() {
         const pos = arr.indexOf(fid);
         if (pos !== -1) arr.splice(pos, 1);
         else arr.push(fid);
+        if (NG.saveCustomLayers) NG.saveCustomLayers();
         if (S.layer === ck) NG.buildStrips();
         NG.renderAll();
       };
@@ -360,7 +392,7 @@ function buildStatic() {
   const br = $('#busRows'), fr = $('#fxRows');
   for (let k = 0; k < 6; k++) br.appendChild(sendRow('bus', k));
   for (let k = 0; k < 4; k++) fr.appendChild(sendRow('fx', k));
-  const sofInSends = $('#v-sends .b2 .btn.cyan');
+  const sofInSends = $('#sendsSofBtn');
   if (sofInSends) sofInSends.onclick = () => {
     if (G.mTarget === 'main') {
       G.mTarget = G.lastSendTarget || 'bus0';
@@ -371,7 +403,9 @@ function buildStatic() {
     }
     renderMaster();
     renderStrips();
+    renderSends();
   };
+  initBusLinkPanPop();
 
   buildPeq();
   buildGateComp();
@@ -379,38 +413,318 @@ function buildStatic() {
   NG.wireRouting();
 }
 
+/* Gerçek Behringer XR18 / X-Air logaritmik fader/send eğrisi (-∞=0%, -60=6.25%, -30=25%, -20=37.5%, -10=50%, 0dB=75%, +10=100%) */
+function sendDbToT(db) {
+  if (NG.xr18 && typeof NG.xr18.faderDbToFloat === 'function') return NG.xr18.faderDbToFloat(db);
+  if (db <= -90) return 0;
+  if (db >= 10) return 1;
+  if (db >= -10) return (db + 30) / 40;
+  if (db >= -30) return (db + 50) / 80;
+  if (db >= -60) return (db + 70) / 160;
+  return Math.max(0, (db + 90) / 480);
+}
+function tToSendDb(t) {
+  const n = clamp(t, 0, 1);
+  if (n < 0.015) return -100;
+  let db = (NG.xr18 && typeof NG.xr18.floatToFaderDb === 'function')
+    ? NG.xr18.floatToFaderDb(n)
+    : (n >= 0.5 ? n * 40 - 30 : (n >= 0.25 ? n * 80 - 50 : (n >= 0.0625 ? n * 160 - 70 : n * 480 - 90)));
+  if (Math.abs(db) <= 0.4) return 0; // Unity 0 dB mıknatıs yakalama
+  return db > -20 ? Math.round(db * 2) / 2 : Math.round(db);
+}
+function normalizeSendTap(tap, kind) {
+  if (tap === 'POST') return 'POST-FD';
+  if (tap === 'PRE') return 'PRE-FD';
+  if (kind === 'fx' && tap === 'SUBGRP') return 'POST-FD';
+  return tap || (kind === 'fx' ? 'POST-FD' : 'PRE-FD');
+}
+function getStereoPartnerIdx(chIdx) {
+  const c = S.ch[chIdx];
+  if (c && c.link && chIdx < 16) return (chIdx % 2 === 0) ? chIdx + 1 : chIdx - 1;
+  return -1;
+}
+function syncSendPartner(chIdx, kind, k, fields) {
+  const pIdx = getStereoPartnerIdx(chIdx);
+  if (pIdx < 0 || !S.ch[pIdx]) return;
+  const dst = S.ch[pIdx].sends[kind][k];
+  if (!dst) return;
+  if (fields.db !== undefined) dst.db = fields.db;
+  if (fields.on !== undefined) dst.on = fields.on;
+  if (fields.tap !== undefined) dst.tap = fields.tap;
+}
+
 function sendRow(kind, k) {
-  const r = document.createElement('div'); r.className = 'srow' + (kind === 'fx' ? ' fxr' : (k >= 4 ? ' amb' : ''));
-  const nm = kind === 'bus' ? `BUS ${k + 1}<small>${BUS_NAMES[k]}</small>` : `FX ${k + 1} · ${FX_NAMES[k][0]}<small>${FX_NAMES[k][1]}</small>`;
+  const r = document.createElement('div');
+  r.className = 'srow' + (kind === 'fx' ? ' fxr' : '');
+  const targetId = kind === 'bus' ? ('bus' + k) : ('fx' + k);
   const sendNum = kind === 'bus' ? (k + 1) : (7 + k);
-  r.innerHTML = `<div class="nm">${nm}</div><button class="tp">TAP</button><button class="sel"></button><div class="lv"><u></u><span></span></div><button class="on">ON</button>`;
+  const tapOpts = kind === 'bus' ? (NG.TAPS || ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD', 'SUBGRP'])
+                                 : (NG.FX_TAPS || ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD']);
+  const dotsHtml = tapOpts.map((_, idx) => `<i data-d="${idx}"></i>`).join('');
+  const titleHtml = kind === 'bus'
+    ? `<span>BUS ${k + 1}<i class="s-link-tag hidden">ST</i></span><small>${BUS_NAMES[k]}</small>`
+    : `<span>FX ${k + 1}</span><small>${FX_NAMES[k][0]}</small>`;
+
+  r.innerHTML = `<button type="button" class="nm" title="Sends on Fader hedefi seç">${titleHtml}</button>`
+    + `<div class="twheel t-pre" title="Sağa/sola kaydır veya oklarla çevir">`
+      + `<div class="tw-top"><button type="button" class="tw-arr" data-dir="-1" aria-label="Önceki tap">◂</button><span class="tw-lbl">PRE-FD</span><button type="button" class="tw-arr" data-dir="1" aria-label="Sonraki tap">▸</button></div>`
+      + `<div class="tw-dots">${dotsHtml}</div>`
+    + `</div>`
+    + `<div class="lv" title="Sürükle · Çift tıkla: 0 dB"><div class="s-track"><u></u><i class="stk" style="left:25%"></i><i class="stk" style="left:50%"></i><i class="stk z" style="left:75%"></i></div><b class="s-thumb"></b><span class="s-dbv"></span></div>`;
+
   const sd = () => cur().sends[kind][k];
-  const cycleTap = () => {
+  const applyTap = nextTap => {
     const s = sd();
-    if (kind === 'bus') s.tap = TAPS[(TAPS.indexOf(s.tap) + 1) % TAPS.length];
-    else s.tap = s.tap === 'POST' ? 'PRE' : 'POST';
-    if (NG.MixerBridge) NG.MixerBridge.setSendTap(S.sel, sendNum, s.tap);
+    s.tap = nextTap;
+    syncSendPartner(S.sel, kind, k, { tap: nextTap });
+    // Bus stereo link aktifse eş bus'ın tap noktasını da uyumlu tut
+    if (kind === 'bus' && Array.isArray(G.busLink) && G.busLink[Math.floor(k / 2)]) {
+      const pairK = (k % 2 === 0) ? k + 1 : k - 1;
+      cur().sends.bus[pairK].tap = nextTap;
+      syncSendPartner(S.sel, 'bus', pairK, { tap: nextTap });
+      if (NG.MixerBridge) NG.MixerBridge.setSendTap(S.sel, pairK + 1, nextTap);
+    }
+    if (NG.MixerBridge) NG.MixerBridge.setSendTap(S.sel, sendNum, nextTap);
     renderSends();
   };
-  $('.tp', r).onclick = cycleTap;
-  $('.sel', r).onclick = cycleTap;
-  $('.on', r).onclick = () => {
-    sd().on = !sd().on;
-    if (NG.MixerBridge) NG.MixerBridge.setSendOn(S.sel, sendNum, sd().on);
-    NG.renderAll();
+  const stepTap = dir => {
+    const curTap = normalizeSendTap(sd().tap, kind);
+    const curIdx = Math.max(0, tapOpts.indexOf(curTap));
+    const nextIdx = (curIdx + dir + tapOpts.length) % tapOpts.length;
+    applyTap(tapOpts[nextIdx]);
   };
-  const lv = $('.lv', r); let dr = false;
+
+  // Bus / FX rozetine basınca doğrudan o Bus/FX için Sends on Fader'a geç
+  $('.nm', r).onclick = () => {
+    if (G.mTarget === targetId) {
+      G.mTarget = 'main';
+      G.sendsFdr = false;
+    } else {
+      G.mTarget = targetId;
+      G.lastSendTarget = targetId;
+      G.sendsFdr = true;
+    }
+    renderMaster();
+    renderStrips();
+    renderSends();
+  };
+
+  // Dokunmatik Tap Tekerleği (her noktadan sağa/sola kaydır, oklara bas veya fare tekerleği)
+  const wheel = $('.twheel', r);
+  let wDown = false, wMoved = false, wStartX = 0, wLastStepX = 0, wArrDir = 0;
+  wheel.addEventListener('pointerdown', e => {
+    const arr = e.target.closest('.tw-arr');
+    wArrDir = arr ? (+arr.dataset.dir) : 0;
+    wDown = true;
+    wMoved = false;
+    wStartX = e.clientX;
+    wLastStepX = e.clientX;
+    wheel.classList.add('drag');
+    wheel.setPointerCapture(e.pointerId);
+  });
+  wheel.addEventListener('pointermove', e => {
+    if (!wDown) return;
+    const dx = e.clientX - wLastStepX;
+    if (Math.abs(e.clientX - wStartX) > 6) wMoved = true;
+    if (Math.abs(dx) >= 16) {
+      stepTap(dx > 0 ? 1 : -1);
+      wLastStepX = e.clientX;
+    }
+  });
+  const endWheel = () => {
+    if (!wDown) return;
+    const wasClick = !wMoved;
+    const dir = wArrDir || 1;
+    wDown = false;
+    wArrDir = 0;
+    wheel.classList.remove('drag');
+    if (wasClick) stepTap(dir);
+  };
+  wheel.addEventListener('pointerup', endWheel);
+  wheel.addEventListener('pointercancel', () => { wDown = false; wArrDir = 0; wheel.classList.remove('drag'); });
+  wheel.addEventListener('wheel', e => {
+    e.preventDefault();
+    stepTap(e.deltaY > 0 || e.deltaX > 0 ? 1 : -1);
+  }, { passive: false });
+
+  // Seviye barı sürükleme + çift tıkla 0 dB Unity
+  const lv = $('.lv', r);
+  let dr = false;
+  let lastTapTs = 0;
+
+  const setLevel = dbVal => {
+    const s = sd();
+    if (kind === 'bus' && normalizeSendTap(s.tap, kind) === 'SUBGRP') return;
+    s.db = dbVal;
+    s.on = dbVal > -99;
+    syncSendPartner(S.sel, kind, k, { db: dbVal, on: s.on });
+    if (kind === 'bus' && Array.isArray(G.busLink) && G.busLink[Math.floor(k / 2)]) {
+      const pairK = (k % 2 === 0) ? k + 1 : k - 1;
+      cur().sends.bus[pairK].db = dbVal;
+      cur().sends.bus[pairK].on = s.on;
+      syncSendPartner(S.sel, 'bus', pairK, { db: dbVal, on: s.on });
+      if (NG.MixerBridge) {
+        NG.MixerBridge.setSendLevel(S.sel, pairK + 1, dbVal);
+        NG.MixerBridge.setSendOn(S.sel, pairK + 1, s.on);
+      }
+    }
+    if (NG.MixerBridge) {
+      NG.MixerBridge.setSendLevel(S.sel, sendNum, dbVal);
+      NG.MixerBridge.setSendOn(S.sel, sendNum, s.on);
+    }
+    renderSends();
+    if (G.mTarget !== 'main') renderStrips();
+  };
+
   const up = e => {
-    const b = lv.getBoundingClientRect(), t = clamp((e.clientX - b.left) / b.width, 0, 1);
-    let db = -60 + t * 70; if (db < -57) db = -100;
-    sd().db = Math.round(db * 2) / 2;
-    if (NG.MixerBridge) NG.MixerBridge.setSendLevel(S.sel, sendNum, sd().db);
+    const b = lv.getBoundingClientRect();
+    const t = clamp((e.clientX - b.left) / b.width, 0, 1);
+    setLevel(tToSendDb(t));
+  };
+
+  lv.addEventListener('pointerdown', e => {
+    if (kind === 'bus' && normalizeSendTap(sd().tap, kind) === 'SUBGRP') return;
+    const now = performance.now();
+    if (now - lastTapTs < 300) {
+      lastTapTs = 0;
+      setLevel(0);
+      NG.renderAll();
+      return;
+    }
+    lastTapTs = now;
+    dr = true;
+    lv.classList.add('drag');
+    lv.setPointerCapture(e.pointerId);
+    up(e);
+  });
+  lv.addEventListener('pointermove', e => { if (dr) up(e); });
+  const endDrag = () => {
+    if (!dr) return;
+    dr = false;
+    lv.classList.remove('drag');
     NG.renderAll();
   };
-  lv.addEventListener('pointerdown', e => { dr = true; lv.setPointerCapture(e.pointerId); up(e); });
-  lv.addEventListener('pointermove', e => { if (dr) up(e); });
-  lv.addEventListener('pointerup', () => dr = false);
+  lv.addEventListener('pointerup', endDrag);
+  lv.addEventListener('pointercancel', endDrag);
+  lv.addEventListener('dblclick', e => {
+    e.preventDefault();
+    setLevel(0);
+    NG.renderAll();
+  });
+
   return r;
+}
+
+function initBusLinkPanPop() {
+  const rowsEl = $('#busLinkRows');
+  if (!rowsEl) return;
+
+  if (!Array.isArray(G.busLink)) G.busLink = [false, false, false];
+  rowsEl.innerHTML = '';
+
+  const pairs = [
+    { idx: 0, oddBus: 1, lbl: 'BUS 1–2' },
+    { idx: 1, oddBus: 3, lbl: 'BUS 3–4' },
+    { idx: 2, oddBus: 5, lbl: 'BUS 5–6' }
+  ];
+
+  pairs.forEach(p => {
+    const card = document.createElement('div');
+    card.className = 'bpp-card';
+    card.dataset.pair = p.idx;
+    card.innerHTML = `<div class="bpp-ctop"><span class="bpp-lbl">${p.lbl}</span><button type="button" class="bpp-lnk">MONO</button><span class="bpp-val">OFF</span></div>`
+      + `<div class="bpp-track" title="Sürükle · Çift tıkla: CENTER"><s class="bpp-mid"></s><u class="bpp-fill"></u><b class="bpp-thumb"></b></div>`;
+
+    $('.bpp-lnk', card).onclick = () => {
+      G.busLink[p.idx] = !G.busLink[p.idx];
+      if (G.busLink[p.idx]) {
+        const oddK = p.idx * 2, evenK = oddK + 1;
+        S.ch.forEach(ch => {
+          ch.sends.bus[evenK].db = ch.sends.bus[oddK].db;
+          ch.sends.bus[evenK].on = ch.sends.bus[oddK].on;
+          ch.sends.bus[evenK].tap = ch.sends.bus[oddK].tap;
+        });
+      }
+      if (NG.MixerBridge) NG.MixerBridge.setBusLink(p.idx, G.busLink[p.idx]);
+      renderSends();
+    };
+
+    const tr = $('.bpp-track', card);
+    let dragging = false;
+    let lastTap = 0;
+
+    const setPanVal = pv => {
+      const c = cur();
+      if (!Array.isArray(c.sends.busPan)) c.sends.busPan = [0, 0, 0];
+      c.sends.busPan[p.idx] = pv;
+      const partner = getStereoPartnerIdx(S.sel);
+      if (partner >= 0 && S.ch[partner]) {
+        if (!Array.isArray(S.ch[partner].sends.busPan)) S.ch[partner].sends.busPan = [0, 0, 0];
+        S.ch[partner].sends.busPan[p.idx] = pv;
+      }
+      if (NG.MixerBridge) NG.MixerBridge.setSendPan(S.sel, p.oddBus, pv);
+      renderSends();
+    };
+
+    const upd = e => {
+      const r = tr.getBoundingClientRect();
+      const t = clamp((e.clientX - r.left) / r.width, 0, 1);
+      let pv = Math.round(t * 200 - 100);
+      if (Math.abs(pv) <= 4) pv = 0;
+      setPanVal(pv);
+    };
+
+    tr.addEventListener('pointerdown', e => {
+      if (!G.busLink[p.idx]) return;
+      const now = performance.now();
+      if (now - lastTap < 300) {
+        lastTap = 0;
+        setPanVal(0);
+        return;
+      }
+      lastTap = now;
+      dragging = true;
+      tr.setPointerCapture(e.pointerId);
+      upd(e);
+    });
+    tr.addEventListener('pointermove', e => { if (dragging) upd(e); });
+    const end = () => { dragging = false; };
+    tr.addEventListener('pointerup', end);
+    tr.addEventListener('pointercancel', end);
+    tr.addEventListener('dblclick', () => { if (G.busLink[p.idx]) setPanVal(0); });
+
+    rowsEl.appendChild(card);
+  });
+
+  const zeroBus = $('#sendsZeroBus');
+  if (zeroBus) zeroBus.onclick = () => {
+    const c = cur();
+    c.sends.bus.forEach((s, k) => {
+      if (normalizeSendTap(s.tap, 'bus') === 'SUBGRP') return;
+      s.db = -100;
+      s.on = false;
+      syncSendPartner(S.sel, 'bus', k, { db: -100, on: false });
+      if (NG.MixerBridge) {
+        NG.MixerBridge.setSendLevel(S.sel, k + 1, -100);
+        NG.MixerBridge.setSendOn(S.sel, k + 1, false);
+      }
+    });
+    NG.renderAll();
+  };
+  const zeroFx = $('#sendsZeroFx');
+  if (zeroFx) zeroFx.onclick = () => {
+    const c = cur();
+    c.sends.fx.forEach((s, k) => {
+      s.db = -100;
+      s.on = false;
+      syncSendPartner(S.sel, 'fx', k, { db: -100, on: false });
+      if (NG.MixerBridge) {
+        NG.MixerBridge.setSendLevel(S.sel, 7 + k, -100);
+        NG.MixerBridge.setSendOn(S.sel, 7 + k, false);
+      }
+    });
+    NG.renderAll();
+  };
 }
 
 function getKeySourceLabel(code) {
@@ -549,6 +863,7 @@ function wireControls() {
     if (tg) {
       e.stopPropagation();
       const p = tg.dataset.tog;
+      if (p === 'link' && S.sel >= 16) return; // XR18 AUX IN (17/18) donanımsal olarak sabit stereo
       const nv = !getP(p);
       setP(p, nv);
       if (NG.MixerBridge) NG.MixerBridge.syncControlPath(S.sel, p, nv);
@@ -566,11 +881,6 @@ function wireControls() {
         setP(p, nextVal);
       }
       else if (p === 'amix') { nextVal = getP(p) === v ? '' : v; setP(p, nextVal); }
-      else if (p === 'src' && S.sel >= 16 && v === 'USB B') {
-        S.ch[16].src = 'USB B';
-        S.ch[17].src = 'USB B';
-        nextVal = 'USB B';
-      }
       else { setP(p, v); }
       if (NG.MixerBridge) NG.MixerBridge.syncControlPath(S.sel, p, nextVal);
       NG.renderAll();
@@ -591,7 +901,7 @@ function renderStrips() {
   $$('#strips .strip').forEach(el => {
     const fid = el.dataset.fid;
     const meta = getFaderMeta(fid);
-    if (!meta) return;
+    if (!meta || meta.kind === 'blank') return;
 
     const db = meta.getDb();
     const isSofCh = (meta.kind === 'ch' && G.mTarget && G.mTarget !== 'main');
@@ -599,7 +909,7 @@ function renderStrips() {
     const isSofBus = isSofCh && G.mTarget.startsWith('bus');
 
     let mgMuted = false;
-    if (meta.kind === 'ch' && !isSofCh) {
+    if (meta.kind === 'ch') {
       const chObj = S.ch[meta.chIdx];
       mgMuted = !!(chObj && chObj.mg && G.mgMute && chObj.mg.some((on, k) => on && G.mgMute[k]));
     }
@@ -618,9 +928,11 @@ function renderStrips() {
     cap.style.setProperty('--cc', mt ? '#ff3b47' : stripCol);
 
     $('.mute', el).classList.toggle('on', mt);
-    $('.mute', el).textContent = isSofCh ? (mt ? 'OFF' : 'SEND') : 'MUTE';
+    $('.mute', el).textContent = 'MUTE';
     $('.pafl', el).classList.toggle('on', meta.getPafl());
-    $('.sname', el).innerHTML = `${meta.icon ? meta.icon + ' ' : ''}${meta.name}`;
+    const snEl = $('.sname', el);
+    const snTxt = `${meta.icon ? meta.icon + ' ' : ''}${meta.name}`;
+    if (snEl && snEl.textContent !== snTxt) snEl.textContent = snTxt;
     $('.dbv', el).textContent = dbTxt(db);
     $('.dbv', el).style.color = isSofCh ? '' : (isSel ? 'var(--cy)' : (mt ? '' : '#fff'));
 
@@ -713,9 +1025,9 @@ NG.renderControls = function() {
   $$('[data-opt]').forEach(el => {
     const p = el.dataset.opt, v = el.dataset.val;
     if (p === 'src' && S.sel >= 16) {
-      el.textContent = v === 'LOCAL XLR' ? 'RCA (LALE)' : 'USB 17/18 ST';
+      el.innerHTML = v === 'LOCAL XLR' ? '<small>SOURCE</small>LINE 17/18' : '<small>SOURCE</small>USB 17/18 ST';
     } else if (p === 'src') {
-      el.textContent = v === 'LOCAL XLR' ? 'LOCAL XLR' : 'USB B';
+      el.innerHTML = v === 'LOCAL XLR' ? '<small>SOURCE</small>LOCAL XLR' : '<small>SOURCE</small>USB B';
     }
     const curVal = getP(p);
     let on = String(v) === String(curVal);
@@ -735,8 +1047,12 @@ NG.renderControls = function() {
   if ($('#curIconGlyph')) $('#curIconGlyph').textContent = c.icon || '＋';
   $$('#iconPop .icon-opt').forEach(b => b.classList.toggle('on', (b.dataset.ic || '') === (c.icon || '')));
   if ($('#preLinkPair')) {
-    const oddIdx = S.sel >= 16 ? 16 : (S.sel % 2 === 0 ? S.sel : S.sel - 1);
-    $('#preLinkPair').textContent = `${chCode(oddIdx)}–${chCode(oddIdx + 1)}`;
+    if (S.sel >= 16) {
+      $('#preLinkPair').textContent = '17/18 STEREO';
+    } else {
+      const oddIdx = (S.sel % 2 === 0 ? S.sel : S.sel - 1);
+      $('#preLinkPair').textContent = `${chCode(oddIdx)}–${chCode(oddIdx + 1)}`;
+    }
   }
   $$('#dcaCircs .circ').forEach((e, k) => e.classList.toggle('on', !!c.dca[k]));
   $$('#mgSqs .sqb').forEach((e, k) => e.classList.toggle('on', !!c.mg[k]));
@@ -834,22 +1150,109 @@ NG.renderControls = function() {
 
 function renderSends() {
   const c = cur();
+  const busLinks = Array.isArray(G.busLink) ? G.busLink : [false, false, false];
+  const chMgMuted = !!(c.mg && G.mgMute && c.mg.some((on, k) => on && G.mgMute[k]));
+  const chMuted = !!(c.mute || chMgMuted || S.safeMute);
+
+  const busHdr = $('#sendsBusHdr');
+  if (busHdr) {
+    busHdr.textContent = chMuted ? 'KANAL MUTE AKTİF' : 'TAP · ÇİFT TIK: 0 dB';
+    busHdr.classList.toggle('ch-muted-tag', chMuted);
+  }
+
   ['bus', 'fx'].forEach(kind => $$(kind === 'bus' ? '#busRows .srow' : '#fxRows .srow').forEach((r, k) => {
-    const s = c.sends[kind][k], t = s.db <= -99 ? 0 : clamp((s.db + 60) / 70, 0, 1);
-    $('.sel', r).textContent = s.tap + ' ▾'; $('.lv span', r).textContent = FMT.db1(s.db); $('.lv u', r).style.width = (t * 100) + '%';
-    const b = $('.on', r); b.textContent = s.on ? 'ON' : 'MUTE'; b.classList.toggle('off', !s.on);
+    const s = c.sends[kind][k];
+    const tap = normalizeSendTap(s.tap, kind);
+    const isSubgrp = kind === 'bus' && tap === 'SUBGRP';
+    const effDb = isSubgrp ? 0 : s.db;
+    const isOff = !isSubgrp && effDb <= -99;
+    const t = isOff ? 0 : clamp(sendDbToT(effDb), 0, 1);
+    const targetId = kind === 'bus' ? ('bus' + k) : ('fx' + k);
+
+    // Dinamik Bus/FX isimleri + Stereo Link etiketi
+    const subEl = $('.nm small', r);
+    if (subEl) subEl.textContent = kind === 'bus' ? (NG.BUS_NAMES[k] || ('BUS ' + (k + 1))) : (NG.FX_NAMES[k][0] || '');
+    const stTag = $('.s-link-tag', r);
+    if (stTag) stTag.classList.toggle('hidden', !(kind === 'bus' && busLinks[Math.floor(k / 2)]));
+
+    // Dokunmatik Tap Tekerleği (label, renk durumu ve konum noktaları)
+    const tapOpts = kind === 'bus' ? (NG.TAPS || ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD', 'SUBGRP'])
+                                   : (NG.FX_TAPS || ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD']);
+    const tapIdx = Math.max(0, tapOpts.indexOf(tap));
+    const isPre = tap === 'IN/LC' || tap === 'PRE-EQ' || tap === 'PRE-FD';
+    const wheel = $('.twheel', r);
+    if (wheel) {
+      wheel.classList.toggle('t-pre', isPre && !isSubgrp);
+      wheel.classList.toggle('t-post', !isPre && !isSubgrp);
+      wheel.classList.toggle('t-grp', isSubgrp);
+      const lbl = $('.tw-lbl', wheel);
+      if (lbl) lbl.textContent = tap;
+      $$('.tw-dots i', wheel).forEach((dot, dIdx) => dot.classList.toggle('act', dIdx === tapIdx));
+    }
+
+    // Seviye barı dolumu + tutma tuşu + dB değeri
+    $('.lv u', r).style.width = (t * 100) + '%';
+    const th = $('.s-thumb', r);
+    if (th) th.style.left = clamp(t * 100, 1.5, 98.5) + '%';
+    $('.s-dbv', r).textContent = isSubgrp ? 'GRP · 0dB' : FMT.db1(s.db);
+
+    // Durum sınıfları (Kanal Mute / -∞ / Subgroup / SOF Aktif)
+    r.classList.toggle('ch-muted', chMuted);
+    r.classList.toggle('off-lv', isOff && !chMuted);
+    r.classList.toggle('subgrp', isSubgrp);
+    r.classList.toggle('sof-active', G.mTarget === targetId);
   }));
+
+  // SENDS içindeki SENDS ON FADER butonu canlı durum senkronu
+  const sofInSends = $('#sendsSofBtn');
+  if (sofInSends) {
+    const isMain = G.mTarget === 'main';
+    const isFx = G.mTarget.startsWith('fx');
+    const tIdx = isMain ? 0 : +G.mTarget.slice(isFx ? 2 : 3);
+    const tLbl = isFx ? `FX ${tIdx + 1}` : `BUS ${tIdx + 1}`;
+    sofInSends.classList.toggle('sof-fx-btn', !isMain && isFx);
+    sofInSends.classList.toggle('sof-bus-btn', !isMain && !isFx);
+    sofInSends.innerHTML = isMain
+      ? '<b>🎚 SENDS ON FADER</b><small>Tek Bus / FX Üzerinden Miksle</small>'
+      : `<b>🎚 SOF AKTİF · ${tLbl}</b><small>Çıkıp Main LR'ye dön</small>`;
+  }
+
+  // Sağ kolon: Doğrudan açık Stereo Bus Link & Pan kartları
+  if (!Array.isArray(c.sends.busPan)) c.sends.busPan = [0, 0, 0];
+  $$('#busLinkRows .bpp-card').forEach(card => {
+    const pIdx = +card.dataset.pair;
+    const isLinked = !!busLinks[pIdx];
+    const pv = Math.round(c.sends.busPan[pIdx] || 0);
+    const t = clamp((pv + 100) / 200, 0, 1);
+    card.classList.toggle('linked', isLinked);
+    const lnkBtn = $('.bpp-lnk', card);
+    lnkBtn.classList.toggle('on', isLinked);
+    lnkBtn.textContent = isLinked ? 'LINKED' : 'MONO';
+    const tr = $('.bpp-track', card);
+    tr.classList.toggle('dis', !isLinked);
+    const fill = $('.bpp-fill', card);
+    if (pv === 0) { fill.style.left = '50%'; fill.style.width = '0%'; }
+    else if (pv < 0) { const w = Math.abs(pv) / 2; fill.style.left = (50 - w) + '%'; fill.style.width = w + '%'; }
+    else { fill.style.left = '50%'; fill.style.width = (pv / 2) + '%'; }
+    $('.bpp-thumb', card).style.left = clamp(t * 100, 4, 96) + '%';
+    $('.bpp-val', card).textContent = !isLinked ? 'MONO' : (pv === 0 ? 'CENTER' : (pv < 0 ? 'L ' + Math.abs(pv) : 'R ' + pv));
+  });
+
+  // CH VIEW içindeki mini Bus/FX barları (aynı gerçek XR18 eğrisi ile)
   $$('#busBars .bb').forEach((r, k) => {
-    const s = k < 6 ? c.sends.bus[k] : c.sends.fx[k - 6], t = (!s.on || s.db <= -99) ? 0 : clamp((s.db + 60) / 70, 0, 1);
-    const u = $('u', r); u.style.width = (t * 100) + '%'; u.style.background = k < 6 ? (k === 4 ? '#2ee673' : '#1ec8ff') : '#c97aff';
+    const s = k < 6 ? c.sends.bus[k] : c.sends.fx[k - 6];
+    const isSubgrp = k < 6 && normalizeSendTap(s.tap, 'bus') === 'SUBGRP';
+    const effDb = isSubgrp ? 0 : s.db;
+    const t = effDb <= -99 ? 0 : clamp(sendDbToT(effDb), 0, 1);
+    const u = $('u', r); u.style.width = (t * 100) + '%'; u.style.background = k < 6 ? '#1ec8ff' : '#c97aff';
     const th = $('.bb-thumb', r);
     if (th) {
       th.style.left = clamp(t * 100, 5, 95) + '%';
-      th.style.opacity = (!s.on || s.db <= -99) ? '0.45' : '1';
+      th.style.opacity = (effDb <= -99 || chMuted) ? '0.45' : '1';
     }
     $('span', r).style.color = t > 0 ? u.style.background : '';
     const em = $('em', r);
-    if (em) em.textContent = (!s.on || s.db <= -99) ? 'OFF' : (s.db > 0 ? '+' : '') + s.db.toFixed(0);
+    if (em) em.textContent = effDb <= -99 ? 'OFF' : (isSubgrp ? 'GRP' : (effDb > 0 ? '+' : '') + effDb.toFixed(0));
   });
 }
 
@@ -863,6 +1266,7 @@ function renderPages() {
 
 NG.renderAll = function() {
   renderStrips(); renderMaster(); NG.renderControls(); renderSends(); renderPages(); drawGateComp(); drawPeq();
+  if (S.view === 'automix' && typeof NG.syncAutomixUi === 'function') NG.syncAutomixUi();
 };
 
 const VIEW_TITLES = {
@@ -872,27 +1276,128 @@ const VIEW_TITLES = {
   peq:      '4-BAND PARAMETRIC EQUALIZER & RTA',
   comp:     'COMPRESSOR / DYNAMICS',
   sends:    'BUS 1–6 & FX 1–4 SENDS',
-  automix:  'AUTOMIX · DUGAN 8-CH GAIN SHARING'
+  automix:  'AUTOMIX · 16-CH GAIN SHARING (X / Y)'
 };
 
 const clipByBlock = { gate: null, peq: null, comp: null };
+const CPR_LABELS = { peq: 'PEQ', gate: 'GATE', comp: 'COMP' };
+const lastStripClick = { idx: -1, ts: 0 };
+let cprToastTimer = null;
+
+function isCprAllowedView() {
+  return S.view === 'gate' || S.view === 'peq' || S.view === 'comp';
+}
+
+function showCprToast(msg) {
+  const t = $('#cprToast');
+  if (!t) return;
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  if (cprToastTimer) clearTimeout(cprToastTimer);
+  cprToastTimer = setTimeout(() => t.classList.add('hidden'), 1800);
+}
+
+function copyActiveBlock() {
+  if (!isCprAllowedView()) return;
+  const blk = CPR_LABELS[S.view] || S.view.toUpperCase();
+  if (S.view === 'gate') clipByBlock.gate = { fromIdx: S.sel, from: chCode(S.sel), data: JSON.parse(JSON.stringify(cur().gate)) };
+  else if (S.view === 'peq') clipByBlock.peq = { fromIdx: S.sel, from: chCode(S.sel), data: JSON.parse(JSON.stringify(cur().eq)) };
+  else if (S.view === 'comp') clipByBlock.comp = { fromIdx: S.sel, from: chCode(S.sel), data: JSON.parse(JSON.stringify(cur().comp)) };
+  updateCopyPasteBar();
+  showCprToast(`✓ ${chCode(S.sel)} ${blk} hafızaya alındı`);
+}
+
+function pasteActiveBlock() {
+  if (!isCprAllowedView()) return;
+  const entry = clipByBlock[S.view];
+  if (!entry || entry.fromIdx === S.sel) return;
+  const blk = CPR_LABELS[S.view] || S.view.toUpperCase();
+  if (S.view === 'gate') {
+    cur().gate = JSON.parse(JSON.stringify(entry.data));
+    if (NG.MixerBridge) NG.MixerBridge.setGate(S.sel, cur().gate, true);
+  } else if (S.view === 'peq') {
+    cur().eq = JSON.parse(JSON.stringify(entry.data));
+    if (NG.MixerBridge) NG.MixerBridge.pushFullChannel(S.sel, cur(), { peq: true });
+  } else if (S.view === 'comp') {
+    cur().comp = JSON.parse(JSON.stringify(entry.data));
+    if (NG.MixerBridge) NG.MixerBridge.setComp(S.sel, cur().comp, true);
+  }
+  NG.renderAll();
+  showCprToast(`✓ ${entry.from} → ${chCode(S.sel)} ${blk} yapıştırıldı`);
+}
+
+function resetActiveBlock() {
+  if (!isCprAllowedView()) return;
+  const blk = CPR_LABELS[S.view] || S.view.toUpperCase();
+  if (S.view === 'gate') {
+    Object.assign(cur().gate, mkCh(S.sel).gate);
+    if (NG.MixerBridge) NG.MixerBridge.setGate(S.sel, cur().gate, true);
+  } else if (S.view === 'peq') {
+    const defFreqs = [110, 420, 3200, 9500];
+    cur().eq.on = true;
+    cur().eq.bands.forEach((b, k) => {
+      b.on = true;
+      b.shape = 'bell';
+      b.f = defFreqs[k] || b.f;
+      b.g = 0;
+      b.q = 1.5;
+    });
+    if (NG.MixerBridge) NG.MixerBridge.pushFullChannel(S.sel, cur(), { peq: true });
+  } else if (S.view === 'comp') {
+    Object.assign(cur().comp, mkCh(S.sel).comp);
+    if (NG.MixerBridge) NG.MixerBridge.setComp(S.sel, cur().comp, true);
+  }
+  NG.renderAll();
+  showCprToast(`↺ ${chCode(S.sel)} ${blk} sıfırlandı`);
+}
+
+function openCprModal() {
+  if (!isCprAllowedView()) return;
+  const modal = $('#cprModal');
+  if (!modal) return;
+  const c = cur();
+  const code = chCode(S.sel);
+  const blk = CPR_LABELS[S.view] || S.view.toUpperCase();
+  const entry = clipByBlock[S.view];
+  const has = !!entry;
+  const canPaste = has && entry.fromIdx !== S.sel;
+
+  $('#cprTitle').textContent = `${c.icon ? c.icon + ' ' : ''}${code} · ${c.name}`;
+  $('#cprScope').textContent = `${blk} BLOĞU · ${has ? ('HAFIZA: ' + entry.from) : 'HAFIZA BOŞ'}`;
+  $('#cprCopySub').textContent = `${code} Hafızaya Al`;
+  $('#cprResetSub').textContent = `${code} Sıfırla`;
+
+  const pBtn = $('#cprPaste');
+  pBtn.disabled = !canPaste;
+  pBtn.classList.toggle('paste-ready', canPaste);
+  $('#cprPasteSub').textContent = !has ? 'Hafıza Boş' : (canPaste ? `${code} Yapıştır` : 'Aynı Kanal');
+
+  modal.classList.remove('hidden');
+}
+
+function closeCprModal() {
+  const modal = $('#cprModal');
+  if (modal) modal.classList.add('hidden');
+}
 
 function updateCopyPasteBar() {
-  const show = (S.view === 'gate' || S.view === 'peq' || S.view === 'comp');
-  const cpBtn = $('#btnCopy');
-  const psBtn = $('#btnPaste');
-  if (cpBtn) cpBtn.classList.toggle('hidden', !show);
-  if (psBtn) {
-    psBtn.classList.toggle('hidden', !show);
-    const has = show && !!clipByBlock[S.view];
-    psBtn.disabled = !has;
-    psBtn.classList.toggle('cyan', has);
-    psBtn.textContent = has ? `PASTE (${clipByBlock[S.view].from})` : 'PASTE';
+  const show = isCprAllowedView();
+  const menuBtn = $('#cprMenuBtn');
+  if (menuBtn) menuBtn.classList.toggle('hidden', !show);
+  const chip = $('#clipChip');
+  if (!chip) return;
+  const entry = show ? clipByBlock[S.view] : null;
+  chip.classList.toggle('hidden', !entry);
+  if (entry) {
+    const blk = CPR_LABELS[S.view] || S.view.toUpperCase();
+    const txtEl = $('#clipChipTxt');
+    if (txtEl) txtEl.textContent = `📋 HAFIZA: ${entry.from} ${blk}`;
   }
 }
 
 function setView(v) {
   S.view = v;
+  closeCprModal();
   // Başka ekrana geçince PEQ tam ekran büyütmesini otomatik kapat
   if (v !== 'peq') {
     const center = $('#center');
@@ -1660,7 +2165,12 @@ function getGateKeyDb(c) { return resolveKeyDb(c, c.gate && c.gate.keySrc); }
 function getCompKeyDb(c) { return resolveKeyDb(c, c.comp && c.comp.key); }
 
 function tick(now) {
-  requestAnimationFrame(tick); if (now - last < 50) return; last = now;
+  requestAnimationFrame(tick);
+  // Automix havuz barı ve zıplayan top fiziği 60fps akıcılıkta çalışır
+  if (S.view === 'automix' && typeof NG.updateAutomixMeters === 'function') {
+    NG.updateAutomixMeters(now);
+  }
+  if (now - last < 50) return; last = now;
   const t = (now - T0) / 1000;
   const br = NG.MixerBridge;
   const isLiveUdp = !!(br && br.mode === 'udp' && br.connected);
@@ -1701,7 +2211,7 @@ function tick(now) {
   $$('#strips .strip').forEach(el => {
     const fid = el.dataset.fid;
     const meta = getFaderMeta(fid);
-    if (!meta) return;
+    if (!meta || meta.kind === 'blank') return;
     if (meta.kind === 'ch') {
       const c = S.ch[meta.chIdx];
       $('.fill', el).style.height = (c._lv * 94) + '%';
@@ -1833,9 +2343,6 @@ function tick(now) {
     const f = 20 * Math.pow(10, pi * 0.1);
     $('#peqPeak').textContent = G.rta ? `RTA Source: ${chCode(S.sel)} · PEAK: ${hz(f)} (${(-30 + pk * 25).toFixed(1)} dB)` : 'RTA KAPALI';
   }
-  if (S.view === 'automix' && typeof NG.updateAutomixMeters === 'function') {
-    NG.updateAutomixMeters(t);
-  }
 }
 
 /* ---------------- Navigasyon ---------------- */
@@ -1845,8 +2352,8 @@ function wireNav() {
 });
   $$('#tabs .tab').forEach(b => b.onclick = () => NG.setScreen(b.dataset.screen));
   $('#phBack').onclick = () => NG.setScreen('processing');
-  $('#prevCh').onclick = () => { S.sel = (S.sel + 17) % 18; syncBank(); NG.renderAll(); };
-  $('#nextCh').onclick = () => { S.sel = (S.sel + 1) % 18; syncBank(); NG.renderAll(); };
+  $('#prevCh').onclick = () => { const n = S.ch.length; S.sel = (S.sel + n - 1) % n; syncBank(); NG.renderAll(); };
+  $('#nextCh').onclick = () => { S.sel = (S.sel + 1) % S.ch.length; syncBank(); NG.renderAll(); };
 
   const stripBox = $('#strips');
   let isDown = false, startX = 0, scrollLeft = 0;
@@ -1858,8 +2365,10 @@ function wireNav() {
   window.addEventListener('pointermove', e => {
     if (!isDown) return;
     const dx = e.pageX - startX;
-    if (Math.abs(dx) > 5) stripBox.dataset.dragged = '1';
-    stripBox.scrollLeft = scrollLeft - dx;
+    if (Math.abs(dx) > 10) {
+      stripBox.dataset.dragged = '1';
+      stripBox.scrollLeft = scrollLeft - dx;
+    }
   });
   window.addEventListener('pointerup', () => {
     if (!isDown) return; isDown = false; stripBox.classList.remove('scrolling');
@@ -1891,30 +2400,47 @@ function wireNav() {
       NG.renderAll();
     };
   }
-  if ($('#btnCopy')) {
-    $('#btnCopy').onclick = () => {
-      if (S.view === 'gate') clipByBlock.gate = { from: chCode(S.sel), data: JSON.parse(JSON.stringify(cur().gate)) };
-      else if (S.view === 'peq') clipByBlock.peq = { from: chCode(S.sel), data: JSON.parse(JSON.stringify(cur().eq)) };
-      else if (S.view === 'comp') clipByBlock.comp = { from: chCode(S.sel), data: JSON.parse(JSON.stringify(cur().comp)) };
+  const cprMenuBtn = $('#cprMenuBtn');
+  if (cprMenuBtn) cprMenuBtn.onclick = () => openCprModal();
+  const clipChipEl = $('#clipChip');
+  if (clipChipEl) clipChipEl.onclick = e => {
+    if (e.target.closest('#clipChipClr')) return;
+    openCprModal();
+  };
+  const clipClrEl = $('#clipChipClr');
+  if (clipClrEl) clipClrEl.onclick = e => {
+    e.stopPropagation();
+    if (isCprAllowedView()) {
+      clipByBlock[S.view] = null;
       updateCopyPasteBar();
-    };
-  }
-  if ($('#btnPaste')) {
-    $('#btnPaste').onclick = () => {
-      const entry = clipByBlock[S.view];
-      if (!entry) return;
-      if (S.view === 'gate') {
-        cur().gate = JSON.parse(JSON.stringify(entry.data));
-        if (NG.MixerBridge) NG.MixerBridge.setGate(S.sel, cur().gate, true);
-      } else if (S.view === 'peq') {
-        cur().eq = JSON.parse(JSON.stringify(entry.data));
-        if (NG.MixerBridge) NG.MixerBridge.pushFullChannel(S.sel, cur(), { peq: true });
-      } else if (S.view === 'comp') {
-        cur().comp = JSON.parse(JSON.stringify(entry.data));
-        if (NG.MixerBridge) NG.MixerBridge.setComp(S.sel, cur().comp, true);
+      showCprToast('Hafıza temizlendi');
+    }
+  };
+  const chTitleEl = $('#chTitle');
+  if (chTitleEl) {
+    let lastHdrClickTs = 0;
+    chTitleEl.addEventListener('click', () => {
+      const now = performance.now();
+      if (now - lastHdrClickTs < 460) {
+        lastHdrClickTs = 0;
+        openCprModal();
+      } else {
+        lastHdrClickTs = now;
       }
-      NG.renderAll();
-    };
+    });
+    chTitleEl.addEventListener('contextmenu', e => {
+      if (!isCprAllowedView()) return;
+      e.preventDefault();
+      openCprModal();
+    });
+  }
+  const cprModal = $('#cprModal');
+  if (cprModal) {
+    cprModal.onclick = e => { if (e.target === cprModal) closeCprModal(); };
+    $('#cprClose').onclick = () => closeCprModal();
+    $('#cprCopy').onclick = () => { copyActiveBlock(); closeCprModal(); };
+    $('#cprPaste').onclick = () => { pasteActiveBlock(); closeCprModal(); };
+    $('#cprReset').onclick = () => { resetActiveBlock(); closeCprModal(); };
   }
   updateCopyPasteBar();
   if ($('#gateReset')) {
@@ -1957,306 +2483,511 @@ wireModal();
 NG.renderAll();
 requestAnimationFrame(tick);
 
-/* ---------------- Automix (Dugan-Style Gain Sharing) ---------------- */
-/* ---------------- Automix (Dugan-Style 8-CH AMM) ---------------- */
+/* ---------------- Automix (16-CH Gain Sharing · X / Y) ---------------- */
+const AX_COLS = ['#1ec8ff', '#2ee673', '#f5b82e', '#ff9f1c', '#c97aff', '#26a3ff', '#2ecc71', '#ff6b74'];
+const axPhys = Array.from({ length: 16 }, () => ({ bar: 0, barVel: 0, ball: 0, ballVel: 0, dispDb: 0 }));
+let axLastNow = 0;
+
+function ensureAutomixState() {
+  if (!S.automix) S.automix = { xOn: true, yOn: true, on: true, bank: 0 };
+  if (typeof S.automix.xOn !== 'boolean') S.automix.xOn = S.automix.on !== false;
+  if (typeof S.automix.yOn !== 'boolean') S.automix.yOn = S.automix.on !== false;
+  S.automix.on = !!(S.automix.xOn || S.automix.yOn);
+  S.ch.forEach((c, idx) => {
+    if (typeof c.amixW !== 'number') c.amixW = 0;
+    if (idx < 16 && !c.color) c.color = AX_COLS[idx % AX_COLS.length];
+  });
+  return S.automix;
+}
+
+function isChMutedForAmix(c) {
+  if (!c) return true;
+  const mgMuted = !!(c.mg && G.mgMute && c.mg.some((on, k) => on && G.mgMute[k]));
+  return !!(c.mute || mgMuted || S.safeMute);
+}
+
+function isGroupEnabled(ax, grp) {
+  if (grp === 'X') return !!ax.xOn;
+  if (grp === 'Y') return !!ax.yOn;
+  return false;
+}
+
+function applyWeightBarVisual(box, w) {
+  const pct = clamp(((w + 12) / 24) * 100, 0, 100);
+  const valEl = $('.ax-wval', box);
+  const fillEl = $('.ax-wfill', box);
+  const thumbEl = $('.ax-wthumb', box);
+  if (valEl) {
+    valEl.textContent = `${w > 0 ? '+' : ''}${w.toFixed(1)}dB`;
+    valEl.classList.toggle('pos', w > 0.05);
+    valEl.classList.toggle('neg', w < -0.05);
+  }
+  if (fillEl) {
+    fillEl.classList.toggle('neg', w < 0);
+    if (Math.abs(w) < 0.05) {
+      fillEl.style.left = '50%';
+      fillEl.style.width = '0%';
+    } else if (w > 0) {
+      fillEl.style.left = '50%';
+      fillEl.style.width = (pct - 50) + '%';
+    } else {
+      fillEl.style.left = pct + '%';
+      fillEl.style.width = (50 - pct) + '%';
+    }
+  }
+  if (thumbEl) thumbEl.style.left = clamp(pct, 5, 95) + '%';
+}
+
+NG.syncAutomixUi = function() {
+  const host = $('#v-automix');
+  if (!host || host.dataset.axBuilt !== '1') return;
+  const ax = ensureAutomixState();
+  const startIdx = ax.bank === 0 ? 0 : 8;
+
+  // Tüm 16 kanal üzerinden X / Y / Aktif sayıları
+  let xAll = 0, yAll = 0, activeAll = 0, b0Cnt = 0, b1Cnt = 0;
+  for (let i = 0; i < 16; i++) {
+    const c = S.ch[i];
+    if (!c || !c.amix) continue;
+    if (c.amix === 'X') xAll++;
+    else if (c.amix === 'Y') yAll++;
+    if (i < 8) b0Cnt++; else b1Cnt++;
+    if (isGroupEnabled(ax, c.amix) && !isChMutedForAmix(c)) activeAll++;
+  }
+
+  const xBtn = $('#axXOn', host);
+  if (xBtn) {
+    xBtn.classList.toggle('x-on', !!ax.xOn);
+    xBtn.textContent = ax.xOn ? '● X ON' : '○ X OFF';
+  }
+  const yBtn = $('#axYOn', host);
+  if (yBtn) {
+    yBtn.classList.toggle('y-on', !!ax.yOn);
+    yBtn.textContent = ax.yOn ? '● Y ON' : '○ Y OFF';
+  }
+
+  const bk0 = $('[data-axbank="0"]', host);
+  const bk1 = $('[data-axbank="1"]', host);
+  if (bk0) {
+    bk0.classList.toggle('act', ax.bank === 0);
+    bk0.innerHTML = `CH 1–8${b0Cnt ? `<em>(${b0Cnt})</em>` : ''}`;
+  }
+  if (bk1) {
+    bk1.classList.toggle('act', ax.bank === 1);
+    bk1.innerHTML = `CH 9–16${b1Cnt ? `<em>(${b1Cnt})</em>` : ''}`;
+  }
+
+  const statEl = $('#axStat', host);
+  if (statEl) {
+    statEl.innerHTML = `<span>16-CH AMM</span><span class="sep">|</span><span class="sx">X:${xAll}</span><span class="sep">|</span><span class="sy">Y:${yAll}</span><span class="sep">|</span><span class="so">AKTİF:${activeAll}</span>`;
+  }
+
+  $$('.ax-card', host).forEach((card, slot) => {
+    const idx = startIdx + slot;
+    card.dataset.ch = idx;
+    const c = S.ch[idx];
+    if (!c) return;
+    const grp = c.amix || '';
+    const grpOn = isGroupEnabled(ax, grp);
+    const muted = isChMutedForAmix(c);
+    const active = !!grp && grpOn && !muted;
+    const hdrCol = c.color || AX_COLS[slot % AX_COLS.length];
+
+    card.classList.toggle('grp-x', grp === 'X' && grpOn && !muted);
+    card.classList.toggle('grp-y', grp === 'Y' && grpOn && !muted);
+    card.classList.toggle('is-off', !grp || !grpOn);
+    card.classList.toggle('is-muted', muted);
+    card.classList.toggle('is-sel', S.sel === idx);
+    if (!active) card.classList.remove('is-lead');
+
+    const hdr = $('.ax-hdr', card);
+    if (hdr) {
+      hdr.style.setProperty('--hc', hdrCol);
+      $('b', hdr).textContent = chCode(idx);
+      $('small', hdr).textContent = c.name || chCode(idx);
+    }
+
+    const bx = $('.ax-gbtn.gx', card);
+    const by = $('.ax-gbtn.gy', card);
+    if (bx) bx.classList.toggle('act', grp === 'X');
+    if (by) by.classList.toggle('act', grp === 'Y');
+
+    const tog = $('.ax-tog', card);
+    if (tog) {
+      tog.classList.toggle('on-x', grp === 'X' && grpOn);
+      tog.classList.toggle('on-y', grp === 'Y' && grpOn);
+      tog.classList.toggle('paused', !!grp && !grpOn);
+      if (!grp) tog.textContent = '○ OFF';
+      else if (!grpOn) tog.textContent = `⏸ ${grp} PAUSE`;
+      else tog.textContent = `● ON (${grp})`;
+    }
+
+    const wBox = $('.ax-wbox', card);
+    if (wBox) applyWeightBarVisual(wBox, c.amixW || 0);
+  });
+};
+
 NG.renderAutomixInto = function(sel) {
   const host = $(sel);
   if (!host) return;
+  const ax = ensureAutomixState();
 
-  if (!S.automix) {
-    S.automix = { on: true, mode: 'GAIN SHARING', bank: 0 };
+  if (host.dataset.axBuilt === '1') {
+    NG.syncAutomixUi();
+    NG.updateAutomixMeters(performance.now());
+    return;
   }
-  const ax = S.automix;
-
-  const defaultCols = ['#2ee673', '#f5b82e', '#2684ff', '#9b59b6', '#00bcd4', '#e74c3c', '#2ecc71', '#f1c40f'];
-  S.ch.forEach((c, idx) => {
-    if (typeof c.amixW !== 'number') c.amixW = 0;
-    if (!c.color) c.color = defaultCols[idx % defaultCols.length];
-  });
-
-  const startIdx = ax.bank === 0 ? 0 : 8;
-  const slice = S.ch.slice(startIdx, startIdx + 8);
-  const xCount = slice.filter(c => c.amix === 'X').length;
-  const yCount = slice.filter(c => c.amix === 'Y').length;
-  const openCount = ax.on ? (xCount + yCount) : 0;
 
   host.innerHTML = `
-    <div style="display:flex;flex-direction:column;height:100%;gap:6px;overflow:hidden;user-select:none;">
-      <!-- ÜST KONTROL ÇUBUĞU -->
-      <div style="display:flex;align-items:center;gap:6px;flex:none;height:30px;">
-        <button id="axMasterOn" style="height:28px;padding:0 14px;border-radius:5px;font-weight:900;font-size:10px;cursor:pointer;
-          background:${ax.on ? '#0e3a20' : '#18222f'};
-          border:1.5px solid ${ax.on ? '#2ee673' : '#32465e'};
-          color:${ax.on ? '#2ee673' : '#8fa6bd'};
-          box-shadow:${ax.on ? '0 0 10px rgba(46,230,115,.22)' : 'none'};">
-          ● ${ax.on ? 'AMM ON' : 'AMM OFF'}
-        </button>
-
-        <div id="axModeBtn" style="height:28px;padding:0 12px;border-radius:5px;display:flex;align-items:center;font-weight:800;font-size:9.5px;letter-spacing:.4px;cursor:pointer;
-          background:#0c141e;border:1px solid #1e324a;color:#4da6ff;">
-          ${ax.mode}
-        </div>
-
-        <button id="axAllX" style="height:28px;padding:0 11px;border-radius:5px;font-weight:900;font-size:9.5px;cursor:pointer;
-          background:#0e331d;border:1px solid #2ee673;color:#2ee673;">
-          TÜMÜ X (ON)
-        </button>
-
-        <button id="axSplitXY" style="height:28px;padding:0 11px;border-radius:5px;font-weight:900;font-size:9.5px;cursor:pointer;
-          background:#0c2238;border:1px solid #2684ff;color:#5cb3ff;">
-          1–4 X | 5–8 Y
-        </button>
-
-        <button id="axAllOff" style="height:28px;padding:0 11px;border-radius:5px;font-weight:900;font-size:9.5px;cursor:pointer;
-          background:#381216;border:1px solid #ff3b47;color:#ff6b74;">
-          TÜMÜ OFF
-        </button>
-
-        <div style="margin-left:auto;display:flex;align-items:center;gap:6px;">
-          <div style="display:flex;gap:3px;">
-            <button data-axbank="0" style="height:26px;padding:0 8px;border-radius:4px;font-size:9px;font-weight:900;cursor:pointer;
-              background:${ax.bank === 0 ? '#12324d' : '#0b1119'};border:1px solid ${ax.bank === 0 ? '#1ec8ff' : '#1e2d3f'};color:${ax.bank === 0 ? '#1ec8ff' : '#7b92aa'};">CH 1–8</button>
-            <button data-axbank="1" style="height:26px;padding:0 8px;border-radius:4px;font-size:9px;font-weight:900;cursor:pointer;
-              background:${ax.bank === 1 ? '#12324d' : '#0b1119'};border:1px solid ${ax.bank === 1 ? '#1ec8ff' : '#1e2d3f'};color:${ax.bank === 1 ? '#1ec8ff' : '#7b92aa'};">CH 9–16</button>
+    <div class="ax-root">
+      <div class="ax-top">
+        <button type="button" class="ax-btn" id="axXOn" title="XR18 Automix X Grubu Aç/Kapa">● X ON</button>
+        <button type="button" class="ax-btn" id="axYOn" title="XR18 Automix Y Grubu Aç/Kapa">● Y ON</button>
+        <button type="button" class="ax-btn ax-act-x" id="axAllX">TÜMÜ X</button>
+        <button type="button" class="ax-btn ax-act-xy" id="axSplitXY">1–4 X · 5–8 Y</button>
+        <button type="button" class="ax-btn ax-act-off" id="axAllOff">TÜMÜ OFF</button>
+        <button type="button" class="ax-btn ax-act-w" id="axZeroW" title="Ekrandaki 8 kanalın Weight değerini 0.0 dB yap">↺ W 0dB</button>
+        <div class="ax-right">
+          <div class="ax-banks">
+            <button type="button" class="ax-bank" data-axbank="0">CH 1–8</button>
+            <button type="button" class="ax-bank" data-axbank="1">CH 9–16</button>
           </div>
-
-          <div style="height:28px;padding:0 12px;border-radius:5px;background:#090f17;border:1px solid #1c2c3d;
-            display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:9.5px;font-weight:800;color:#4da6ff;">
-            <span>8-CH AMM</span><span style="color:#26384d;">|</span>
-            <span>X: ${xCount}</span><span style="color:#26384d;">|</span>
-            <span>Y: ${yCount}</span><span style="color:#26384d;">|</span>
-            <span style="color:#2ee673;">AÇIK MİK: ${openCount}</span>
-          </div>
+          <div class="ax-stat" id="axStat"></div>
         </div>
       </div>
-
-      <!-- 8 KANAL ŞERİDİ -->
-      <div style="flex:1;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;min-height:0;">
-        ${slice.map((c, offset) => {
-          const i = startIdx + offset;
-          const grp = c.amix || '';
-          const active = !!grp && ax.on;
-          const w = c.amixW || 0;
-          const wPct = clamp(((w + 12) / 24) * 100, 0, 100);
-          const frameBorder = active ? '#2ee673' : '#b82832';
-          const frameBg = active ? 'linear-gradient(180deg,#0b1716 0%,#081014 100%)' : 'linear-gradient(180deg,#160d12 0%,#0b0e14 100%)';
-          const hdrCol = c.color || defaultCols[offset];
-
-          return `
-            <div data-axstrip="${i}" style="display:flex;flex-direction:column;justify-content:space-between;min-height:0;
-              border:1.5px solid ${frameBorder};border-radius:7px;background:${frameBg};padding:5px;gap:4px;">
-
-              <!-- KANAL BAŞLIK BANTI -->
-              <div style="height:22px;border-radius:4px;background:${hdrCol};color:#061018;font-weight:900;font-size:10px;
-                display:flex;align-items:center;justify-content:center;letter-spacing:.3px;flex:none;box-shadow:inset 0 1px 0 rgba(255,255,255,.35);">
-                ${chCode(i)}
-              </div>
-
-              <!-- ORTA ALAN: SOLDA X/Y + ÖLÇEK, SAĞDA METER -->
-              <div style="flex:1;display:flex;gap:5px;min-height:0;padding:2px 2px 0;">
-                <div style="flex:1;display:flex;flex-direction:column;justify-content:space-between;">
-                  <div style="display:flex;flex-direction:column;gap:4px;">
-                    <button data-axgrp="X" data-i="${i}" style="height:24px;border-radius:4px;font-weight:900;font-size:10px;cursor:pointer;
-                      background:${grp === 'X' ? '#1382d6' : '#0f1c2b'};
-                      border:1.5px solid ${grp === 'X' ? '#6ec2ff' : '#1f354d'};
-                      color:${grp === 'X' ? '#fff' : '#4d88c4'};">X</button>
-                    <button data-axgrp="Y" data-i="${i}" style="height:24px;border-radius:4px;font-weight:900;font-size:10px;cursor:pointer;
-                      background:${grp === 'Y' ? '#c97a10' : '#1c1810'};
-                      border:1.5px solid ${grp === 'Y' ? '#ffca6e' : '#3d3018'};
-                      color:${grp === 'Y' ? '#fff' : '#b88635'};">Y</button>
-                  </div>
-
-                  <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;font-size:7px;font-weight:900;line-height:1;padding-right:1px;">
-                    <span style="color:#ff4d57;">MAX</span>
-                    <span style="color:#f5b82e;">MID</span>
-                    <span style="color:#2ee673;">LOW</span>
-                  </div>
+      <div class="ax-grid">
+        ${Array.from({ length: 8 }, (_, slot) => `
+          <div class="ax-card" data-slot="${slot}">
+            <button type="button" class="ax-hdr" title="Kanalı seç"><b>CH0${slot + 1}</b><small></small></button>
+            <div class="ax-mid">
+              <div class="ax-ctrl">
+                <div class="ax-xy">
+                  <button type="button" class="ax-gbtn gx" data-axgrp="X">X</button>
+                  <button type="button" class="ax-gbtn gy" data-axgrp="Y">Y</button>
                 </div>
-
-                <!-- DİKEY DUGAN GAIN METER -->
-                <div style="width:28px;background:#060a10;border:1px solid #1b2838;border-radius:4px;position:relative;overflow:hidden;flex:none;">
-                  <div style="position:absolute;inset:0;background:repeating-linear-gradient(180deg,transparent 0,transparent 24%,#14202e 25%);pointer-events:none;"></div>
-                  <div class="ax-mfill" style="position:absolute;left:2px;right:2px;bottom:2px;height:${active ? '45%' : '0%'};border-radius:2px;
-                    background:linear-gradient(0deg,#2ee673 0%,#2ee673 48%,#f5b82e 78%,#ff3b47 100%);transition:height .08s linear;"></div>
-                  <div class="ax-mcap" style="position:absolute;left:2px;right:2px;bottom:${active ? '47%' : '2px'};height:2px;
-                    background:${active ? '#e6f4ff' : 'transparent'};transition:bottom .08s linear;"></div>
-                  <div class="ax-mpeak" style="position:absolute;left:2px;right:2px;bottom:${active ? '66%' : '2px'};height:2px;
-                    background:${active ? (grp === 'Y' ? '#f5b82e' : '#1ec8ff') : 'transparent'};"></div>
+                <div class="ax-scale" aria-hidden="true">
+                  <span>0</span><span>-6</span><span>-12</span><span>-24</span>
                 </div>
               </div>
-
-              <!-- KAZANÇ / BYPASS OKUMASI -->
-              <div class="ax-dbread" style="text-align:center;font-family:var(--mono);font-size:9.5px;font-weight:900;height:14px;line-height:14px;flex:none;
-                color:${active ? '#2ee673' : '#e03e48'};">
-                ${active ? '0.0 dB' : 'BYPASS'}
-              </div>
-
-              <!-- ON (X/Y) / OFF BUTONU -->
-              <button data-axtoggle="${i}" style="height:24px;border-radius:4px;font-weight:900;font-size:9.5px;cursor:pointer;flex:none;
-                background:${active ? '#127a3d' : '#7a1921'};
-                border:1.5px solid ${active ? '#2ee673' : '#e03e48'};
-                color:#fff;">
-                ● ${active ? `ON (${grp})` : 'OFF'}
-              </button>
-
-              <!-- ALT PRIORITY WEIGHT SLIDER -->
-              <div data-axw="${i}" style="background:#080d14;border:1px solid #1a2736;border-radius:4px;padding:4px 5px 5px;cursor:ew-resize;flex:none;">
-                <div style="display:flex;justify-content:space-between;align-items:center;font-size:8px;font-weight:900;margin-bottom:4px;">
-                  <span style="color:#7c93ab;">WEIGHT</span>
-                  <span class="ax-wval" style="font-family:var(--mono);color:${active ? '#2ee673' : '#ff4d57'};">${w >= 0 ? '+' : ''}${w.toFixed(1)}dB</span>
-                </div>
-                <div style="position:relative;height:10px;display:flex;align-items:center;">
-                  <div style="width:100%;height:5px;border-radius:3px;background:#121b26;overflow:hidden;">
-                    <div class="ax-wfill" style="width:${wPct}%;height:100%;background:${active ? 'linear-gradient(90deg,#116634,#2ee673)' : 'linear-gradient(90deg,#6e161d,#e03e48)'};"></div>
-                  </div>
-                  <div class="ax-wthumb" style="position:absolute;left:calc(${wPct}% - 7px);width:14px;height:9px;border-radius:5px;
-                    background:#ffffff;box-shadow:0 1px 4px rgba(0,0,0,.75);"></div>
-                </div>
+              <div class="ax-meter">
+                <div class="ax-mgrid"></div>
+                <div class="ax-mfill"><i class="ax-msurf"></i></div>
+                <div class="ax-mball"></div>
               </div>
             </div>
-          `;
-        }).join('')}
+            <div class="ax-dbread">BYPASS</div>
+            <button type="button" class="ax-tog">○ OFF</button>
+            <div class="ax-wbox" title="Sürükle · Çift tıkla: 0.0 dB">
+              <div class="ax-wtop"><span>WEIGHT</span><span class="ax-wval">0.0dB</span></div>
+              <div class="ax-wtrack">
+                <div class="ax-wrail"><s class="ax-wmid"></s><div class="ax-wfill"></div></div>
+                <div class="ax-wthumb"></div>
+              </div>
+            </div>
+          </div>
+        `).join('')}
       </div>
     </div>
   `;
+  host.dataset.axBuilt = '1';
 
-  // Üst bar olayları
-  $('#axMasterOn', host).onclick = () => {
-    ax.on = !ax.on;
-    if (NG.MixerBridge) NG.MixerBridge.setAutomixEnable(ax.on);
-    NG.renderAutomixInto(sel);
+  // Üst bar olayları (DOM yıkmadan anında 0ms güncelleme + XR18 OSC)
+  $('#axXOn', host).onclick = () => {
+    ax.xOn = !ax.xOn;
+    ax.on = !!(ax.xOn || ax.yOn);
+    if (NG.MixerBridge) NG.MixerBridge.setAutomixGroupEnable('X', ax.xOn);
+    NG.syncAutomixUi();
   };
-  $('#axModeBtn', host).onclick = () => { ax.mode = ax.mode === 'GAIN SHARING' ? 'LAST MIC HOLD' : 'GAIN SHARING'; NG.renderAutomixInto(sel); };
-
+  $('#axYOn', host).onclick = () => {
+    ax.yOn = !ax.yOn;
+    ax.on = !!(ax.xOn || ax.yOn);
+    if (NG.MixerBridge) NG.MixerBridge.setAutomixGroupEnable('Y', ax.yOn);
+    NG.syncAutomixUi();
+  };
   $('#axAllX', host).onclick = () => {
+    const startIdx = ax.bank === 0 ? 0 : 8;
     for (let k = startIdx; k < startIdx + 8; k++) {
       S.ch[k].amix = 'X';
       if (NG.MixerBridge) NG.MixerBridge.setAutomixGroup(k, 'X');
     }
-    ax.on = true;
-    if (NG.MixerBridge) NG.MixerBridge.setAutomixEnable(true);
-    NG.renderAutomixInto(sel);
-    NG.renderAll();
+    if (!ax.xOn) {
+      ax.xOn = true;
+      ax.on = true;
+      if (NG.MixerBridge) NG.MixerBridge.setAutomixGroupEnable('X', true);
+    }
+    NG.syncAutomixUi();
+    NG.renderControls();
   };
-
   $('#axSplitXY', host).onclick = () => {
+    const startIdx = ax.bank === 0 ? 0 : 8;
     for (let k = 0; k < 8; k++) {
       const g = k < 4 ? 'X' : 'Y';
       S.ch[startIdx + k].amix = g;
       if (NG.MixerBridge) NG.MixerBridge.setAutomixGroup(startIdx + k, g);
     }
+    ax.xOn = true;
+    ax.yOn = true;
     ax.on = true;
-    if (NG.MixerBridge) NG.MixerBridge.setAutomixEnable(true);
-    NG.renderAutomixInto(sel);
-    NG.renderAll();
+    if (NG.MixerBridge) {
+      NG.MixerBridge.setAutomixGroupEnable('X', true);
+      NG.MixerBridge.setAutomixGroupEnable('Y', true);
+    }
+    NG.syncAutomixUi();
+    NG.renderControls();
   };
-
   $('#axAllOff', host).onclick = () => {
+    const startIdx = ax.bank === 0 ? 0 : 8;
     for (let k = startIdx; k < startIdx + 8; k++) {
       S.ch[k].amix = '';
       if (NG.MixerBridge) NG.MixerBridge.setAutomixGroup(k, '');
     }
-    NG.renderAutomixInto(sel);
-    NG.renderAll();
+    NG.syncAutomixUi();
+    NG.renderControls();
+  };
+  $('#axZeroW', host).onclick = () => {
+    const startIdx = ax.bank === 0 ? 0 : 8;
+    for (let k = startIdx; k < startIdx + 8; k++) {
+      S.ch[k].amixW = 0;
+      if (NG.MixerBridge) NG.MixerBridge.setAutomixWeight(k, 0);
+    }
+    NG.syncAutomixUi();
   };
 
   $$('[data-axbank]', host).forEach(b => b.onclick = () => {
     ax.bank = +b.dataset.axbank;
-    NG.renderAutomixInto(sel);
+    NG.syncAutomixUi();
   });
 
-  // Kanal içi X / Y ve ON/OFF butonları
-  $$('[data-axgrp]', host).forEach(btn => btn.onclick = () => {
-    const idx = +btn.dataset.i;
-    const g = btn.dataset.axgrp;
-    S.ch[idx].amix = S.ch[idx].amix === g ? '' : g;
-    if (NG.MixerBridge) NG.MixerBridge.setAutomixGroup(idx, S.ch[idx].amix);
-    NG.renderAutomixInto(sel);
-    NG.renderAll();
-  });
+  // 8 sabit kart slotuna olay bağlama (banka değişince dinamik ch indeksini okur)
+  $$('.ax-card', host).forEach(card => {
+    const getIdx = () => +card.dataset.ch;
 
-  $$('[data-axtoggle]', host).forEach(btn => btn.onclick = () => {
-    const idx = +btn.dataset.axtoggle;
-    S.ch[idx].amix = S.ch[idx].amix ? '' : 'X';
-    if (NG.MixerBridge) NG.MixerBridge.setAutomixGroup(idx, S.ch[idx].amix);
-    NG.renderAutomixInto(sel);
-    NG.renderAll();
-  });
-
-  // Yatay WEIGHT slider sürükleme (DOM'u yıkmadan akıcı güncelleme + XR18 OSC)
-  $$('[data-axw]', host).forEach(el => {
-    let dr = false;
-    const idx = +el.dataset.axw;
-    const upd = e => {
-      const r = el.getBoundingClientRect();
-      const t = clamp((e.clientX - r.left - 6) / (r.width - 12), 0, 1);
-      const w = clamp(Math.round((-12 + t * 24) * 2) / 2, -12, 12);
-      S.ch[idx].amixW = w;
-      const pct = clamp(((w + 12) / 24) * 100, 0, 100);
-      const valEl = $('.ax-wval', el);
-      const fillEl = $('.ax-wfill', el);
-      const thumbEl = $('.ax-wthumb', el);
-      if (valEl) valEl.textContent = `${w >= 0 ? '+' : ''}${w.toFixed(1)}dB`;
-      if (fillEl) fillEl.style.width = `${pct}%`;
-      if (thumbEl) thumbEl.style.left = `calc(${pct}% - 7px)`;
-      if (NG.MixerBridge) NG.MixerBridge.setAutomixWeight(idx, w);
+    $('.ax-hdr', card).onclick = () => {
+      const idx = getIdx();
+      S.sel = idx;
+      syncBank();
+      NG.renderAll();
     };
-    el.addEventListener('pointerdown', e => { dr = true; el.setPointerCapture(e.pointerId); upd(e); });
-    el.addEventListener('pointermove', e => { if (dr) upd(e); });
-    const end = () => { dr = false; };
-    el.addEventListener('pointerup', end);
-    el.addEventListener('pointercancel', end);
+
+    $$('.ax-gbtn', card).forEach(btn => btn.onclick = () => {
+      const idx = getIdx();
+      const g = btn.dataset.axgrp;
+      S.ch[idx].amix = S.ch[idx].amix === g ? '' : g;
+      if (NG.MixerBridge) NG.MixerBridge.setAutomixGroup(idx, S.ch[idx].amix);
+      NG.syncAutomixUi();
+      NG.renderControls();
+    });
+
+    $('.ax-tog', card).onclick = () => {
+      const idx = getIdx();
+      const c = S.ch[idx];
+      if (!c.amix) {
+        c.amix = 'X';
+        if (!ax.xOn) {
+          ax.xOn = true; ax.on = true;
+          if (NG.MixerBridge) NG.MixerBridge.setAutomixGroupEnable('X', true);
+        }
+      } else if (!isGroupEnabled(ax, c.amix)) {
+        if (c.amix === 'X') ax.xOn = true;
+        else ax.yOn = true;
+        ax.on = true;
+        if (NG.MixerBridge) NG.MixerBridge.setAutomixGroupEnable(c.amix, true);
+      } else {
+        c.amix = '';
+      }
+      if (NG.MixerBridge) NG.MixerBridge.setAutomixGroup(idx, c.amix);
+      NG.syncAutomixUi();
+      NG.renderControls();
+    };
+
+    // Yatay WEIGHT sürgüsü: çift yönlü dolum, 0 dB mıknatıs, çift tıkla 0.0 dB
+    const wBox = $('.ax-wbox', card);
+    let dr = false, lastTapTs = 0;
+    const setWeight = wVal => {
+      const idx = getIdx();
+      S.ch[idx].amixW = wVal;
+      applyWeightBarVisual(wBox, wVal);
+      if (NG.MixerBridge) NG.MixerBridge.setAutomixWeight(idx, wVal);
+    };
+    const updW = e => {
+      const r = wBox.getBoundingClientRect();
+      const t = clamp((e.clientX - r.left - 6) / Math.max(20, r.width - 12), 0, 1);
+      let w = clamp(Math.round((-12 + t * 24) * 2) / 2, -12, 12);
+      if (Math.abs(w) <= 0.4) w = 0;
+      setWeight(w);
+    };
+    wBox.addEventListener('pointerdown', e => {
+      const now = performance.now();
+      if (now - lastTapTs < 300) {
+        lastTapTs = 0;
+        setWeight(0);
+        return;
+      }
+      lastTapTs = now;
+      dr = true;
+      wBox.classList.add('drag');
+      wBox.setPointerCapture(e.pointerId);
+      updW(e);
+    });
+    wBox.addEventListener('pointermove', e => { if (dr) updW(e); });
+    const endW = () => { dr = false; wBox.classList.remove('drag'); };
+    wBox.addEventListener('pointerup', endW);
+    wBox.addEventListener('pointercancel', endW);
+    wBox.addEventListener('dblclick', e => { e.preventDefault(); setWeight(0); });
   });
 
-  NG.updateAutomixMeters();
+  NG.syncAutomixUi();
+  axLastNow = performance.now();
+  NG.updateAutomixMeters(axLastNow);
 };
 
-NG.updateAutomixMeters = function() {
-  const host = $('#v-automix');
-  if (!host || !S.automix) return;
-  const ax = S.automix;
-  const startIdx = ax.bank === 0 ? 0 : 8;
+/* Organik konuşma zarfı (Demo modda gerçek konuşmacı nöbetleşmesi + ses darbesi) */
+function demoSpeechDb(i, sec) {
+  // Her mikrofon farklı ritimle nefes alıp konuşur, böylece gerçek Gain Sharing nöbetleşmesi görünür
+  const phrase = Math.sin(sec * (0.58 + (i % 5) * 0.13) + i * 1.95);
+  const talking = phrase > -0.15 ? Math.pow((phrase + 0.15) / 1.15, 0.7) : 0.04;
+  const syll = 0.55 + 0.45 * Math.abs(Math.sin(sec * (3.1 + (i % 4) * 0.55) + i * 2.4));
+  const kick = Math.pow(Math.max(0, Math.sin(sec * (1.85 + (i % 3) * 0.37) + i * 1.1)), 3);
+  return -48 + talking * (24 * syll + 14 * kick);
+}
 
-  // Grup bazlı Dugan Gain Sharing hesaplaması
-  const groupEnergy = { X: 0.0001, Y: 0.0001 };
-  for (let k = 0; k < 8; k++) {
-    const c = S.ch[startIdx + k];
-    if (!c || !c.amix || !ax.on) continue;
-    const lin = Math.pow(10, ((c._in || -40) + (c.amixW || 0)) / 20);
-    groupEnergy[c.amix] += lin;
+NG.updateAutomixMeters = function(nowMs) {
+  const host = $('#v-automix');
+  if (!host || host.dataset.axBuilt !== '1') return;
+  const ax = ensureAutomixState();
+  const now = typeof nowMs === 'number' && nowMs > 1000 ? nowMs : performance.now();
+  const dt = axLastNow ? clamp((now - axLastNow) / 1000, 0.004, 0.045) : 0.016;
+  axLastNow = now;
+  const sec = (now - T0) / 1000;
+
+  const br = NG.MixerBridge;
+  const isLiveUdp = !!(br && br.mode === 'udp' && br.connected);
+  const lm = br ? br.meters : null;
+  const hasHwAmix = !!(isLiveUdp && lm && lm.amixLive);
+
+  // 16 kanalın tamamı üzerinden grup enerjisi & lider tespiti (mute kanallar hariç)
+  const grpEnergy = { X: 0.00008, Y: 0.00008 };
+  const grpCount = { X: 0, Y: 0 };
+  const sigDbArr = new Float32Array(16);
+  const linArr = new Float32Array(16);
+  const leadIdx = { X: -1, Y: -1 };
+  const leadLin = { X: 0, Y: 0 };
+
+  for (let i = 0; i < 16; i++) {
+    const c = S.ch[i];
+    if (!c || !c.amix || !isGroupEnabled(ax, c.amix) || isChMutedForAmix(c)) continue;
+    const rawDb = (isLiveUdp && lm && lm.live) ? clamp(lm.ch[i], -80, 0) : demoSpeechDb(i, sec);
+    sigDbArr[i] = rawDb;
+    const lin = Math.pow(10, (rawDb + (c.amixW || 0)) / 20);
+    linArr[i] = lin;
+    grpEnergy[c.amix] += lin;
+    grpCount[c.amix]++;
+    if (lin > leadLin[c.amix]) {
+      leadLin[c.amix] = lin;
+      leadIdx[c.amix] = i;
+    }
   }
 
-  $$('[data-axstrip]', host).forEach(card => {
-    const idx = +card.dataset.axstrip;
-    const c = S.ch[idx];
-    const active = !!(c && c.amix && ax.on);
-    const fill = $('.ax-mfill', card);
-    const cap = $('.ax-mcap', card);
-    const peak = $('.ax-mpeak', card);
-    const dbEl = $('.ax-dbread', card);
-    if (!fill || !dbEl) return;
+  // 60fps havuz barı + yaylı şişme-top fiziği (16 kanalın tamamı güncellenir)
+  const riseK = 1 - Math.exp(-15.0 * dt);
+  const fallK = 1 - Math.exp(-5.4 * dt);
+  const drag = Math.exp(-1.55 * dt);
+  const GRAVITY = 72; // yumuşak, havada tatlı süzülen hafif şişme top yerçekimi
 
-    if (!active) {
-      fill.style.height = '0%';
-      cap.style.bottom = '2px';
-      peak.style.bottom = '2px';
-      dbEl.textContent = 'BYPASS';
-      dbEl.style.color = '#e03e48';
-      return;
+  for (let i = 0; i < 16; i++) {
+    const c = S.ch[i];
+    const ph = axPhys[i];
+    const grp = c ? (c.amix || '') : '';
+    const active = !!(c && grp && isGroupEnabled(ax, grp) && !isChMutedForAmix(c));
+
+    let targetBar = 0;
+    let gainDb = 0;
+
+    if (active) {
+      if (hasHwAmix) {
+        gainDb = clamp(lm.amixGain[i], -24, 3);
+      } else {
+        const share = grpCount[grp] <= 1 ? 1 : clamp(linArr[i] / grpEnergy[grp], 0.05, 1);
+        gainDb = clamp(20 * Math.log10(share), -24, 0);
+      }
+      // Havuz bar yüksekliği: Gain Sharing kazancı + anlık ses enerjisi nefesi
+      const gainNorm = clamp((gainDb + 24) / 24, 0.06, 1);
+      const voiceNorm = clamp((sigDbArr[i] + 54) / 44, 0.08, 1);
+      const combined = grpCount[grp] <= 1
+        ? (0.28 + 0.64 * voiceNorm)
+        : (0.14 + 0.56 * gainNorm + 0.30 * voiceNorm * (0.35 + 0.65 * gainNorm));
+      targetBar = clamp(combined * 84, 6, 86);
+      ph.dispDb += (gainDb - ph.dispDb) * (1 - Math.exp(-10 * dt));
+    } else {
+      targetBar = 0;
+      ph.dispDb = 0;
     }
 
-    const lin = Math.pow(10, ((c._in || -40) + (c.amixW || 0)) / 20);
-    const share = clamp(lin / groupEnergy[c.amix], 0.04, 1);
-    const gainDb = clamp(20 * Math.log10(share), -28, 3);
-    const barPct = clamp(((gainDb + 28) / 31) * 86 + 8, 8, 94);
-    const peakPct = clamp(barPct + 14, 12, 96);
+    const prevBar = ph.bar;
+    const k = targetBar > ph.bar ? riseK : fallK;
+    ph.bar += (targetBar - ph.bar) * k;
+    if (!active && ph.bar < 0.4) ph.bar = 0;
+    ph.barVel = (ph.bar - prevBar) / dt;
 
-    fill.style.height = barPct.toFixed(1) + '%';
-    cap.style.bottom = (barPct + 1.5).toFixed(1) + '%';
-    peak.style.bottom = peakPct.toFixed(1) + '%';
+    // Şişme top fiziği: bar yukarı vurunca hafifçe zıplar, yumuşakça süzülüp bar üstüne konar
+    const floorY = active ? (ph.bar + 2.5) : 0;
+    ph.ballVel = ph.ballVel * drag - GRAVITY * dt;
+    ph.ball += ph.ballVel * dt;
 
-    dbEl.textContent = (gainDb > 0 ? '+' : '') + gainDb.toFixed(1) + ' dB';
-    dbEl.style.color = gainDb > -6 ? '#2ee673' : (gainDb > -16 ? '#f5b82e' : '#4da6ff');
+    if (ph.ball <= floorY) {
+      ph.ball = floorY;
+      if (active && ph.barVel > 7) {
+        // Bas / ses vuruşu: topu tatlı bir ivmeyle yukarı fırlat
+        ph.ballVel = clamp(ph.barVel * 0.72 + 12, 12, 54);
+      } else if (active && ph.ballVel < -14) {
+        // Yumuşak yastıklama sekmesi
+        ph.ballVel = -ph.ballVel * 0.28;
+      } else {
+        ph.ballVel = Math.max(0, ph.barVel * 0.5);
+      }
+    }
+    if (ph.ball > 92) {
+      ph.ball = 92;
+      if (ph.ballVel > 0) ph.ballVel = -ph.ballVel * 0.25;
+    }
+    if (!active && ph.ball < 0.6) {
+      ph.ball = 0;
+      ph.ballVel = 0;
+    }
+  }
+
+  // Ekrandaki 8 karta uygula
+  $$('.ax-card', host).forEach(card => {
+    const idx = +card.dataset.ch;
+    const c = S.ch[idx];
+    const ph = axPhys[idx];
+    if (!c || !ph) return;
+    const grp = c.amix || '';
+    const grpOn = isGroupEnabled(ax, grp);
+    const muted = isChMutedForAmix(c);
+    const active = !!grp && grpOn && !muted;
+
+    const fill = $('.ax-mfill', card);
+    const ball = $('.ax-mball', card);
+    const dbEl = $('.ax-dbread', card);
+    if (!fill || !ball || !dbEl) return;
+
+    fill.style.height = ph.bar.toFixed(2) + '%';
+    ball.style.bottom = (ph.ball + 2).toFixed(2) + '%';
+    ball.style.opacity = (active || ph.ball > 1) ? '1' : '0';
+
+    card.classList.toggle('is-lead', active && grpCount[grp] > 1 && leadIdx[grp] === idx);
+
+    if (muted) {
+      dbEl.textContent = 'CH MUTE';
+    } else if (!grp) {
+      dbEl.textContent = 'BYPASS';
+    } else if (!grpOn) {
+      dbEl.textContent = `${grp} KAPALI`;
+    } else {
+      const d = ph.dispDb;
+      dbEl.textContent = (d > 0.05 ? '+' : '') + d.toFixed(1) + ' dB';
+    }
   });
 };
 })();

@@ -42,7 +42,9 @@ NG.MixerBridge = {
     gateGr: new Float32Array(16).fill(0),
     compGr: new Float32Array(16).fill(0),
     busCompGr: new Float32Array(6).fill(0),
-    lrCompGr: 0
+    lrCompGr: 0,
+    amixLive: false,
+    amixGain: new Float32Array(16).fill(0)
   },
 
   _udp: null,
@@ -248,6 +250,7 @@ NG.MixerBridge = {
 
     this.connected = false;
     this.meters.live = false;
+    this.meters.amixLive = false;
     this.health = 'CONNECTING';
     this.healthMsg = `${this.host}:${this.port} doğrulanıyor…`;
     this._emitStatus();
@@ -308,6 +311,7 @@ NG.MixerBridge = {
     }
     this.connected = false;
     this.meters.live = false;
+    this.meters.amixLive = false;
     this.health = this.mode === 'demo' ? 'DEMO' : 'IDLE';
     this.healthMsg = reason;
     this._emitStatus();
@@ -695,7 +699,10 @@ NG.MixerBridge = {
   setSendLevel(chIdx0, num, db) { const d = this.getDriver(); if (d) this._execCmd(d.cmdSendLevel(chIdx0, num, db), { throttleKey: `snd:${chIdx0}:${num}` }); },
   setSendOn(chIdx0, num, on)    { const d = this.getDriver(); if (d) this._execCmd(d.cmdSendOn(chIdx0, num, on)); },
   setSendTap(chIdx0, num, tap)  { const d = this.getDriver(); if (d && d.cmdSendTap) this._execCmd(d.cmdSendTap(chIdx0, num, tap)); },
+  setSendPan(chIdx0, oddBus, p) { const d = this.getDriver(); if (d && d.cmdSendPan) this._execCmd(d.cmdSendPan(chIdx0, oddBus, p), { throttleKey: `sndpan:${chIdx0}:${oddBus}` }); },
+  setBusLink(pairIdx0, linked)  { const d = this.getDriver(); if (d && d.cmdBusLink) this._execCmd(d.cmdBusLink(pairIdx0, linked)); },
   setAutomixEnable(on)          { const d = this.getDriver(); if (d && d.cmdAutomixEnable) this._execCmd(d.cmdAutomixEnable(on)); },
+  setAutomixGroupEnable(grp, on){ const d = this.getDriver(); if (d && d.cmdAutomixEnable) this._execCmd(d.cmdAutomixEnable(grp, on)); },
   setAutomixGroup(chIdx0, grp)  { const d = this.getDriver(); if (d && d.cmdAutomixGroup) this._execCmd(d.cmdAutomixGroup(chIdx0, grp)); },
   setAutomixWeight(chIdx0, w)   { const d = this.getDriver(); if (d && d.cmdAutomixWeight) this._execCmd(d.cmdAutomixWeight(chIdx0, w), { throttleKey: `amixw:${chIdx0}` }); },
 
@@ -762,8 +769,19 @@ NG.MixerBridge = {
     if (all || blocks.gate) this.setGate(chIdx0, c.gate, true);
     if (all || blocks.comp) this.setComp(chIdx0, c.comp, true);
     if (blocks && blocks.sends && c.sends) {
-      c.sends.bus.forEach((s, k) => { this.setSendLevel(chIdx0, k + 1, s.db); this.setSendOn(chIdx0, k + 1, s.on); });
-      c.sends.fx.forEach((s, k) => { this.setSendLevel(chIdx0, 7 + k, s.db); this.setSendOn(chIdx0, 7 + k, s.on); });
+      c.sends.bus.forEach((s, k) => {
+        this.setSendLevel(chIdx0, k + 1, s.db);
+        this.setSendOn(chIdx0, k + 1, s.on);
+        if (s.tap) this.setSendTap(chIdx0, k + 1, s.tap);
+      });
+      c.sends.fx.forEach((s, k) => {
+        this.setSendLevel(chIdx0, 7 + k, s.db);
+        this.setSendOn(chIdx0, 7 + k, s.on);
+        if (s.tap) this.setSendTap(chIdx0, 7 + k, s.tap);
+      });
+      if (Array.isArray(c.sends.busPan)) {
+        c.sends.busPan.forEach((p, idx) => this.setSendPan(chIdx0, idx * 2 + 1, p));
+      }
     }
   },
 

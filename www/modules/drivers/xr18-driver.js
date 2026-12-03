@@ -43,27 +43,32 @@ for (let b = 1; b <= 6; b++) {
   KEY_SRC_MAP[mk] = 16 + b;
   KEY_SRC_REV[16 + b] = bk;
 }
-const BUS_TAP_MAP = { 'PRE-EQ': 1, 'POST-EQ': 2, 'PRE-FD': 3, 'POST-FD': 4, 'SUBGRP': 5 };
-const BUS_TAP_REV = { 0: 'PRE-EQ', 1: 'PRE-EQ', 2: 'POST-EQ', 3: 'PRE-FD', 4: 'POST-FD', 5: 'SUBGRP' };
+const BUS_TAP_MAP = { 'IN/LC': 0, 'PRE-EQ': 1, 'POST-EQ': 2, 'PRE-FD': 3, 'POST-FD': 4, 'SUBGRP': 5, PRE: 3, POST: 4 };
+const BUS_TAP_REV = { 0: 'IN/LC', 1: 'PRE-EQ', 2: 'POST-EQ', 3: 'PRE-FD', 4: 'POST-FD', 5: 'SUBGRP' };
+const AUX_OUT_TAP_MAP = { 'IN/LC': 0, 'PRE-EQ': 1, 'POST-EQ': 2, 'PRE-FD': 3, 'POST-FD': 4, 'POST-FD+M': 5 };
+const AUX_OUT_TAP_REV = { 0: 'IN/LC', 1: 'PRE-EQ', 2: 'POST-EQ', 3: 'PRE-FD', 4: 'POST-FD', 5: 'POST-FD+M' };
 
 /* ---------- XR18 Değer Dönüştürücüler (Python XR18Converter ile birebir) ---------- */
 const conv = {
+  // Resmi Behringer XR18 / X-Air 4-segment logaritmik fader eğrisi (1:1 donanım uyumlu)
+  // +10dB=1.00, 0dB=0.75, -10dB=0.50, -30dB=0.25, -60dB=0.0625, -∞=0.00
   faderDbToFloat(db) {
-    if (db <= -89.5) return 0.0;
-    if (db >= 10.0) return 1.0;
-    if (db > 0.0) return 0.75 + (db / 40.0);
-    if (db > -20.0) return 0.5 + ((db + 20.0) / 80.0);
-    if (db > -60.0) return 0.25 + ((db + 60.0) / 160.0);
-    return Math.max(0.0, (db + 90.0) / 240.0);
+    const d = Number(db);
+    if (d <= -90.0) return 0.0;
+    if (d >= 10.0) return 1.0;
+    if (d >= -10.0) return (d + 30.0) / 40.0;
+    if (d >= -30.0) return (d + 50.0) / 80.0;
+    if (d >= -60.0) return (d + 70.0) / 160.0;
+    return Math.max(0.0, (d + 90.0) / 480.0);
   },
   floatToFaderDb(norm) {
     const n = Math.max(0, Math.min(1, Number(norm)));
-    if (n < 0.01) return -100;
+    if (n <= 0.001) return -100;
     let db;
-    if (n >= 0.75) db = (n - 0.75) * 40.0;
-    else if (n >= 0.5) db = (n - 0.5) * 80.0 - 20.0;
-    else if (n >= 0.25) db = (n - 0.25) * 160.0 - 60.0;
-    else db = n * 240.0 - 90.0;
+    if (n >= 0.5) db = n * 40.0 - 30.0;
+    else if (n >= 0.25) db = n * 80.0 - 50.0;
+    else if (n >= 0.0625) db = n * 160.0 - 70.0;
+    else db = n * 480.0 - 90.0;
     return Math.round(db * 10) / 10;
   },
   freqToFloat(hz) {
@@ -115,7 +120,7 @@ const conv = {
     return Math.round(20 * Math.pow(20, v));
   },
   panToFloat(pan100) {
-    const p = typeof pan100 === 'number' && Math.abs(pan100) > 1 ? (pan100 + 100) / 200 : Number(pan100);
+    const p = (Number(pan100) + 100) / 200;
     return Math.max(0, Math.min(1, p));
   },
   floatToPan(n) {
@@ -227,7 +232,8 @@ const xr18Driver = {
     return [
       { address: '/meters', args: [{ type: 's', value: '/meters/1' }] },
       { address: '/meters', args: [{ type: 's', value: '/meters/2' }] },
-      { address: '/meters', args: [{ type: 's', value: '/meters/6' }] }
+      { address: '/meters', args: [{ type: 's', value: '/meters/6' }] },
+      { address: '/meters', args: [{ type: 's', value: '/meters/7' }] }
     ];
   },
 
@@ -276,10 +282,25 @@ const xr18Driver = {
       for (let s = 1; s <= 10; s++) {
         wave2.push(`${p}/mix/${chPad(s)}/level`, `${p}/mix/${chPad(s)}/on`, `${p}/mix/${chPad(s)}/tap`);
       }
+      wave2.push(`${p}/mix/01/pan`, `${p}/mix/03/pan`, `${p}/mix/05/pan`);
     }
+    for (let s = 1; s <= 10; s++) {
+      wave2.push(`/rtn/aux/mix/${chPad(s)}/level`, `/rtn/aux/mix/${chPad(s)}/on`, `/rtn/aux/mix/${chPad(s)}/tap`);
+    }
+    wave2.push(
+      '/rtn/aux/mix/01/pan', '/rtn/aux/mix/03/pan', '/rtn/aux/mix/05/pan',
+      '/rtn/aux/mix/pan', '/rtn/aux/mix/lr', '/rtn/aux/config/rtnsw', '/rtn/aux/grp/mute',
+      '/rtn/aux/preamp/rtntrim', '/rtn/aux/preamp/invert', '/rtn/aux/eq/on'
+    );
+    for (let b = 1; b <= 4; b++) {
+      wave2.push(`/rtn/aux/eq/${b}/type`, `/rtn/aux/eq/${b}/f`, `/rtn/aux/eq/${b}/g`, `/rtn/aux/eq/${b}/q`);
+    }
+    for (let a = 1; a <= 6; a++) wave2.push(`/routing/aux/${chPad(a)}/pos`);
+    for (let u = 1; u <= 18; u++) wave2.push(`/routing/usb/${chPad(u)}/pos`);
     for (let ch = 1; ch <= 15; ch += 2) {
       wave2.push(`/config/chlink/${ch}-${ch + 1}`);
     }
+    wave2.push('/config/buslink/1-2', '/config/buslink/3-4', '/config/buslink/5-6');
     wave2.push('/config/amixenable/X', '/config/amixenable/Y');
     for (let f = 1; f <= 4; f++) {
       wave2.push(`/fx/${f}/type`);
@@ -314,10 +335,9 @@ const xr18Driver = {
     return { address: `/config/mute/${mgIdx0 + 1}`, args: [{ type: 'i', value: muted ? 1 : 0 }] };
   },
   cmdChMuteGroupMask(chIdx0, mgArr) {
-    if (chIdx0 >= 16) return null;
     let mask = 0;
     for (let k = 0; k < 4; k++) if (mgArr[k]) mask |= (1 << k);
-    return { address: `/ch/${chPad(chIdx0 + 1)}/grp/mute`, args: [{ type: 'i', value: mask }] };
+    return { address: `${stripPrefix('ch', chIdx0)}/grp/mute`, args: [{ type: 'i', value: mask }] };
   },
   cmdClearSolo() {
     return { address: '/-action/clearsolo', args: [{ type: 'i', value: 1 }] };
@@ -442,16 +462,34 @@ const xr18Driver = {
     };
   },
   cmdSendTap(chIdx0, sendNum1To10, tapName) {
-    const val = sendNum1To10 <= 6
-      ? (BUS_TAP_MAP[tapName] ?? 3)
-      : (tapName === 'PRE' ? 3 : 4);
+    let val = BUS_TAP_MAP[tapName];
+    if (val === undefined) val = sendNum1To10 <= 6 ? 3 : 4;
+    if (sendNum1To10 > 6 && val > 4) val = 4;
     return {
       address: `${stripPrefix('ch', chIdx0)}/mix/${chPad(sendNum1To10)}/tap`,
       args: [{ type: 'i', value: val }]
     };
   },
-  cmdAutomixEnable(on) {
-    const v = on ? 1 : 0;
+  cmdSendPan(chIdx0, oddBus1To5, pan100) {
+    const num = oddBus1To5 === 3 ? 3 : (oddBus1To5 === 5 ? 5 : 1);
+    return {
+      address: `${stripPrefix('ch', chIdx0)}/mix/${chPad(num)}/pan`,
+      args: [{ type: 'f', value: conv.panToFloat(pan100) }]
+    };
+  },
+  cmdBusLink(pairIdx0, linked) {
+    const odd = (pairIdx0 | 0) * 2 + 1;
+    if (odd < 1 || odd > 5) return null;
+    return {
+      address: `/config/buslink/${odd}-${odd + 1}`,
+      args: [{ type: 'i', value: linked ? 1 : 0 }]
+    };
+  },
+  cmdAutomixEnable(grpOrOn, on) {
+    if (grpOrOn === 'X' || grpOrOn === 'Y') {
+      return { address: `/config/amixenable/${grpOrOn}`, args: [{ type: 'i', value: on ? 1 : 0 }] };
+    }
+    const v = grpOrOn ? 1 : 0;
     return [
       { address: '/config/amixenable/X', args: [{ type: 'i', value: v }] },
       { address: '/config/amixenable/Y', args: [{ type: 'i', value: v }] }
@@ -479,7 +517,7 @@ const xr18Driver = {
     return { address: `/routing/usb/${chPad(usbCh1To18)}/pos`, args: [{ type: 'i', value: tapIdx0To5 | 0 }] };
   },
   cmdAuxOutTap(auxOut1To6, tapName) {
-    return { address: `/routing/aux/${chPad(auxOut1To6)}/pos`, args: [{ type: 'i', value: BUS_TAP_MAP[tapName] ?? 4 }] };
+    return { address: `/routing/aux/${chPad(auxOut1To6)}/pos`, args: [{ type: 'i', value: AUX_OUT_TAP_MAP[tapName] ?? 4 }] };
   },
   cmdOscillator(params) {
     const cmds = [];
@@ -539,6 +577,18 @@ const xr18Driver = {
     const vals = parseMeterBlob(args[0]);
     if (!vals) return false;
 
+    if (address === '/meters/7') {
+      // 16 kanal canlı Automix gain-sharing değerleri (int16 LE / 256.0 dB)
+      if (meters.amixGain) {
+        const len = Math.min(16, vals.length);
+        for (let i = 0; i < len; i++) meters.amixGain[i] = vals[i];
+        meters.amixLive = true;
+        meters.live = true;
+        meters.lastMeterTs = performance.now();
+      }
+      return true;
+    }
+
     if (address === '/meters/6') {
       // 16 Gate GR + 16 Ch Comp GR + 6 Bus Comp GR + Main LR Comp GR
       if (vals.length >= 32) {
@@ -564,10 +614,10 @@ const xr18Driver = {
       return true;
     }
 
-    // /meters/1: 0..15 Ch, 16..17 Aux L/R, 18..25 FX Rtn 1..4 L/R, 26..31 Bus 1..6, 32..33 Main L/R
+    // /meters/1: 0..15 Ch, 16..17 Aux L/R (tek stereo AUX IN şeridi), 18..25 FX Rtn 1..4 L/R, 26..31 Bus 1..6, 32..33 Main L/R
     for (let i = 0; i < 16 && i < vals.length; i++) meters.ch[i] = vals[i];
     if (vals.length >= 18) {
-      meters.ch[16] = vals[16];
+      meters.ch[16] = Math.max(vals[16], vals[17]);
       meters.ch[17] = vals[17];
     }
     for (let f = 0; f < 4; f++) {
@@ -614,30 +664,104 @@ const xr18Driver = {
       return true;
     }
 
-    // Automix Master Enable (/config/amixenable/X|Y)
-    if (address === '/config/amixenable/X' || address === '/config/amixenable/Y') {
-      if (!S.automix) S.automix = { on: true, mode: 'GAIN SHARING', bank: 0 };
-      if (address.endsWith('/X')) S.automix._xOn = !!val;
-      else S.automix._yOn = !!val;
-      S.automix.on = !!(S.automix._xOn || S.automix._yOn);
+    // Bus Stereo Link (/config/buslink/1-2 | 3-4 | 5-6)
+    m = address.match(/^\/config\/buslink\/([135])-([246])$/);
+    if (m) {
+      const pIdx = Math.floor((+m[1] - 1) / 2);
+      if (!Array.isArray(G.busLink)) G.busLink = [false, false, false];
+      G.busLink[pIdx] = !!val;
       return true;
     }
 
-    // Aux Stereo Return (/rtn/aux/...) -> UI'da CH17 & CH18 (index 16 & 17)
+    // Automix Group Enable (/config/amixenable/X|Y)
+    if (address === '/config/amixenable/X' || address === '/config/amixenable/Y') {
+      if (!S.automix) S.automix = { xOn: true, yOn: true, on: true, bank: 0 };
+      if (address.endsWith('/X')) S.automix.xOn = !!val;
+      else S.automix.yOn = !!val;
+      S.automix.on = !!(S.automix.xOn || S.automix.yOn);
+      return true;
+    }
+
+    // Aux Out & USB Routing Tap Senkronu (/routing/aux/01..06/pos & /routing/usb/01..18/pos)
+    m = address.match(/^\/routing\/aux\/(\d{2})\/pos$/);
+    if (m) {
+      const aIdx = +m[1] - 1;
+      if (aIdx >= 0 && aIdx < 6) {
+        if (!Array.isArray(S.outTaps)) S.outTaps = ['POST-FD', 'POST-FD', 'POST-FD', 'POST-FD', 'POST-FD', 'POST-FD'];
+        S.outTaps[aIdx] = AUX_OUT_TAP_REV[val | 0] || 'POST-FD';
+        return true;
+      }
+      return false;
+    }
+    m = address.match(/^\/routing\/usb\/(\d{2})\/pos$/);
+    if (m) {
+      const uNum = +m[1];
+      const chIdx = uNum >= 17 ? 16 : (uNum - 1);
+      if (S.ch[chIdx]) {
+        S.ch[chIdx].usbTapIdx = Math.max(0, Math.min(5, val | 0));
+        return true;
+      }
+      return false;
+    }
+
+    // Aux Stereo Return (/rtn/aux/...) -> UI'da tek stereo AUX IN kanalı (index 16)
     if (address.startsWith('/rtn/aux/')) {
-      const cL = S.ch[16], cR = S.ch[17];
-      if (!cL || !cR) return false;
-      if (address === '/rtn/aux/mix/fader') { const db = conv.floatToFaderDb(val); cL.db = db; cR.db = db; return true; }
-      if (address === '/rtn/aux/mix/on')    { cL.mute = !val; cR.mute = !val; return true; }
-      if (address === '/rtn/aux/mix/pan')   { const p = conv.floatToPan(val); cL.pan = p; cR.pan = p; return true; }
+      const cA = S.ch[16];
+      if (!cA) return false;
+      if (address === '/rtn/aux/mix/fader') { cA.db = conv.floatToFaderDb(val); return true; }
+      if (address === '/rtn/aux/mix/on')    { cA.mute = !val; return true; }
+      if (address === '/rtn/aux/mix/pan')   { cA.pan = conv.floatToPan(val); return true; }
+      if (address === '/rtn/aux/mix/lr')    { cA.lrAssign = !!val; return true; }
       if (address === '/rtn/aux/config/name' && typeof val === 'string' && val.trim()) {
-        cL.name = val.trim(); cR.name = val.trim(); return true;
+        cA.name = val.trim(); return true;
       }
       if (address === '/rtn/aux/config/color') {
-        const hex = conv.xrColorToHex(val); cL.color = hex; cR.color = hex; return true;
+        cA.color = conv.xrColorToHex(val); return true;
       }
       if (address === '/rtn/aux/config/rtnsw') {
-        const src = val ? 'USB B' : 'LOCAL XLR'; cL.src = src; cR.src = src; return true;
+        cA.src = val ? 'USB B' : 'LOCAL XLR'; return true;
+      }
+      if (address === '/rtn/aux/grp/mute') {
+        const mask = val | 0;
+        for (let k = 0; k < 4; k++) cA.mg[k] = (mask & (1 << k)) ? 1 : 0;
+        return true;
+      }
+      if (address === '/rtn/aux/preamp/rtntrim') { cA.trim = conv.floatToUsbTrim(val); return true; }
+      if (address === '/rtn/aux/preamp/invert')  { cA.phase = !!val; return true; }
+      if (address === '/rtn/aux/eq/on')          { cA.eq.on = !!val; return true; }
+      const aeq = address.match(/^\/rtn\/aux\/eq\/([1-4])\/(type|f|g|q)$/);
+      if (aeq) {
+        const b = cA.eq.bands[+aeq[1] - 1];
+        if (!b) return false;
+        if (aeq[2] === 'type') b.shape = conv.idxToEqShape(val);
+        else if (aeq[2] === 'f') b.f = conv.floatToFreq(val);
+        else if (aeq[2] === 'g') b.g = conv.floatToEqGain(val);
+        else if (aeq[2] === 'q') b.q = conv.floatToQ(val);
+        return true;
+      }
+      const asm = address.match(/^\/rtn\/aux\/mix\/(\d{2})\/(level|on|tap|pan)$/);
+      if (asm) {
+        const sNum = +asm[1], kind = asm[2];
+        if (kind === 'pan' && (sNum === 1 || sNum === 3 || sNum === 5)) {
+          const pIdx = Math.floor((sNum - 1) / 2);
+          if (!Array.isArray(cA.sends.busPan)) cA.sends.busPan = [0, 0, 0];
+          cA.sends.busPan[pIdx] = conv.floatToPan(val);
+          return true;
+        }
+        if (sNum >= 1 && sNum <= 6) {
+          const dA = cA.sends.bus[sNum - 1];
+          if (kind === 'level') dA.db = conv.floatToFaderDb(val);
+          else if (kind === 'on') dA.on = !!val;
+          else if (kind === 'tap') dA.tap = BUS_TAP_REV[val | 0] || 'PRE-FD';
+          return true;
+        }
+        if (sNum >= 7 && sNum <= 10) {
+          const dA = cA.sends.fx[sNum - 7];
+          if (kind === 'level') dA.db = conv.floatToFaderDb(val);
+          else if (kind === 'on') dA.on = !!val;
+          else if (kind === 'tap') dA.tap = BUS_TAP_REV[Math.min(4, val | 0)] || 'POST-FD';
+          return true;
+        }
       }
       return false;
     }
@@ -777,10 +901,16 @@ const xr18Driver = {
       if (sub === 'dyn/filter/f')    { c.comp.scFreq = conv.floatToFreq(val); return true; }
       if (sub === 'dyn/keysrc')      { c.comp.key = KEY_SRC_REV[val | 0] || 'SELF'; return true; }
 
-      // Bus 1-6 & FX 1-4 Sends (/ch/XX/mix/01..10/level|on|tap)
-      const sm = sub.match(/^mix\/(\d{2})\/(level|on|tap)$/);
+      // Bus 1-6 & FX 1-4 Sends (/ch/XX/mix/01..10/level|on|tap|pan)
+      const sm = sub.match(/^mix\/(\d{2})\/(level|on|tap|pan)$/);
       if (sm) {
         const sNum = +sm[1];
+        if (sm[2] === 'pan' && (sNum === 1 || sNum === 3 || sNum === 5)) {
+          const pIdx = Math.floor((sNum - 1) / 2);
+          if (!Array.isArray(c.sends.busPan)) c.sends.busPan = [0, 0, 0];
+          c.sends.busPan[pIdx] = conv.floatToPan(val);
+          return true;
+        }
         if (sNum >= 1 && sNum <= 6) {
           const sd = c.sends.bus[sNum - 1];
           if (sm[2] === 'level') sd.db = conv.floatToFaderDb(val);
@@ -792,7 +922,7 @@ const xr18Driver = {
           const sd = c.sends.fx[sNum - 7];
           if (sm[2] === 'level') sd.db = conv.floatToFaderDb(val);
           else if (sm[2] === 'on') sd.on = !!val;
-          else if (sm[2] === 'tap') sd.tap = (val | 0) <= 3 ? 'PRE' : 'POST';
+          else if (sm[2] === 'tap') sd.tap = BUS_TAP_REV[Math.min(4, val | 0)] || 'POST-FD';
           return true;
         }
       }

@@ -5,7 +5,7 @@
 (() => {
 'use strict';
 const NG = window.NG;
-const { $, $$, S, BUS_NAMES, FX_NAMES, TAPS, chCode, getFaderMeta, getAllFaderIds } = NG;
+const { $, $$, S, BUS_NAMES, FX_NAMES, TAPS, OUT_TAPS, chCode, getFaderMeta, getAllFaderIds } = NG;
 
 // Varsayılan Routing alt durumları
 /* routing.js üst kısmındaki S.rt içine quickIdx: -1 ekle */
@@ -42,9 +42,9 @@ function renderBotRail() {
   if (S.rt.tab === 'io') {
     rail.innerHTML = `
       <div class="rt-rtitle">I/O PATCH<br>ALT MENÜ</div>
-      <button class="rb cyan ${S.rt.ioSub === 'inputs' ? 'on' : ''}" data-iosub="inputs">INPUTS<br>(1–18)</button>
+      <button class="rb cyan ${S.rt.ioSub === 'inputs' ? 'on' : ''}" data-iosub="inputs">INPUTS<br>(1–16·AUX)</button>
       <button class="rb ${S.rt.ioSub === 'outputs' ? 'on' : ''}" data-iosub="outputs">AUX / MAIN<br>OUTPUTS</button>
-      <button class="rb ${S.rt.ioSub === 'usb' ? 'on' : ''}" data-iosub="usb">USB /<br>ULTRANET</button>
+      <button class="rb ${S.rt.ioSub === 'usb' ? 'on' : ''}" data-iosub="usb">USB 18x18<br>SENDS</button>
       <div class="grow"></div>
       <button class="rb amber o2" id="rtMacroAnalog">1:1<br>ANALOG</button>
       <button class="rb cyan o2" id="rtMacroVsc">VIRTUAL<br>S.CHECK</button>`;
@@ -82,15 +82,19 @@ function renderBotRail() {
     });
     $('#rtPresetBtn', rail).onclick = () => {
       const presets = {
-        c1: ['ch:0', 'ch:1', 'ch:2', 'ch:8', 'ch:3', 'ch:4', 'ch:5', 'bus:0', 'fx:0', 'main'],
-        c2: ['ch:3', 'ch:4', 'ch:5', 'ch:9', 'ch:10', 'ch:11', 'bus:1', 'bus:2', 'main'],
-        c3: ['ch:0', 'ch:1', 'ch:2', 'ch:6', 'ch:7', 'ch:16', 'ch:17', 'bus:4', 'main']
+        c1: ['ch:0', 'ch:1', 'ch:2', 'blank', 'ch:3', 'ch:4', 'ch:5', 'blank', 'bus:0', 'fx:0', 'main'],
+        c2: ['ch:3', 'ch:4', 'ch:5', 'blank', 'ch:9', 'ch:10', 'ch:11', 'blank', 'bus:1', 'bus:2', 'main'],
+        c3: ['ch:0', 'ch:1', 'ch:2', 'blank', 'ch:6', 'ch:7', 'ch:16', 'blank', 'bus:4', 'main']
       };
       S.custom[S.rt.layer] = [...presets[S.rt.layer]];
+      if (NG.saveCustomLayers) NG.saveCustomLayers();
+      if (S.layer === S.rt.layer && NG.buildStrips) NG.buildStrips();
       NG.renderRouting();
     };
     $('#rtClearLayer', rail).onclick = () => {
       S.custom[S.rt.layer] = [];
+      if (NG.saveCustomLayers) NG.saveCustomLayers();
+      if (S.layer === S.rt.layer && NG.buildStrips) NG.buildStrips();
       NG.renderRouting();
     };
   }
@@ -216,17 +220,17 @@ function renderInputList(body) {
   grid.className = 'rt-io-grid';
   S.ch.forEach((c, i) => {
     const isUsb = c.src === 'USB B';
-    const isAux18 = !!c.auxIn || i >= 16;
-    const lblAnalog = isAux18 ? 'RCA (LALE)' : `IN ${String(i + 1).padStart(2, '0')}`;
-    const lblUsb = isAux18 ? 'USB 17/18 ST' : `USB ${String(i + 1).padStart(2, '0')}`;
+    const isAux = !!c.auxIn || i >= 16;
+    const lblAnalog = isAux ? 'LINE 17/18' : `IN ${String(i + 1).padStart(2, '0')}`;
+    const lblUsb = isAux ? 'USB 17/18 ST' : `USB ${String(i + 1).padStart(2, '0')}`;
 
     const row = document.createElement('div');
-    row.className = 'rt-io-row' + (isUsb ? ' is-usb' : '');
+    row.className = 'rt-io-row' + (isUsb ? ' is-usb' : '') + (isAux ? ' is-aux' : '');
     row.style.setProperty('--sc', c.color || '#1ec8ff');
     row.innerHTML = `
       <div class="rt-io-ch">
         <b>${chCode(i)}</b>
-        <span>${c.icon ? c.icon + ' ' : ''}${isAux18 ? (i === 16 ? 'AUX IN L' : 'AUX IN R') : c.name}</span>
+        <span>${c.icon ? c.icon + ' ' : ''}${isAux ? `${c.name} (17/18 ST)` : c.name}</span>
       </div>
       <div class="rt-io-sw">
         <button class="rt-ptbtn ${!isUsb ? 'on-xlr' : ''}" data-s="LOCAL XLR">${lblAnalog}</button>
@@ -235,12 +239,7 @@ function renderInputList(body) {
 
     $$('.rt-ptbtn', row).forEach(b => b.onclick = () => {
       const nextSrc = b.dataset.s;
-      if (isAux18) {
-        S.ch[16].src = nextSrc;
-        S.ch[17].src = nextSrc;
-      } else {
-        c.src = nextSrc;
-      }
+      c.src = nextSrc;
       if (NG.MixerBridge) NG.MixerBridge.setInputSource(i, nextSrc === 'USB B');
       NG.renderRouting();
       if (NG.renderAll) NG.renderAll();
@@ -253,27 +252,28 @@ function renderInputList(body) {
 function renderInputMatrix(body) {
   const wrap = document.createElement('div');
   wrap.className = 'rt-xmatrix-wrap';
-  const count = 18;
-  let head = '<tr><th style="text-align:left;padding-left:6px">KANAL \\ PORT</th>';
-  for (let p = 1; p <= count; p++) head += `<th>${p}</th>`;
+  const count = S.ch.length; // XR18: 16 mono CH + 1 stereo AUX IN (17/18)
+  let head = '<tr><th style="text-align:left;padding-left:6px">KANAL \\ PORT (XR18 1:1)</th>';
+  for (let p = 0; p < count; p++) head += `<th>${p >= 16 ? '17/18' : (p + 1)}</th>`;
   head += '</tr>';
 
   let rows = '';
   S.ch.forEach((c, rIdx) => {
     const isUsb = c.src === 'USB B';
-    rows += `<tr><td class="row-lbl">${chCode(rIdx)} · ${c.name}</td>`;
+    const isAux = rIdx >= 16;
+    rows += `<tr><td class="row-lbl">${chCode(rIdx)} · ${isAux ? '17/18 ST' : c.name}</td>`;
     for (let p = 0; p < count; p++) {
       const matched = rIdx === p;
-      const cls = matched ? (isUsb ? 'active-usb' : 'active-xlr') : '';
-      rows += `<td class="rt-xcell ${cls}" data-r="${rIdx}" data-p="${p}">${matched ? '●' : ''}</td>`;
+      const cls = matched ? (isUsb ? 'active-usb' : 'active-xlr') : 'locked';
+      rows += `<td class="rt-xcell ${cls}" data-r="${rIdx}" data-p="${p}" title="${matched ? 'Analog ↔ USB değiştir' : 'XR18 donanım 1:1 eşleşmesi'}">${matched ? (isUsb ? 'USB' : 'IN') : ''}</td>`;
     }
     rows += '</tr>';
   });
 
   wrap.innerHTML = `<table class="rt-xtable"><thead>${head}</thead><tbody>${rows}</tbody></table>`;
-  $$('.rt-xcell', wrap).forEach(cell => cell.onclick = () => {
+  $$('.rt-xcell:not(.locked)', wrap).forEach(cell => cell.onclick = () => {
     const r = +cell.dataset.r;
-    const isUsb = S.rt.ioPort === 'usb';
+    const isUsb = S.ch[r].src !== 'USB B';
     S.ch[r].src = isUsb ? 'USB B' : 'LOCAL XLR';
     if (NG.MixerBridge) NG.MixerBridge.setInputSource(r, isUsb);
     NG.renderRouting();
@@ -285,23 +285,34 @@ function renderInputMatrix(body) {
 function renderOutputList(body) {
   const grid = document.createElement('div');
   grid.className = 'rt-io-grid';
+  if (!Array.isArray(S.outTaps) || S.outTaps.length < 6) {
+    S.outTaps = ['POST-FD', 'POST-FD', 'POST-FD', 'POST-FD', 'POST-FD', 'POST-FD'];
+  }
+  const tapList = OUT_TAPS || ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD', 'POST-FD+M'];
   const outs = [
-    ...BUS_NAMES.map((n, k) => ({ auxNum: k + 1, out: `AUX OUT ${k + 1} (XLR)`, src: `BUS ${k + 1} · ${n}`, tap: 'POST-FD' })),
-    { auxNum: 0, out: 'MAIN OUT L (XLR)', src: 'MAIN LR · LEFT', tap: 'POST-FD' },
-    { auxNum: 0, out: 'MAIN OUT R (XLR)', src: 'MAIN LR · RIGHT', tap: 'POST-FD' }
+    ...BUS_NAMES.map((n, k) => ({ auxNum: k + 1, out: `AUX OUT ${k + 1} (XLR)`, src: `BUS ${k + 1} · ${n}`, tap: S.outTaps[k] || 'POST-FD' })),
+    { auxNum: 0, out: 'MAIN OUT L (XLR)', src: 'MAIN LR · LEFT', tap: 'MAIN LR · POST-FD' },
+    { auxNum: 0, out: 'MAIN OUT R (XLR)', src: 'MAIN LR · RIGHT', tap: 'MAIN LR · POST-FD' }
   ];
   outs.forEach(o => {
     const row = document.createElement('div');
     row.className = 'rt-io-row';
-    row.innerHTML = `
-      <div class="rt-io-ch"><b>${o.out}</b><span>${o.src}</span></div>
-      <div class="rt-io-sw"><button class="rt-ptbtn on-xlr">${o.tap}</button></div>`;
-    row.querySelector('button').onclick = e => {
-      const idx = TAPS.indexOf(e.target.textContent);
-      const nextTap = TAPS[(idx + 1) % TAPS.length];
-      e.target.textContent = nextTap;
-      if (o.auxNum > 0 && NG.MixerBridge) NG.MixerBridge.setAuxOutTap(o.auxNum, nextTap);
-    };
+    if (o.auxNum > 0) {
+      row.innerHTML = `
+        <div class="rt-io-ch"><b>${o.out}</b><span>${o.src}</span></div>
+        <div class="rt-io-sw"><button class="rt-ptbtn on-xlr" title="Çıkış tap noktasını değiştir">${o.tap}</button></div>`;
+      row.querySelector('button').onclick = e => {
+        const idx = tapList.indexOf(S.outTaps[o.auxNum - 1] || 'POST-FD');
+        const nextTap = tapList[(idx + 1) % tapList.length];
+        S.outTaps[o.auxNum - 1] = nextTap;
+        e.target.textContent = nextTap;
+        if (NG.MixerBridge) NG.MixerBridge.setAuxOutTap(o.auxNum, nextTap);
+      };
+    } else {
+      row.innerHTML = `
+        <div class="rt-io-ch"><b>${o.out}</b><span>${o.src}</span></div>
+        <div class="rt-io-sw"><span class="rt-ptbtn fixed-out">${o.tap}</span></div>`;
+    }
     grid.appendChild(row);
   });
   body.appendChild(grid);
@@ -311,21 +322,28 @@ function renderUsbList(body) {
   const grid = document.createElement('div');
   grid.className = 'rt-io-grid';
   const USB_TAPS = ['ANALOG PRE', 'INPUT', 'PRE-EQ', 'POST-EQ', 'PRE-FADER', 'POST-FADER'];
-  for (let i = 0; i < 18; i++) {
-    const c = S.ch[i];
+  S.ch.forEach((c, i) => {
+    const isAux = i >= 16;
     const tapIdx = typeof c.usbTapIdx === 'number' ? c.usbTapIdx : 0;
     const row = document.createElement('div');
-    row.className = 'rt-io-row';
+    row.className = 'rt-io-row' + (isAux ? ' is-aux' : '');
     row.innerHTML = `
-      <div class="rt-io-ch"><b>USB ${String(i + 1).padStart(2, '0')}</b><span>${chCode(i)} · ${c.name}</span></div>
+      <div class="rt-io-ch"><b>${isAux ? 'USB 17/18' : ('USB ' + String(i + 1).padStart(2, '0'))}</b><span>${chCode(i)} · ${isAux ? 'AUX IN (STEREO)' : c.name}</span></div>
       <div class="rt-io-sw"><button class="rt-ptbtn on-usb">${USB_TAPS[tapIdx]}</button></div>`;
     row.querySelector('button').onclick = e => {
       c.usbTapIdx = ((typeof c.usbTapIdx === 'number' ? c.usbTapIdx : 0) + 1) % USB_TAPS.length;
       e.target.textContent = USB_TAPS[c.usbTapIdx];
-      if (NG.MixerBridge) NG.MixerBridge.setUsbSendTap(i + 1, c.usbTapIdx);
+      if (NG.MixerBridge) {
+        if (isAux) {
+          NG.MixerBridge.setUsbSendTap(17, c.usbTapIdx);
+          NG.MixerBridge.setUsbSendTap(18, c.usbTapIdx);
+        } else {
+          NG.MixerBridge.setUsbSendTap(i + 1, c.usbTapIdx);
+        }
+      }
     };
     grid.appendChild(row);
-  }
+  });
   body.appendChild(grid);
 }
 
@@ -339,12 +357,12 @@ function renderCustomScreen(center) {
       <div class="rt-head">
         <div class="rt-title">
           <b>CUSTOM LAYER (${activeLayer.toUpperCase()}) · KAYNAK FADER HAVUZU</b>
-          <span>Kanal, AUX, BUS, FX veya MAIN LR öğesini tutup aşağıdaki alana sürükleyin</span>
+          <span>Tek tıkla ekleyin veya sürükleyip araya bırakın · Sınırsız BLANK (Boşluk) ekleyebilirsiniz</span>
         </div>
         <div class="rt-filter-grp">
           <button class="rt-fbtn ${S.rt.filter === 'all' ? 'on' : ''}" data-rfilt="all">TÜMÜ</button>
           <button class="rt-fbtn ${S.rt.filter === 'ch' ? 'on' : ''}" data-rfilt="ch">CH 1–16</button>
-          <button class="rt-fbtn ${S.rt.filter === 'aux' ? 'on' : ''}" data-rfilt="aux">AUX</button>
+          <button class="rt-fbtn ${S.rt.filter === 'aux' ? 'on' : ''}" data-rfilt="aux">AUX IN</button>
           <button class="rt-fbtn ${S.rt.filter === 'busfx' ? 'on' : ''}" data-rfilt="busfx">BUS/FX/LR</button>
         </div>
       </div>
@@ -358,8 +376,9 @@ function renderCustomScreen(center) {
           <button class="rt-ltab ${activeLayer === 'c2' ? 'on' : ''}" data-rtlayer="c2">CUSTOM 2 <em>(${S.custom.c2.length})</em></button>
           <button class="rt-ltab ${activeLayer === 'c3' ? 'on' : ''}" data-rtlayer="c3">CUSTOM 3 <em>(${S.custom.c3.length})</em></button>
         </div>
-        <div class="rt-slot-hint">Sıralamak için faderı sağa/sola kaydırın · Çıkarmak için dışarı bırakın</div>
+        <div class="rt-slot-hint">Sıralamak için sürükleyin · Çıkarmak için ✕ basın veya dışarı bırakın</div>
         <div class="rt-actions">
+          <button class="rt-btn o-amber" id="rtAddBlankBtn">＋ BOŞLUK</button>
           <button class="rt-btn green" id="rtSaveBtn">✓ KAYDET</button>
           <button class="rt-btn o-cyan" id="rtBackBtn">◀ PROCESSING'E DÖN</button>
         </div>
@@ -375,10 +394,27 @@ function renderCustomScreen(center) {
     S.rt.layer = b.dataset.rtlayer;
     NG.renderRouting();
   });
+  const addBlankBtn = $('#rtAddBlankBtn', center);
+  if (addBlankBtn) {
+    addBlankBtn.onclick = () => {
+      S.custom[activeLayer].push('blank');
+      if (NG.saveCustomLayers) NG.saveCustomLayers();
+      if (S.layer === activeLayer && NG.buildStrips) NG.buildStrips();
+      NG.renderRouting();
+    };
+  }
   wireSaveAndBack(center);
 
-  // Üst Havuz Kutuları
+  // Üst Havuz Kutuları (En başta her zaman sınırsız BLANK boşluk çipi)
   const pool = $('#rtPoolGrid', center);
+  const blankChip = document.createElement('button');
+  blankChip.className = 'rt-chip is-blank';
+  blankChip.innerHTML = `
+    <div class="rc-top"><span>＋ BLANK</span><span class="rc-badge">∞</span></div>
+    <div class="rc-name">BOŞLUK (AYIRAÇ)</div>`;
+  blankChip.addEventListener('pointerdown', e => startDrag(e, 'blank', -1));
+  pool.appendChild(blankChip);
+
   getAllFaderIds().forEach(id => {
     const meta = getFaderMeta(id);
     if (!meta) return;
@@ -400,22 +436,41 @@ function renderCustomScreen(center) {
   // Alt Fader Şeridi
   const stripBox = $('#rtSlotsStrips', center);
   if (list.length === 0) {
-    stripBox.innerHTML = `<div class="rt-drop-empty">Bu katman boş — Yukarıdan faderları sürükleyip buraya bırakın</div>`;
+    stripBox.innerHTML = `<div class="rt-drop-empty">Bu katman boş — Yukarıdan fader veya BLANK ekleyin</div>`;
     return;
   }
 
   list.forEach((id, idx) => {
     const meta = getFaderMeta(id);
     if (!meta) return;
+    const isBlank = id === 'blank' || meta.kind === 'blank';
     const slot = document.createElement('div');
-    slot.className = 'rt-slot';
+    slot.className = 'rt-slot' + (isBlank ? ' is-blank' : '');
     slot.style.setProperty('--sc', meta.color);
-    slot.innerHTML = `
-      <span class="rt-slot-num">${String(idx + 1).padStart(2, '0')}</span>
-      <div class="rt-slot-box">${meta.name}</div>
-      <div class="rt-slot-fader-vis"><div class="rt-slot-cap"></div></div>
-      <span class="rt-slot-ch">${meta.code}</span>`;
-    slot.addEventListener('pointerdown', e => startDrag(e, id, idx));
+    slot.innerHTML = isBlank
+      ? `<div class="rt-slot-top"><span class="rt-slot-num">${String(idx + 1).padStart(2, '0')}</span><button type="button" class="rt-slot-del" title="Kaldır">✕</button></div>
+         <div class="rt-slot-blank-mid"><span>BOŞLUK</span></div>
+         <span class="rt-slot-ch">BLANK</span>`
+      : `<div class="rt-slot-top"><span class="rt-slot-num">${String(idx + 1).padStart(2, '0')}</span><button type="button" class="rt-slot-del" title="Kaldır">✕</button></div>
+         <div class="rt-slot-box">${meta.name}</div>
+         <div class="rt-slot-fader-vis"><div class="rt-slot-cap"></div></div>
+         <span class="rt-slot-ch">${meta.code}</span>`;
+    const delBtn = $('.rt-slot-del', slot);
+    if (delBtn) {
+      delBtn.addEventListener('pointerdown', e => e.stopPropagation());
+      delBtn.onclick = e => {
+        e.stopPropagation();
+        S.custom[activeLayer].splice(idx, 1);
+        if (NG.saveCustomLayers) NG.saveCustomLayers();
+        if (S.layer === activeLayer && NG.buildStrips) NG.buildStrips();
+        if (NG.renderControls) NG.renderControls();
+        NG.renderRouting();
+      };
+    }
+    slot.addEventListener('pointerdown', e => {
+      if (e.target.closest('.rt-slot-del')) return;
+      startDrag(e, id, idx);
+    });
     stripBox.appendChild(slot);
   });
 }
@@ -441,11 +496,13 @@ function renderGroupsScreen(center) {
 
       <div class="rt-quick-bar">
         <span class="rt-quick-lbl">HIZLI ATAMA SEÇ:</span>
-        ${[0, 1, 2, 3].map(k => `
+        ${[0, 1, 2, 3].map(k => {
+          const cnt = S.ch.filter(c => (isDca ? c.dca : c.mg)[k]).length;
+          return `
           <button class="rt-qbtn ${qIdx === k ? (isDca ? 'on-dca' : 'on-mg') : ''}" data-qidx="${k}">
-            ${qIdx === k ? '✓ ' : ''}${tagName} ${k + 1}
-          </button>
-        `).join('')}
+            ${qIdx === k ? '✓ ' : ''}${tagName} ${k + 1} <em>(${cnt})</em>
+          </button>`;
+        }).join('')}
       </div>
 
       <div class="rt-grp-grid" id="rtGrpGrid"></div>
@@ -501,6 +558,7 @@ function wireSaveAndBack(root) {
   if (saveBtn) {
     saveBtn.onclick = () => {
       if (S.rt.tab === 'custom') {
+        if (NG.saveCustomLayers) NG.saveCustomLayers();
         S.layer = S.rt.layer;
         $$('#railBot [data-layer]').forEach(x => x.classList.toggle('on', x.dataset.layer === S.layer));
       }
@@ -526,37 +584,56 @@ function wireSaveAndBack(root) {
   }
 }
 
-/* ---------------- Sürükle-Bırak Motoru ---------------- */
+/* ---------------- Sürükle-Bırak + Tek Tık Ekleme Motoru ---------------- */
 function startDrag(e, id, fromIndex) {
   e.preventDefault();
   const meta = getFaderMeta(id);
   if (!meta) return;
 
+  dragState = {
+    id,
+    fromIndex,
+    startX: e.clientX,
+    startY: e.clientY,
+    moved: false,
+    ghostEl: null,
+    insertIdx: -1,
+    insideZone: false
+  };
+}
+
+function ensureDragGhost(clientX, clientY) {
+  if (!dragState || dragState.ghostEl) return;
+  const meta = getFaderMeta(dragState.id);
   const ghost = document.createElement('div');
   ghost.className = 'rt-drag-ghost';
   ghost.innerHTML = `<span>${meta.code}</span><b>${meta.name}</b><span>● SÜRÜKLE</span>`;
-  ghost.style.left = e.clientX + 'px';
-  ghost.style.top = e.clientY + 'px';
+  ghost.style.left = clientX + 'px';
+  ghost.style.top = clientY + 'px';
   document.body.appendChild(ghost);
+  dragState.ghostEl = ghost;
 
-  dragState = { id, fromIndex, ghostEl: ghost, insertIdx: -1, insideZone: false };
-
-  if (fromIndex >= 0) {
+  if (dragState.fromIndex >= 0) {
     const slotEls = $$('#rtSlotsStrips .rt-slot');
-    if (slotEls[fromIndex]) slotEls[fromIndex].classList.add('is-dragging');
+    if (slotEls[dragState.fromIndex]) slotEls[dragState.fromIndex].classList.add('is-dragging');
   }
-  updateDragPreview(e.clientX, e.clientY);
 }
 
 function onDragMove(e) {
   if (!dragState) return;
+  if (!dragState.moved) {
+    const dist = Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY);
+    if (dist < 8) return;
+    dragState.moved = true;
+    ensureDragGhost(e.clientX, e.clientY);
+  }
   dragState.ghostEl.style.left = e.clientX + 'px';
   dragState.ghostEl.style.top = e.clientY + 'px';
   updateDragPreview(e.clientX, e.clientY);
 }
 
 function updateDragPreview(clientX, clientY) {
-  if (!dragState) return;
+  if (!dragState || !dragState.ghostEl) return;
   const zone = $('#rtDropZone');
   const stripContainer = $('#rtSlotsStrips');
   if (!zone || !stripContainer) return;
@@ -607,26 +684,33 @@ function updateDragPreview(clientX, clientY) {
 
 function onDragEnd() {
   if (!dragState) return;
-  const { id, fromIndex, ghostEl, insertIdx, insideZone } = dragState;
+  const { id, fromIndex, moved, ghostEl, insertIdx, insideZone } = dragState;
   const arr = S.custom[S.rt.layer];
+  const isBlank = id === 'blank';
 
-  if (insideZone && insertIdx !== -1) {
+  if (!moved) {
+    // Havuzdan tek tık: doğrudan katmanın sonuna ekle (BLANK sınırsız eklenebilir!)
+    if (fromIndex < 0 && (isBlank || !arr.includes(id))) {
+      arr.push(id);
+    }
+  } else if (insideZone && insertIdx !== -1) {
     if (fromIndex >= 0) {
       arr.splice(fromIndex, 1);
       const targetIdx = insertIdx > fromIndex ? insertIdx - 1 : insertIdx;
       arr.splice(targetIdx, 0, id);
-    } else if (!arr.includes(id)) {
+    } else if (isBlank || !arr.includes(id)) {
       arr.splice(insertIdx, 0, id);
     }
   } else if (!insideZone && fromIndex >= 0) {
     arr.splice(fromIndex, 1);
   }
 
-  ghostEl.remove();
+  if (ghostEl) ghostEl.remove();
   const zone = $('#rtDropZone');
   if (zone) zone.classList.remove('drag-over');
   dragState = null;
 
+  if (NG.saveCustomLayers) NG.saveCustomLayers();
   if (S.layer === S.rt.layer && NG.buildStrips) NG.buildStrips();
   if (NG.renderControls) NG.renderControls();
   NG.renderRouting();

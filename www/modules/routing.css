@@ -266,6 +266,23 @@
   border-color: var(--am);
   color: var(--am);
 }
+.rt-ptbtn.fixed-out {
+  display: inline-flex;
+  align-items: center;
+  background: #0a141f;
+  border-color: #1f3348;
+  color: #7ea3c4;
+  cursor: default;
+}
+.rt-io-row.is-aux {
+  border-left-color: #c97aff;
+}
+.rt-xcell.locked {
+  background: #04070b;
+  cursor: default;
+  opacity: 0.45;
+}
+.rt-xcell.locked:hover { background: #04070b; }
 
 /* X-Point Çapraz Matris Görünümü */
 .rt-xmatrix-wrap {
@@ -373,13 +390,15 @@
 .rt-pool-grid {
   flex: 1;
   display: grid;
-  grid-template-columns: repeat(8, 1fr);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 5px;
   align-content: start;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 2px;
 }
 .rt-chip {
+  min-width: 0;
   height: 44px;
   border-radius: 5px;
   background: #0d2219;
@@ -411,6 +430,15 @@
   overflow: hidden;
   text-overflow: ellipsis;
   width: 100%;
+}
+.rt-chip.is-blank {
+  background: #08121c;
+  border: 1.5px dashed #4a6c8e;
+  --cc: #7ecbff;
+}
+.rt-chip.is-blank:hover {
+  border-color: var(--cy);
+  background: #0c1d2e;
 }
 .rt-chip.assigned {
   background: #070d14;
@@ -461,19 +489,10 @@
   color: #03170a;
 }
 .rt-slot-hint {
-  flex: 1;
-  font-size: 9px;
-  color: var(--mu);
-  background: var(--dark);
-  border: 1px solid var(--line2);
-  border-radius: 5px;
-  height: 34px;
-  display: flex;
-  align-items: center;
-  padding: 0 8px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: none;
+}
+#rtAddBlankBtn {
+  margin-left: auto;
 }
 
 .rt-slots-strips {
@@ -536,6 +555,59 @@
 }
 .rt-slot:active { cursor: grabbing; }
 .rt-slot.is-dragging { opacity: 0.28; }
+.rt-slot.is-blank {
+  background: linear-gradient(180deg, #080d14 0%, #05080d 100%);
+  border: 1.5px dashed #35506b;
+}
+.rt-slot-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+}
+.rt-slot-del {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  border: none;
+  padding: 0;
+  background: rgba(255, 255, 255, 0.08);
+  color: #8fa6bd;
+  font-size: 9px;
+  font-weight: 900;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.rt-slot-del:hover {
+  background: #ff3b47;
+  color: #fff;
+}
+.rt-slot-blank-mid {
+  flex: 1;
+  width: 100%;
+  margin: 6px 0;
+  border: 1px dashed #24384e;
+  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.rt-slot-blank-mid span {
+  font-size: 8px;
+  font-weight: 900;
+  color: #5a7591;
+  letter-spacing: 0.6px;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+.rt-qbtn em {
+  font-style: normal;
+  opacity: 0.8;
+  font-size: 9px;
+}
 .rt-slot-num {
   font-family: var(--mono);
   font-size: 8.5px;
@@ -669,18 +741,20 @@
 .rt-grp-grid {
   flex: 1;
   overflow-y: auto;
+  overflow-x: hidden;
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 7px;
   align-content: start;
 }
 .rt-grp-row {
+  min-width: 0;
   height: 46px;
   background: #070c13;
   border: 1px solid #192738;
   border-left: 3px solid var(--sc, var(--cy));
   border-radius: 6px;
-  padding: 0 10px;
+  padding: 0 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -700,10 +774,11 @@
 }
 .rt-grp-btns {
   display: flex;
-  gap: 6px;
+  gap: 4px;
+  flex: none;
 }
 .rt-gbtn {
-  width: 38px;
+  width: 34px;
   height: 34px;
   border-radius: 5px;
   background: #0f1824;
