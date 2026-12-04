@@ -668,14 +668,14 @@ NG.MixerBridge = {
   setInputSource(chIdx0, isUsb) { const d = this.getDriver(); if (d) this._execCmd(d.cmdInputSource(chIdx0, isUsb)); },
   setChannelName(kind, idx0, n) { const d = this.getDriver(); if (d) this._execCmd(d.cmdChannelName(kind, idx0, n)); },
   setChannelColor(kind, idx0, c){ const d = this.getDriver(); if (d) this._execCmd(d.cmdChannelColor(kind, idx0, c)); },
-  setMainAssign(chIdx0, on)     { const d = this.getDriver(); if (d && d.cmdMainAssign) this._execCmd(d.cmdMainAssign(chIdx0, on)); },
+  setMainAssign(chIdx0, on, kind = 'ch') { const d = this.getDriver(); if (d && d.cmdMainAssign) this._execCmd(d.cmdMainAssign(kind, chIdx0, on)); },
   setChannelLink(chIdx0, on)    { const d = this.getDriver(); if (d && d.cmdChannelLink) this._execCmd(d.cmdChannelLink(chIdx0, on)); },
-  setChannelInsert(chIdx0, on, slot) { const d = this.getDriver(); if (d && d.cmdChannelInsert) this._execCmd(d.cmdChannelInsert(chIdx0, on, slot)); },
-  setEqOn(chIdx0, on)           { const d = this.getDriver(); if (d) this._execCmd(d.cmdEqOn(chIdx0, on)); },
-  setEqBand(chIdx0, bIdx0, p, immediate) {
+  setChannelInsert(chIdx0, on, slot, kind = 'ch') { const d = this.getDriver(); if (d && d.cmdChannelInsert) this._execCmd(d.cmdChannelInsert(kind, chIdx0, on, slot)); },
+  setEqOn(chIdx0, on, kind = 'ch') { const d = this.getDriver(); if (d) this._execCmd(d.cmdEqOn(kind, chIdx0, on)); },
+  setEqBand(chIdx0, bIdx0, p, immediate, kind = 'ch') {
     const d = this.getDriver();
     if (!d) return;
-    const cmds = d.cmdEqBand(chIdx0, bIdx0, p);
+    const cmds = d.cmdEqBand(kind, chIdx0, bIdx0, p);
     for (let i = 0; i < cmds.length; i++) {
       this.send(cmds[i].address, cmds[i].args, immediate ? {} : { throttleKey: `eq:${cmds[i].address}` });
     }
@@ -688,17 +688,17 @@ NG.MixerBridge = {
       this.send(cmds[i].address, cmds[i].args, immediate ? {} : { throttleKey: `gate:${cmds[i].address}` });
     }
   },
-  setComp(chIdx0, p, immediate) {
+  setComp(chIdx0, p, immediate, kind = 'ch') {
     const d = this.getDriver();
     if (!d) return;
-    const cmds = d.cmdComp(chIdx0, p);
+    const cmds = d.cmdComp(kind, chIdx0, p);
     for (let i = 0; i < cmds.length; i++) {
       this.send(cmds[i].address, cmds[i].args, immediate ? {} : { throttleKey: `comp:${cmds[i].address}` });
     }
   },
-  setSendLevel(chIdx0, num, db) { const d = this.getDriver(); if (d) this._execCmd(d.cmdSendLevel(chIdx0, num, db), { throttleKey: `snd:${chIdx0}:${num}` }); },
-  setSendOn(chIdx0, num, on)    { const d = this.getDriver(); if (d) this._execCmd(d.cmdSendOn(chIdx0, num, on)); },
-  setSendTap(chIdx0, num, tap)  { const d = this.getDriver(); if (d && d.cmdSendTap) this._execCmd(d.cmdSendTap(chIdx0, num, tap)); },
+  setSendLevel(chIdx0, num, db, kind = 'ch') { const d = this.getDriver(); if (d) this._execCmd(d.cmdSendLevel(kind, chIdx0, num, db), { throttleKey: `snd:${kind}:${chIdx0}:${num}` }); },
+  setSendOn(chIdx0, num, on, kind = 'ch')    { const d = this.getDriver(); if (d) this._execCmd(d.cmdSendOn(kind, chIdx0, num, on)); },
+  setSendTap(chIdx0, num, tap, kind = 'ch')  { const d = this.getDriver(); if (d && d.cmdSendTap) this._execCmd(d.cmdSendTap(kind, chIdx0, num, tap)); },
   setSendPan(chIdx0, oddBus, p) { const d = this.getDriver(); if (d && d.cmdSendPan) this._execCmd(d.cmdSendPan(chIdx0, oddBus, p), { throttleKey: `sndpan:${chIdx0}:${oddBus}` }); },
   setBusLink(pairIdx0, linked)  { const d = this.getDriver(); if (d && d.cmdBusLink) this._execCmd(d.cmdBusLink(pairIdx0, linked)); },
   setAutomixEnable(on)          { const d = this.getDriver(); if (d && d.cmdAutomixEnable) this._execCmd(d.cmdAutomixEnable(on)); },
@@ -706,48 +706,48 @@ NG.MixerBridge = {
   setAutomixGroup(chIdx0, grp)  { const d = this.getDriver(); if (d && d.cmdAutomixGroup) this._execCmd(d.cmdAutomixGroup(chIdx0, grp)); },
   setAutomixWeight(chIdx0, w)   { const d = this.getDriver(); if (d && d.cmdAutomixWeight) this._execCmd(d.cmdAutomixWeight(chIdx0, w), { throttleKey: `amixw:${chIdx0}` }); },
 
-  /** Kanal parametresini UI path'ine göre (örn. "gain", "gate.thr", "comp.ratio") tek noktadan miksere iletir */
-  syncControlPath(chIdx0, path, val) {
+  /** Kanal veya çıkış (ch/bus/fx/main) parametresini UI path'ine göre miksere iletir */
+  syncControlPath(chIdx0, path, val, kind = 'ch') {
     switch (path) {
-      case 'gain':        return this.setPreampGain(chIdx0, val);
-      case 'trim':        return this.setUsbTrim(chIdx0, val);
-      case 'v48':         return this.setPhantom(chIdx0, !!val);
-      case 'phase':       return this.setPhase(chIdx0, !!val);
-      case 'lc':          return this.setHpfOn(chIdx0, !!val);
-      case 'lcFreq':      return this.setHpfFreq(chIdx0, val);
-      case 'pan':         return this.setPan(chIdx0, val);
-      case 'src':         return this.setInputSource(chIdx0, val === 'USB B');
-      case 'link':        return this.setChannelLink(chIdx0, !!val);
-      case 'insOn':       return this.setChannelInsert(chIdx0, !!val);
-      case 'amix':        return this.setAutomixGroup(chIdx0, val);
-      case 'eq.on':       return this.setEqOn(chIdx0, !!val);
-      case 'gate.on':     return this.setGate(chIdx0, { on: !!val }, true);
-      case 'gate.mode':   return this.setGate(chIdx0, { mode: val }, true);
-      case 'gate.thr':    return this.setGate(chIdx0, { thr: val });
-      case 'gate.range':  return this.setGate(chIdx0, { range: val });
-      case 'gate.att':    return this.setGate(chIdx0, { att: val });
-      case 'gate.hold':   return this.setGate(chIdx0, { hold: val });
-      case 'gate.rel':    return this.setGate(chIdx0, { rel: val });
-      case 'gate.keyOn':  return this.setGate(chIdx0, { keyOn: !!val }, true);
-      case 'gate.fltType':return this.setGate(chIdx0, { fltType: val }, true);
-      case 'gate.keyFreq':return this.setGate(chIdx0, { keyFreq: val });
-      case 'gate.keySrc': return this.setGate(chIdx0, { keySrc: val }, true);
-      case 'comp.on':     return this.setComp(chIdx0, { on: !!val }, true);
-      case 'comp.thr':    return this.setComp(chIdx0, { thr: val });
-      case 'comp.ratio':  return this.setComp(chIdx0, { ratio: val });
-      case 'comp.makeup': return this.setComp(chIdx0, { makeup: val });
-      case 'comp.att':    return this.setComp(chIdx0, { att: val });
-      case 'comp.hold':   return this.setComp(chIdx0, { hold: val });
-      case 'comp.rel':    return this.setComp(chIdx0, { rel: val });
-      case 'comp.mix':    return this.setComp(chIdx0, { mix: val });
-      case 'comp.knee':   return this.setComp(chIdx0, { knee: val }, true);
-      case 'comp.mode':   return this.setComp(chIdx0, { mode: val }, true);
-      case 'comp.det':    return this.setComp(chIdx0, { det: val }, true);
-      case 'comp.env':    return this.setComp(chIdx0, { env: val }, true);
-      case 'comp.scOn':   return this.setComp(chIdx0, { scOn: !!val }, true);
-      case 'comp.scType': return this.setComp(chIdx0, { scType: val }, true);
-      case 'comp.scFreq': return this.setComp(chIdx0, { scFreq: val });
-      case 'comp.key':    return this.setComp(chIdx0, { key: val }, true);
+      case 'gain':        return kind === 'ch' ? this.setPreampGain(chIdx0, val) : undefined;
+      case 'trim':        return kind === 'ch' ? this.setUsbTrim(chIdx0, val) : undefined;
+      case 'v48':         return kind === 'ch' ? this.setPhantom(chIdx0, !!val) : undefined;
+      case 'phase':       return kind === 'ch' ? this.setPhase(chIdx0, !!val) : undefined;
+      case 'lc':          return kind === 'ch' ? this.setHpfOn(chIdx0, !!val) : undefined;
+      case 'lcFreq':      return kind === 'ch' ? this.setHpfFreq(chIdx0, val) : undefined;
+      case 'pan':         return this.setStripPan(kind, chIdx0, val);
+      case 'src':         return kind === 'ch' ? this.setInputSource(chIdx0, val === 'USB B') : undefined;
+      case 'link':        return kind === 'ch' ? this.setChannelLink(chIdx0, !!val) : (kind === 'bus' ? this.setBusLink(Math.floor(chIdx0 / 2), !!val) : undefined);
+      case 'insOn':       return this.setChannelInsert(chIdx0, !!val, undefined, kind);
+      case 'amix':        return kind === 'ch' ? this.setAutomixGroup(chIdx0, val) : undefined;
+      case 'eq.on':       return this.setEqOn(chIdx0, !!val, kind);
+      case 'gate.on':     return kind === 'ch' ? this.setGate(chIdx0, { on: !!val }, true) : undefined;
+      case 'gate.mode':   return kind === 'ch' ? this.setGate(chIdx0, { mode: val }, true) : undefined;
+      case 'gate.thr':    return kind === 'ch' ? this.setGate(chIdx0, { thr: val }) : undefined;
+      case 'gate.range':  return kind === 'ch' ? this.setGate(chIdx0, { range: val }) : undefined;
+      case 'gate.att':    return kind === 'ch' ? this.setGate(chIdx0, { att: val }) : undefined;
+      case 'gate.hold':   return kind === 'ch' ? this.setGate(chIdx0, { hold: val }) : undefined;
+      case 'gate.rel':    return kind === 'ch' ? this.setGate(chIdx0, { rel: val }) : undefined;
+      case 'gate.keyOn':  return kind === 'ch' ? this.setGate(chIdx0, { keyOn: !!val }, true) : undefined;
+      case 'gate.fltType':return kind === 'ch' ? this.setGate(chIdx0, { fltType: val }, true) : undefined;
+      case 'gate.keyFreq':return kind === 'ch' ? this.setGate(chIdx0, { keyFreq: val }) : undefined;
+      case 'gate.keySrc': return kind === 'ch' ? this.setGate(chIdx0, { keySrc: val }, true) : undefined;
+      case 'comp.on':     return this.setComp(chIdx0, { on: !!val }, true, kind);
+      case 'comp.thr':    return this.setComp(chIdx0, { thr: val }, false, kind);
+      case 'comp.ratio':  return this.setComp(chIdx0, { ratio: val }, false, kind);
+      case 'comp.makeup': return this.setComp(chIdx0, { makeup: val }, false, kind);
+      case 'comp.att':    return this.setComp(chIdx0, { att: val }, false, kind);
+      case 'comp.hold':   return this.setComp(chIdx0, { hold: val }, false, kind);
+      case 'comp.rel':    return this.setComp(chIdx0, { rel: val }, false, kind);
+      case 'comp.mix':    return this.setComp(chIdx0, { mix: val }, false, kind);
+      case 'comp.knee':   return this.setComp(chIdx0, { knee: val }, true, kind);
+      case 'comp.mode':   return this.setComp(chIdx0, { mode: val }, true, kind);
+      case 'comp.det':    return this.setComp(chIdx0, { det: val }, true, kind);
+      case 'comp.env':    return this.setComp(chIdx0, { env: val }, true, kind);
+      case 'comp.scOn':   return this.setComp(chIdx0, { scOn: !!val }, true, kind);
+      case 'comp.scType': return this.setComp(chIdx0, { scType: val }, true, kind);
+      case 'comp.scFreq': return this.setComp(chIdx0, { scFreq: val }, false, kind);
+      case 'comp.key':    return this.setComp(chIdx0, { key: val }, true, kind);
     }
   },
 

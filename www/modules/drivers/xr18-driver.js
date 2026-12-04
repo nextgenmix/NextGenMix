@@ -220,6 +220,10 @@ const xr18Driver = {
   name: 'Behringer XR18 / MR18',
   defaultPort: 10024,
   protocol: 'osc-udp',
+  mixLayerIds: [
+    'bus:0', 'bus:1', 'bus:2', 'bus:3', 'bus:4', 'bus:5',
+    'main'
+  ],
   conv,
   stripPrefix,
 
@@ -374,11 +378,20 @@ const xr18Driver = {
   cmdChannelColor(kind, idx0, hex) {
     return { address: `${stripPrefix(kind, idx0)}/config/color`, args: [{ type: 'i', value: conv.hexToXrColor(hex) }] };
   },
-  cmdEqOn(chIdx0, on) {
-    return { address: `${stripPrefix('ch', chIdx0)}/eq/on`, args: [{ type: 'i', value: on ? 1 : 0 }] };
+  cmdEqOn(kindOrIdx, idxOrOn, maybeOn) {
+    const isTyped = typeof kindOrIdx === 'string';
+    const kind = isTyped ? kindOrIdx : 'ch';
+    const idx0 = isTyped ? idxOrOn : kindOrIdx;
+    const on = isTyped ? maybeOn : idxOrOn;
+    return { address: `${stripPrefix(kind, idx0)}/eq/on`, args: [{ type: 'i', value: on ? 1 : 0 }] };
   },
-  cmdEqBand(chIdx0, bandIdx0, { shape, f, g, q }) {
-    const p = `${stripPrefix('ch', chIdx0)}/eq/${bandIdx0 + 1}`;
+  cmdEqBand(kindOrIdx, idxOrBand, bandOrParams, maybeParams) {
+    const isTyped = typeof kindOrIdx === 'string';
+    const kind = isTyped ? kindOrIdx : 'ch';
+    const idx0 = isTyped ? idxOrBand : kindOrIdx;
+    const bandIdx0 = isTyped ? bandOrParams : idxOrBand;
+    const { shape, f, g, q } = isTyped ? maybeParams : bandOrParams;
+    const p = `${stripPrefix(kind, idx0)}/eq/${bandIdx0 + 1}`;
     const cmds = [];
     if (shape !== undefined) cmds.push({ address: `${p}/type`, args: [{ type: 'i', value: conv.eqShapeToIdx(shape) }] });
     if (f !== undefined) cmds.push({ address: `${p}/f`, args: [{ type: 'f', value: conv.freqToFloat(f) }] });
@@ -406,9 +419,14 @@ const xr18Driver = {
     if (params.keySrc !== undefined) cmds.push({ address: `${p}/keysrc`, args: [{ type: 'i', value: KEY_SRC_MAP[params.keySrc] ?? 0 }] });
     return cmds;
   },
-  cmdComp(chIdx0, params) {
-    if (chIdx0 >= 16) return [];
-    const p = `/ch/${chPad(chIdx0 + 1)}/dyn`;
+  cmdComp(kindOrIdx, idxOrParams, maybeParams) {
+    const isTyped = typeof kindOrIdx === 'string';
+    const kind = isTyped ? kindOrIdx : 'ch';
+    const idx0 = isTyped ? idxOrParams : kindOrIdx;
+    const params = isTyped ? maybeParams : idxOrParams;
+    if (kind === 'ch' && idx0 >= 16) return [];
+    if (kind === 'fx' || kind === 'fxsend') return [];
+    const p = `${stripPrefix(kind, idx0)}/dyn`;
     const cmds = [];
     if (params.on !== undefined) cmds.push({ address: `${p}/on`, args: [{ type: 'i', value: params.on ? 1 : 0 }] });
     if (params.thr !== undefined) cmds.push({ address: `${p}/thr`, args: [{ type: 'f', value: conv.compThrToFloat(params.thr) }] });
@@ -428,17 +446,28 @@ const xr18Driver = {
     if (params.key !== undefined) cmds.push({ address: `${p}/keysrc`, args: [{ type: 'i', value: KEY_SRC_MAP[params.key] ?? 0 }] });
     return cmds;
   },
-  cmdMainAssign(chIdx0, on) {
-    return { address: `${stripPrefix('ch', chIdx0)}/mix/lr`, args: [{ type: 'i', value: on ? 1 : 0 }] };
+  cmdMainAssign(kindOrIdx, idxOrOn, maybeOn) {
+    const isTyped = typeof kindOrIdx === 'string';
+    const kind = isTyped ? kindOrIdx : 'ch';
+    const idx0 = isTyped ? idxOrOn : kindOrIdx;
+    const on = isTyped ? maybeOn : idxOrOn;
+    if (kind === 'main' || kind === 'fxsend') return null;
+    return { address: `${stripPrefix(kind, idx0)}/mix/lr`, args: [{ type: 'i', value: on ? 1 : 0 }] };
   },
   cmdChannelLink(chIdx0, linked) {
     if (chIdx0 >= 16) return null;
     const odd = (chIdx0 % 2 === 0) ? (chIdx0 + 1) : chIdx0;
     return { address: `/config/chlink/${odd}-${odd + 1}`, args: [{ type: 'i', value: linked ? 1 : 0 }] };
   },
-  cmdChannelInsert(chIdx0, on, slotIdx0) {
-    if (chIdx0 >= 16) return [];
-    const p = `/ch/${chPad(chIdx0 + 1)}/insert`;
+  cmdChannelInsert(kindOrIdx, idxOrOn, onOrSlot, maybeSlot) {
+    const isTyped = typeof kindOrIdx === 'string';
+    const kind = isTyped ? kindOrIdx : 'ch';
+    const idx0 = isTyped ? idxOrOn : kindOrIdx;
+    const on = isTyped ? onOrSlot : idxOrOn;
+    const slotIdx0 = isTyped ? maybeSlot : onOrSlot;
+    if (kind === 'ch' && idx0 >= 16) return [];
+    if (kind === 'fx' || kind === 'fxsend') return [];
+    const p = `${stripPrefix(kind, idx0)}/insert`;
     const cmds = [];
     if (slotIdx0 !== undefined) {
       const selVal = (slotIdx0 >= 0 && slotIdx0 < 4) ? (slotIdx0 * 2 + 1) : 0;
@@ -449,24 +478,39 @@ const xr18Driver = {
     }
     return cmds;
   },
-  cmdSendLevel(chIdx0, sendNum1To10, db) {
+  cmdSendLevel(kindOrIdx, idxOrNum, numOrDb, maybeDb) {
+    const isTyped = typeof kindOrIdx === 'string';
+    const kind = isTyped ? kindOrIdx : 'ch';
+    const idx0 = isTyped ? idxOrNum : kindOrIdx;
+    const sendNum = isTyped ? numOrDb : idxOrNum;
+    const db = isTyped ? maybeDb : numOrDb;
     return {
-      address: `${stripPrefix('ch', chIdx0)}/mix/${chPad(sendNum1To10)}/level`,
+      address: `${stripPrefix(kind, idx0)}/mix/${chPad(sendNum)}/level`,
       args: [{ type: 'f', value: conv.faderDbToFloat(db) }]
     };
   },
-  cmdSendOn(chIdx0, sendNum1To10, on) {
+  cmdSendOn(kindOrIdx, idxOrNum, numOrOn, maybeOn) {
+    const isTyped = typeof kindOrIdx === 'string';
+    const kind = isTyped ? kindOrIdx : 'ch';
+    const idx0 = isTyped ? idxOrNum : kindOrIdx;
+    const sendNum = isTyped ? numOrOn : idxOrNum;
+    const on = isTyped ? maybeOn : numOrOn;
     return {
-      address: `${stripPrefix('ch', chIdx0)}/mix/${chPad(sendNum1To10)}/on`,
+      address: `${stripPrefix(kind, idx0)}/mix/${chPad(sendNum)}/on`,
       args: [{ type: 'i', value: on ? 1 : 0 }]
     };
   },
-  cmdSendTap(chIdx0, sendNum1To10, tapName) {
+  cmdSendTap(kindOrIdx, idxOrNum, numOrTap, maybeTap) {
+    const isTyped = typeof kindOrIdx === 'string';
+    const kind = isTyped ? kindOrIdx : 'ch';
+    const idx0 = isTyped ? idxOrNum : kindOrIdx;
+    const sendNum = isTyped ? numOrTap : idxOrNum;
+    const tapName = isTyped ? maybeTap : numOrTap;
     let val = BUS_TAP_MAP[tapName];
-    if (val === undefined) val = sendNum1To10 <= 6 ? 3 : 4;
-    if (sendNum1To10 > 6 && val > 4) val = 4;
+    if (val === undefined) val = sendNum <= 6 ? 3 : 4;
+    if (sendNum > 6 && val > 4) val = 4;
     return {
-      address: `${stripPrefix('ch', chIdx0)}/mix/${chPad(sendNum1To10)}/tap`,
+      address: `${stripPrefix(kind, idx0)}/mix/${chPad(sendNum)}/tap`,
       args: [{ type: 'i', value: val }]
     };
   },
@@ -644,9 +688,35 @@ const xr18Driver = {
     if (!args || args.length === 0 || !S || !G) return false;
     const val = args[0];
 
-    // Main LR
+    // Main LR (/lr/...)
     if (address === '/lr/mix/fader') { G.mdb = conv.floatToFaderDb(val); return true; }
     if (address === '/lr/mix/on')    { G.mmute = !val; return true; }
+    if (address.startsWith('/lr/') && S.mainLr) {
+      const ml = S.mainLr;
+      if (address === '/lr/mix/pan') { ml.pan = conv.floatToPan(val); return true; }
+      if (address === '/lr/eq/on') { ml.eq.on = !!val; return true; }
+      const lreq = address.match(/^\/lr\/eq\/([1-6])\/(type|f|g|q)$/);
+      if (lreq && ml.eq.bands[+lreq[1] - 1]) {
+        const b = ml.eq.bands[+lreq[1] - 1];
+        if (lreq[2] === 'type') b.shape = conv.idxToEqShape(val);
+        else if (lreq[2] === 'f') b.f = conv.floatToFreq(val);
+        else if (lreq[2] === 'g') b.g = conv.floatToEqGain(val);
+        else if (lreq[2] === 'q') b.q = conv.floatToQ(val);
+        return true;
+      }
+      if (address === '/lr/dyn/on') { ml.comp.on = !!val; return true; }
+      if (address === '/lr/dyn/thr') { ml.comp.thr = conv.floatToCompThr(val); return true; }
+      if (address === '/lr/dyn/ratio') { ml.comp.ratio = conv.idxToCompRatio(val); return true; }
+      if (address === '/lr/dyn/mgain') { ml.comp.makeup = conv.floatToCompMgain(val); return true; }
+      if (address === '/lr/dyn/attack') { ml.comp.att = conv.floatToAttMs(val); return true; }
+      if (address === '/lr/dyn/hold') { ml.comp.hold = conv.floatToHoldMs(val); return true; }
+      if (address === '/lr/dyn/release') { ml.comp.rel = conv.floatToRelMs(val); return true; }
+      if (address === '/lr/dyn/mix') { ml.comp.mix = Math.round(Math.max(0, Math.min(1, val)) * 100); return true; }
+      if (address === '/lr/dyn/knee') { ml.comp.knee = (val | 0) >= 2 ? 'SOFT' : 'HARD'; return true; }
+      if (address === '/lr/dyn/mode') { ml.comp.mode = (val | 0) === 0 ? 'COMP' : 'LIMITER'; return true; }
+      if (address === '/lr/insert/on') { ml.insOn = !!val; return true; }
+      if (address === '/lr/insert/sel') { const iv = val | 0; ml.insSlot = iv > 0 ? Math.floor((iv - 1) / 2) : -1; return true; }
+    }
 
     // Mute Groups (/config/mute/1..4)
     let m = address.match(/^\/config\/mute\/([1-4])$/);
@@ -770,11 +840,56 @@ const xr18Driver = {
     m = address.match(/^\/bus\/([1-6])\/(.+)$/);
     if (m) {
       const bi = +m[1] - 1, sub = m[2];
+      const bo = S.buses && S.buses[bi];
       if (sub === 'mix/fader') { G.busDb[bi] = conv.floatToFaderDb(val); return true; }
       if (sub === 'mix/on')    { G.busMute[bi] = !val; return true; }
-      if (sub === 'config/name' && typeof val === 'string' && val.trim()) {
-        NG.BUS_NAMES[bi] = val.trim(); return true;
+      if (sub === 'config/name' && typeof val === 'string') {
+        const nm = val.trim() || ('BUS ' + (bi + 1));
+        NG.BUS_NAMES[bi] = nm;
+        if (bo) bo.name = nm;
+        return true;
       }
+      if (bo) {
+        if (sub === 'config/color') { bo.color = conv.xrColorToHex(val) || '#ff9f1c'; return true; }
+        if (sub === 'mix/pan') { bo.pan = conv.floatToPan(val); return true; }
+        if (sub === 'mix/lr')  { bo.lrAssign = !!val; return true; }
+        if (sub === 'insert/on') { bo.insOn = !!val; return true; }
+        if (sub === 'insert/sel') { const iv = val | 0; bo.insSlot = iv > 0 ? Math.floor((iv - 1) / 2) : -1; return true; }
+        if (sub === 'eq/on') { bo.eq.on = !!val; return true; }
+        const beq = sub.match(/^eq\/([1-6])\/(type|f|g|q)$/);
+        if (beq && bo.eq.bands[+beq[1] - 1]) {
+          const b = bo.eq.bands[+beq[1] - 1];
+          if (beq[2] === 'type') b.shape = conv.idxToEqShape(val);
+          else if (beq[2] === 'f') b.f = conv.floatToFreq(val);
+          else if (beq[2] === 'g') b.g = conv.floatToEqGain(val);
+          else if (beq[2] === 'q') b.q = conv.floatToQ(val);
+          return true;
+        }
+        if (sub === 'dyn/on') { bo.comp.on = !!val; return true; }
+        if (sub === 'dyn/thr') { bo.comp.thr = conv.floatToCompThr(val); return true; }
+        if (sub === 'dyn/ratio') { bo.comp.ratio = conv.idxToCompRatio(val); return true; }
+        if (sub === 'dyn/mgain') { bo.comp.makeup = conv.floatToCompMgain(val); return true; }
+        if (sub === 'dyn/attack') { bo.comp.att = conv.floatToAttMs(val); return true; }
+        if (sub === 'dyn/hold') { bo.comp.hold = conv.floatToHoldMs(val); return true; }
+        if (sub === 'dyn/release') { bo.comp.rel = conv.floatToRelMs(val); return true; }
+        if (sub === 'dyn/mix') { bo.comp.mix = Math.round(Math.max(0, Math.min(1, val)) * 100); return true; }
+        if (sub === 'dyn/knee') { bo.comp.knee = (val | 0) >= 2 ? 'SOFT' : 'HARD'; return true; }
+        if (sub === 'dyn/mode') { bo.comp.mode = (val | 0) === 0 ? 'COMP' : 'LIMITER'; return true; }
+      }
+      return false;
+    }
+
+    // FX Send 1..4 (/fxsend/1..4/...)
+    m = address.match(/^\/fxsend\/([1-4])\/(.+)$/);
+    if (m) {
+      const fi = +m[1] - 1, sub = m[2];
+      const fso = S.fxSends && S.fxSends[fi];
+      if (sub === 'mix/fader') { if (G.fxSendDb) G.fxSendDb[fi] = conv.floatToFaderDb(val); return true; }
+      if (sub === 'mix/on')    { if (G.fxSendMute) G.fxSendMute[fi] = !val; return true; }
+      if (sub === 'config/name' && typeof val === 'string' && fso) {
+        fso.name = val.trim() || ('FX' + (fi + 1) + ' SEND'); return true;
+      }
+      if (sub === 'config/color' && fso) { fso.color = conv.xrColorToHex(val) || '#c97aff'; return true; }
       return false;
     }
 
@@ -782,11 +897,38 @@ const xr18Driver = {
     m = address.match(/^\/rtn\/([1-4])\/(.+)$/);
     if (m) {
       const fi = +m[1] - 1, sub = m[2];
+      const fro = S.fxRets && S.fxRets[fi];
       if (sub === 'mix/fader') { G.fxDb[fi] = conv.floatToFaderDb(val); return true; }
       if (sub === 'mix/on') {
         G.fxMute[fi] = !val;
         if (S.fxRack && S.fxRack[fi]) S.fxRack[fi].mute = !val;
         return true;
+      }
+      if (fro) {
+        if (sub === 'config/name' && typeof val === 'string') {
+          fro.name = val.trim() || ('FX' + (fi + 1) + ' RET'); return true;
+        }
+        if (sub === 'config/color') { fro.color = conv.xrColorToHex(val) || '#a87bff'; return true; }
+        if (sub === 'mix/pan') { fro.pan = conv.floatToPan(val); return true; }
+        if (sub === 'mix/lr')  { fro.lrAssign = !!val; return true; }
+        if (sub === 'eq/on')   { fro.eq.on = !!val; return true; }
+        const feq = sub.match(/^eq\/([1-4])\/(type|f|g|q)$/);
+        if (feq && fro.eq.bands[+feq[1] - 1]) {
+          const b = fro.eq.bands[+feq[1] - 1];
+          if (feq[2] === 'type') b.shape = conv.idxToEqShape(val);
+          else if (feq[2] === 'f') b.f = conv.floatToFreq(val);
+          else if (feq[2] === 'g') b.g = conv.floatToEqGain(val);
+          else if (feq[2] === 'q') b.q = conv.floatToQ(val);
+          return true;
+        }
+        const fsm = sub.match(/^mix\/0([1-6])\/(level|on|tap)$/);
+        if (fsm && fro.sends && fro.sends.bus[+fsm[1] - 1]) {
+          const sd = fro.sends.bus[+fsm[1] - 1];
+          if (fsm[2] === 'level') sd.db = conv.floatToFaderDb(val);
+          else if (fsm[2] === 'on') sd.on = !!val;
+          else if (fsm[2] === 'tap') sd.tap = BUS_TAP_REV[val | 0] || 'POST-FD';
+          return true;
+        }
       }
       return false;
     }

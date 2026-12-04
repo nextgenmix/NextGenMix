@@ -9,9 +9,9 @@
 | Katman | Görev |
 |--------|-------|
 | **`www/`** | Dokunmatik HTML/CSS/JS arayüzü (`Processing`, `Routing`, `FX`, `Scenes`, `Tools`, `Setup`, `Access`) |
-| **`www/modules/state.js`** | Merkezi mikser durumu (16 mono kanal + 1 stereo `AUX IN`, Custom Layer `localStorage` kalıcılığı) |
+| **`www/modules/state.js`** | Merkezi mikser durumu (16 mono kanal + 1 stereo `AUX IN`, çıkış DSP yapıları, Custom Layer `localStorage` kalıcılığı) |
 | **`www/modules/osc.js`** | Saf binary OSC encode/decode ve sürücü kayıt defteri (`NG.Drivers`) |
-| **`www/modules/drivers/xr18-driver.js`** | Behringer XR18 / MR18 tam çift yönlü OSC sürücüsü, 4 segmentli gerçek fader eğrisi, canlı metre/RTA/Automix çözücüsü |
+| **`www/modules/drivers/xr18-driver.js`** | Behringer XR18 / MR18 tam çift yönlü OSC sürücüsü, 4 segmentli gerçek fader eğrisi, 23 kaynaklı Gate/Comp Key Source, canlı metre/RTA/Automix çözücüsü |
 | **`www/modules/mixer-bridge.js`** | `/xinfo` el sıkışma, UDP broadcast ağ tarama, Watchdog, 2 dalgalı sync, throttle, echo-guard ve kiosk yetki katmanı |
 | **`android/.../MainActivity.java`** | `NativeUdp` köprüsü (`DatagramSocket` RX/TX, broadcast tarama, `MulticastLock`, `KEEP_SCREEN_ON`) |
 
@@ -27,10 +27,22 @@ Masaüstü tarayıcıda açıldığında `NativeUdp` bulunmadığı için uygula
 
 ## Mevcut Özellikler
 
-### Processing
-- **Kanal Şeritleri & Alt Fader Bankası**: Gerçek XR18 mimarisine göre **16 mono giriş (`CH01–CH16`) + tek stereo `AUX IN (17/18)`**, `MIX`, `FX`, `MG`, `DCAs` ve `CUSTOM 1–3` katmanları.
-- **CH VIEW & PREAMP**: Kanal özeti, +48V, faz, HPF, kaynak seçimi (`LOCAL XLR ↔ USB B`, `AUX IN` için `LINE 17/18 ↔ USB 17/18 ST`), Stereo Link, kanal ikonu/rengi/adı, DCA/MG/Custom atamaları ve FX Insert.
-- **PEQ / GATE / COMP**: Canlı RTA, 4 bant parametrik EQ, Gate/Expander/Ducker, Compressor/Limiter + **Qu-Pad tarzı Copy / Paste / Reset** penceresi (çift tık, sağ tık veya `⋮` butonu — canlı güvenlik için yalnızca PEQ, GATE ve COMP'ta aktif).
+### Processing & Qu-MixPad Stili Sağ Dock
+- **2 Sütunlu Sağ Dock (Tüm Sekmelerde Sabit)**:
+  - **Stereo `L / R` Çıkış Metresi**: Segmentli LED barlar, ortada `+6 / 0 / -6 / -12 / -24 / -48` dB cetveli, peak-hold çizgileri, kırmızı `PK` klip ikazı, `PAFL` aktifken otomatik dinleme kaynağı geçişi, altında `PAFL` ve `SOF` butonları.
+  - **Bağımsız Master Fader**: Seçili çıkışa göre renklenen (`LR` mavi, `BUS` amber, `FX SND` mor, `FX RET` eflatun) tam boy dB cetvelli master fader ve Comp GR göstergesi.
+  - **15 Tuşlu Dikey Mix/FX Şeridi**: Yukarıdan aşağıya `LR`, `BUS 1–6`, `FX1–4 SND` (tek tık SOF, çift tık FX Rack) ve `FX1–4 RET` (tek tık Return Master & DSP, çift tık FX Rack).
+- **Alt Fader Bankası & Sol Alt Katmanlar**:
+  - **`INPUTS`**: 16 mono giriş (`CH01–CH16`) + tek stereo `AUX IN (17/18)`; dikey kanal kodu, ortalanmış 12 dB Comp `GR`, kutu üstü beyaz/kırmızı `G` Gate göstergesi ve yalnızca atanınca görünen `DCA` / `MG` rozetleri.
+  - **`MIX`**: Sürücü tabanlı ana çıkışlar (`BUS 1–6` + `LR`).
+  - **`FX`**: Önce 4 Return (`FX1–4 RET`, varsayılan `-∞ dB` & `MUTE`, Bus SOF destekli), sonra 4 ortak Send (`FX1–4 SEND`).
+  - **`MG`**: Fadersiz akıllı Mute Group kartları ve üst DSP alanında açılan hızlı kanal atama düzenleyicisi.
+  - **`DCAs`**: 4 DCA faderı, canlı **`SPILL`** görünümü (DCA + bağlı kanallar yan yana) ve hızlı kanal atama düzenleyicisi.
+  - **`CUSTOM 1–3`**: Kişiselleştirilebilir fader katmanları.
+- **CH VIEW & PREAMP / CONFIG**: Kanal özeti, +48V, faz, HPF, kaynak seçimi (`LOCAL XLR ↔ USB B`, `AUX IN` için `LINE 17/18 ↔ USB 17/18 ST`), Stereo Link, kanal ikonu/rengi/adı, DCA/MG/Custom atamaları, FX Insert ve çıkışlara özel bağlamsal DSP görünümü (`LR`/`BUS` → 6 bant PEQ + Comp + Config; `FX RET` → 4 bant PEQ + Bus Sends + Config; `FX SEND` → FX Rack & Return geçişli Config).
+- **PEQ**: Canlı RTA, bağımsız bant eğrileri, ayrık kesikli buz-mavisi HPF eğrisi, giriş/FX Ret için **4 bant** ve `BUS 1–6`/`LR` için gerçek **6 bantlı parametrik EQ** + **Copy / Paste / Reset** penceresi.
+- **GATE**: 3 sütunlu tek ekran tasarım; 5 XR18 modu (`EXP 2:1`, `EXP 3:1`, `EXP 4:1`, `GATE`, `DUCKER`), tam 23 kaynaklı `SIDECHAIN / KEY` (`SELF`, `CH01–16`, `BUS 1–6`), canlı transfer eğrisi, GR metre, kompakt sürgüler ve Reset + **Copy / Paste / Reset**.
+- **COMP**: 3 sütunlu tek ekran tasarım; `COMP/LIMIT`, `HARD/SOFT`, `PEAK/RMS`, `LIN/LOG`, 23 kaynaklı `SIDECHAIN / KEY`, gerçek Soft-Knee/Limiter transfer eğrisi, GR geçmiş grafiği, dikey GR metre, 7 kompakt sürgü ve Reset + **Copy / Paste / Reset**.
 - **SENDS (BUS 1–6 & FX 1–4)**: Resmi 4 segmentli XR18 fader eğrisi, dB cetveli, dokunmatik tap çarkı (`IN/LC`, `PRE-EQ`, `POST-EQ`, `PRE-FD`, `POST-FD`, `SUBGRP`), Sends on Fader (`SOF`), Bus Stereo Link & Pan, hızlı `-∞` sıfırlama.
 - **AUTOMIX (16-CH Gain Sharing)**: `CH 1–8` / `CH 9–16` banka görünümü, bağımsız `X` (cam göbeği) ve `Y` (amber) grup anahtarları (`/config/amixenable/X|Y`), `/meters/7` canlı kazanç paylaşım metresi, çift yönlü ağırlık (`WEIGHT`) ayarı ve sessize alınan kanalların havuzdan otomatik çıkarılması.
 
@@ -53,7 +65,7 @@ Masaüstü tarayıcıda açıldığında `NativeUdp` bulunmadığı için uygula
 ## Yeni Bilgisayarda Kurulum & Geliştirme
 
 ### Gereksinimler
-1. **Node.js LTS** (20+)
+1. **Node.js LTS** (20+) veya yerel önizleme için Python 3
 2. **Android Studio** (APK derlemek için: Android SDK, SDK Platform 34, Platform Tools)
 
 ### Projeyi Çekme ve Çalıştırma
@@ -66,6 +78,8 @@ npm install
 ### Yerel Tarayıcı Önizleme (DEMO Modu)
 ```bash
 npm run www:serve
+# veya Node yoksa:
+python -m http.server 4173 --directory www
 ```
 
 ### Android Senkronizasyon ve Studio
@@ -102,6 +116,7 @@ NextGenMix/
   www/                   Uygulama arayüzü (APK web içeriği)
     index.html
     style.css
+    sw.js
     manifest.json
     modules/
       state.js
@@ -109,7 +124,10 @@ NextGenMix/
       mixer-bridge.js
       processing.js
       routing.js / routing.css
-      fx.js / scenes.js / tools.js / settings.js
+      fx.js / fx.css
+      scenes.js / scenes.css
+      tools.js / tools.css
+      settings.js / settings.css
       drivers/
         xr18-driver.js
   android/               Capacitor Android projesi (NativeUdp dahil)

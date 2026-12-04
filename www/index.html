@@ -207,7 +207,7 @@
               <div class="grid-pre">
                 <div class="card meterc"><h5>IN</h5><div class="vm" id="preMeter"></div></div>
 
-                <div class="stack">
+                <div class="stack pre-in-only">
                   <div class="card pre-c">
                     <h5>INPUT SOURCE</h5>
                     <div class="row2">
@@ -230,7 +230,7 @@
                 </div>
 
                 <div class="card pre-c pre-sliders">
-                  <h5>GAIN · TRIM · HPF · PAN</h5>
+                  <h5 id="preSlidersTitle">GAIN · TRIM · HPF · PAN</h5>
                   <div class="hsl" data-ctl="gain" data-min="-12" data-max="60" data-fmt="gain" data-c="red" data-step="0.5">
                     <div class="hsl-top"><span class="lab">GAIN (ANALOG)</span><b class="val"></b></div>
                     <div class="hsl-track"><i class="bar"><u></u><b class="hsl-thumb"></b></i></div>
@@ -251,9 +251,19 @@
                       <span class="pan-end">R</span>
                     </div>
                   </div>
+                  <div class="pre-out-lr" id="preOutLrBox">
+                    <div class="lab2">LR ROUTING</div>
+                    <button class="pillbtn green" data-tog="lrAssign" data-on="LR · ASSIGNED" data-off="LR · OFF"></button>
+                  </div>
+                  <div class="pre-fx-info" id="preFxInfo">
+                    <small id="preFxSlotSub">FX 1 · easyVERB (VOCAL HALL)</small>
+                    <b id="preFxRetStat">FX1 RET → LR: -∞ dB · MUTE</b>
+                  </div>
+                  <button type="button" class="pre-fx-jump" id="preFxRackBtn">🎛 FX RACK AYARLARI</button>
+                  <button type="button" class="pre-fx-ret-jump" id="preFxRetBtn">🎚 FX1 RET · EQ &amp; MONİTÖR</button>
                 </div>
 
-                <div class="card pre-c pre-dly-col">
+                <div class="card pre-c pre-dly-col pre-in-only">
                   <h5>CHANNEL DELAY</h5>
                   <button class="pillbtn green" data-tog="dlyOn" data-on="DELAY · IN" data-off="DELAY · OFF"></button>
                   <div class="hsl" data-ctl="dlyMs" data-min="0" data-max="85" data-fmt="ms1" data-c="cyan" data-step="0.1">
@@ -264,10 +274,10 @@
                 </div>
 
                 <div class="card pre-c ident">
-                  <h5>CHANNEL LABEL, ICON &amp; ASSIGN</h5>
+                  <h5 id="preIdentTitle">CHANNEL LABEL, ICON &amp; ASSIGN</h5>
                   <div class="namerow">
                     <button class="btn flat icon-pick-btn" id="btnIconPick" title="İkon seç"><span id="curIconGlyph">🎤</span> İKON</button>
-                    <input id="nameIn" type="text" maxlength="8" autocomplete="off">
+                    <input id="nameIn" type="text" maxlength="10" autocomplete="off">
                     <button class="btn cyan" id="nameSave">KAYDET</button>
                   </div>
                   <div class="icon-pop hidden" id="iconPop"></div>
@@ -654,6 +664,9 @@
 	  <!-- ===== AUTOMIX ===== -->
       <div class="view" id="v-automix"></div>
 
+      <!-- ===== HIZLI MG / DCA DÜZENLEME PANELİ ===== -->
+      <div class="view" id="v-grpedit"></div>
+
     </section>
 
     <!-- ===== FADER BANKASI ===== -->
@@ -677,44 +690,66 @@
     <button class="rb red o2" id="safeMute">SAFE<br>MUTE</button>
   </aside>
 
-  <!-- ============ SAĞ ÜST: MAIN LR & FX / BUS SEÇİCİ (DSP HİZASI) ============ -->
-  <aside id="masterTop">
-    <div class="mtop">
-      <button class="mainsel on" id="mainSel">MAIN LR</button>
+  <!-- ============ SAĞ İÇ ÜST: STEREO L/R ÇIKIŞ METRESİ (QU-MIXPAD STİLİ) ============ -->
+  <aside id="masterTop" class="master-meter">
+    <div class="mm-head">
+      <span class="mm-src" id="mmSrcLbl">LR</span>
+      <span class="mm-clip" id="mmClip" title="Clip / Peak">PK</span>
     </div>
-    <div class="mgrid" id="mGrid"></div>
-    <div class="mrow">
-      <button class="mbtn amber" id="sendsFdr">SENDS ON FADER</button>
+    <div class="mm-body">
+      <div class="mm-col">
+        <div class="mm-bar">
+          <u id="mmL"></u>
+          <b class="mm-pk" id="mmPeakL"></b>
+        </div>
+        <em>L</em>
+      </div>
+      <div class="mm-scale" aria-hidden="true">
+        <span>+6</span>
+        <span class="z">0</span>
+        <span>-6</span>
+        <span>-12</span>
+        <span>-24</span>
+        <span>-48</span>
+      </div>
+      <div class="mm-col">
+        <div class="mm-bar">
+          <u id="mmR"></u>
+          <b class="mm-pk" id="mmPeakR"></b>
+        </div>
+        <em>R</em>
+      </div>
+    </div>
+    <div class="mm-foot">
+      <button class="mm-btn pafl" id="mPafl" title="Main LR PAFL Dinleme">PAFL</button>
+      <button class="mm-btn sof" id="sendsFdr" title="Sends on Fader">SOF</button>
     </div>
   </aside>
 
-  <!-- ============ SAĞ ALT: BAĞIMSIZ MASTER / SEND FADER ============ -->
+  <!-- ============ SAĞ İÇ ALT: BAĞIMSIZ MASTER / SEND / RETURN FADER ============ -->
   <aside id="master" data-mtype="main">
-    <div class="mf-badge" id="mfBadge">MAIN LR · STEREO</div>
+    <div class="mf-badge" id="mfBadge">LR · ST</div>
     <button class="mbtn mf-mute" id="mMute">MUTE</button>
     <div class="mfader">
       <div class="m-left">
-        <div class="m-badges">
-          <span class="dcasq" title="DCA Group">DCA</span>
-          <span class="mgsq" title="Mute Group">MG</span>
-        </div>
         <div class="mscale" id="mScale"></div>
       </div>
       <div class="ftrack master" id="mTrack">
         <div class="lr-inner" id="lrBars">
-          <i id="mmL"></i>
-          <i id="mmR"></i>
+          <i id="mfSig"></i>
         </div>
         <div class="cap" id="mCap"><i></i></div>
       </div>
       <div class="mgr" id="mSideInfo">
-        <div class="grtrack" title="Compressor GR"><u id="mGr"></u></div>
-        <span class="gsq on" title="Gate">G</span>
-        <span class="vlab" id="mfVlab">MAIN LR</span>
+        <div class="grtrack" id="mGrWrap" title="Compressor GR"><u id="mGr"></u></div>
+        <span class="vlab" id="mfVlab">LR</span>
       </div>
     </div>
     <div class="mread" id="mRead">0.0 dB · LR</div>
   </aside>
+
+  <!-- ============ EN SAĞ DİKEY ŞERİT: TAM BOY LR / BUS 1-6 / FX SEND & RET ============ -->
+  <aside id="mixRail" aria-label="Mix ve FX Seçici"></aside>
 
   
   <!-- ============ ROUTING & I/O PATCH + CUSTOM KATMAN MODÜLÜ ============ -->

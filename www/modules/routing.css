@@ -48,11 +48,11 @@
   flex: none;
 }
 
-/* Sağdaki 96px Master & FX/BUS sütununa yer bırakır */
+/* Sağdaki 2 sütunlu Master & Mix/FX dock alanına yer bırakır */
 .rt-center {
   left: 96px;
   top: 56px;
-  right: 106px;
+  right: var(--right-dock, 164px);
   bottom: 6px;
   display: flex;
   flex-direction: column;

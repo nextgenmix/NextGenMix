@@ -144,7 +144,7 @@
 .fx-main-area {
   left: 132px;
   top: 56px;
-  right: 106px;
+  right: var(--right-dock, 164px);
   bottom: 6px;
   display: flex;
   flex-direction: column;

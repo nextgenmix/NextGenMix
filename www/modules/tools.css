@@ -20,7 +20,7 @@
   position: absolute;
   left: 6px;
   top: 56px;
-  right: 106px;
+  right: var(--right-dock, 164px);
   bottom: 6px;
   z-index: 15;
 }

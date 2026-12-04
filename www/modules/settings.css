@@ -613,7 +613,7 @@
 #app[data-screen="settings"] #settingsScreen {
   left: 6px !important;
   top: 56px !important;
-  right: 108px !important;
+  right: var(--right-dock, 164px) !important;
   bottom: 6px !important;
   width: auto !important;
   max-width: none !important;
