@@ -77,6 +77,8 @@ node node_modules/@capacitor/cli/bin/capacitor sync android
 node node_modules/@capacitor/cli/bin/capacitor open android
 ```
 
+> **Android Studio Notu**: Android Studio'da proje olarak kök klasörü değil içindeki **`android/`** klasörünü açıp **Build → Build APK(s)** ile APK alabilirsiniz. Windows'ta Türkçe klasör adları (`Masaüstü` vb.) için `android/gradle.properties` içinde `android.overridePathCheck=true` hazır eklenmiştir.
+
 ### Yerel Lisans Üretimi (Sadece Geliştirici Bilgisayarında)
 `tools/license-gen/private.pem` dosyası `.gitignore` ile korunur ve **GitHub'a gönderilmez**.
 

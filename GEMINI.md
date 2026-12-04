@@ -26,6 +26,7 @@ Bu dosya, **NextGen Mix** projesinde farklı bir bilgisayar veya yeni bir oturum
   - `www/sw.js`: Service Worker önbellek sürümü (güncel: `ngmix-shell-v40`).
   - `android/app/src/main/java/com/nextgenmix/controller/MainActivity.java`: Android `NativeUdp` + `NativeLicense` (`ANDROID_ID` → `NGM-XXXX-XXXX`, Java `SHA256withECDSA` + `raw64ToDer`, `SharedPreferences`) eklentileri.
   - `android/app/src/main/AndroidManifest.xml`: `sensorLandscape` yatay ekran kilidi + `usesCleartextTraffic="true"` yerel HTTP izni.
+  - `android/gradle.properties`: Windows Türkçe yol karakterleri (`Masaüstü`) için `android.overridePathCheck=true` ayarı.
   - `tools/license-gen/`: Yerel lisans üretici (`keygen.js`, `issue.js`, `lisans-uret.bat`). **`private.pem` ve `issued-licenses.json` `.gitignore` içindedir ve ASLA GitHub'a gönderilmez!**
 
 ---
