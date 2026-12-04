@@ -1,5 +1,5 @@
 /* NextGen Mix — service worker (network-first, offline shell fallback) */
-const CACHE = 'ngmix-shell-v28';
+const CACHE = 'ngmix-shell-v40';
 const SHELL = [
   './',
   './index.html',
@@ -8,6 +8,7 @@ const SHELL = [
   './modules/state.js',
   './modules/osc.js',
   './modules/drivers/xr18-driver.js',
+  './modules/license.js',
   './modules/mixer-bridge.js',
   './modules/routing.css',
   './modules/routing.js',

@@ -205,7 +205,14 @@
             <!-- sayfa 1 -->
             <div class="page on" data-page="0">
               <div class="grid-pre">
-                <div class="card meterc"><h5>IN</h5><div class="vm" id="preMeter"></div></div>
+                <div class="card meterc">
+                  <h5 id="preMeterLbl">IN</h5>
+                  <div class="pre-m-wrap">
+                    <div class="vm" id="preMeter"></div>
+                    <div class="pre-m-scale"><span>0</span><span>-12</span><span>-30</span></div>
+                  </div>
+                  <div class="pre-m-db" id="preMeterDb">-∞</div>
+                </div>
 
                 <div class="stack pre-in-only">
                   <div class="card pre-c">
@@ -251,16 +258,24 @@
                       <span class="pan-end">R</span>
                     </div>
                   </div>
+                  <div class="pre-pan-quick" id="prePanQuick">
+                    <button type="button" data-panq="-100">L 100</button>
+                    <button type="button" data-panq="0">CENTER</button>
+                    <button type="button" data-panq="100">R 100</button>
+                  </div>
                   <div class="pre-out-lr" id="preOutLrBox">
-                    <div class="lab2">LR ROUTING</div>
+                    <div class="lab2">LR ASSIGN</div>
                     <button class="pillbtn green" data-tog="lrAssign" data-on="LR · ASSIGNED" data-off="LR · OFF"></button>
+                  </div>
+                  <div class="pre-out-buslink" id="preOutBusLinkBox">
+                    <div class="lab2">BUS STEREO LINK · <em id="preOutBusPair">BUS 1–2</em></div>
+                    <button type="button" class="pillbtn green" id="preOutBusLinkBtn">LINK · OFF</button>
                   </div>
                   <div class="pre-fx-info" id="preFxInfo">
                     <small id="preFxSlotSub">FX 1 · easyVERB (VOCAL HALL)</small>
                     <b id="preFxRetStat">FX1 RET → LR: -∞ dB · MUTE</b>
                   </div>
                   <button type="button" class="pre-fx-jump" id="preFxRackBtn">🎛 FX RACK AYARLARI</button>
-                  <button type="button" class="pre-fx-ret-jump" id="preFxRetBtn">🎚 FX1 RET · EQ &amp; MONİTÖR</button>
                 </div>
 
                 <div class="card pre-c pre-dly-col pre-in-only">
@@ -283,10 +298,24 @@
                   <div class="icon-pop hidden" id="iconPop"></div>
                   <div class="lab2">STRIP COLOR</div>
                   <div class="swatches" id="swatches"></div>
+                  <div class="pre-out-stat" id="preOutStat">
+                    <small>OUTPUT LEVEL</small>
+                    <b id="preOutStatVal">0.0 dB · AÇIK</b>
+                  </div>
                   <div class="pre-grp"><span>DCA GROUPS</span><div class="circs pre-btns" id="dcaAssign"></div></div>
                   <div class="pre-grp"><span>MUTE GROUPS</span><div class="sqs pre-btns" id="mgAssign"></div></div>
                   <div class="pre-grp"><span>CUSTOM LAYERS</span><div class="sqs pre-btns" id="preClAssign"></div></div>
                   <button class="btn redo pre-reset-inline" id="btnReset">↺ RESET CH</button>
+                </div>
+
+                <div class="card pre-c pre-out-ins" id="preOutInsCard">
+                  <h5 class="cy">INSERT FX (RACK)</h5>
+                  <button class="pillbtn green pre-out-ins-pill" data-tog="insOn" data-on="INSERT · IN" data-off="INSERT · OFF"></button>
+                  <div class="pre-out-ins-grid" id="outInsSlots"></div>
+                  <div class="pre-out-ins-foot">
+                    <button type="button" class="btn redo" id="outInsClear">✕ KALDIR</button>
+                    <button type="button" class="btn flat" id="outInsJump">🎛 FX RACK</button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -667,6 +696,9 @@
       <!-- ===== HIZLI MG / DCA DÜZENLEME PANELİ ===== -->
       <div class="view" id="v-grpedit"></div>
 
+      <!-- ===== KİOSK / SADE KONTROL PANELİ (DSP YETKİSİ KAPALI KULLANICILAR) ===== -->
+      <div class="view" id="v-kiosk"></div>
+
     </section>
 
     <!-- ===== FADER BANKASI ===== -->
@@ -830,6 +862,7 @@
 <script src="modules/state.js"></script>
 <script src="modules/osc.js"></script>
 <script src="modules/drivers/xr18-driver.js"></script>
+<script src="modules/license.js"></script>
 <script src="modules/mixer-bridge.js"></script>
 <script src="modules/routing.js"></script>
 <script src="modules/processing.js"></script>

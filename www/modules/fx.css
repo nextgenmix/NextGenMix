@@ -1,6 +1,6 @@
 /* =========================================================
    NEXTGEN MIX · modules/fx.css
-   SQ / Rack Esintili Dokunmatik FX Rack Modülü
+   A&H CQ/SQ Esintili, Canlı Animasyonlu XR18 FX Rack Stilleri
    ========================================================= */
 
 #fxScreen {
@@ -16,26 +16,26 @@
   pointer-events: auto;
 }
 
-/* Sol 4 FX Yuvası Sütunu */
+/* ---------- 1) Sol 4 FX Slotu Rayı ---------- */
 .fx-slots-rail {
   left: 6px;
   top: 56px;
   bottom: 6px;
-  width: 122px;
+  width: 130px;
   background: #080d14;
   border: 1px solid #1a2838;
   border-radius: 8px;
   padding: 5px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
 .fx-slot-card {
   flex: 1;
   min-height: 0;
-  background: linear-gradient(180deg, #101824 0%, #0a1018 100%);
-  border: 1.5px solid #1e2d3f;
+  background: linear-gradient(180deg, #101925 0%, #090f17 100%);
+  border: 1.4px solid #1e2d3f;
   border-radius: 7px;
   padding: 5px;
   display: flex;
@@ -43,28 +43,55 @@
   justify-content: space-between;
   gap: 4px;
   cursor: pointer;
-  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease;
 }
 .fx-slot-card.sel {
   border-color: var(--fc, #c97aff);
-  box-shadow: inset 0 0 12px rgba(201, 122, 255, 0.18), 0 0 8px rgba(0, 0, 0, 0.5);
+  box-shadow: inset 0 0 14px color-mix(in srgb, var(--fc, #c97aff) 20%, transparent), 0 0 8px rgba(0, 0, 0, 0.55);
+}
+.fx-slot-card.is-byp {
+  opacity: 0.72;
 }
 
 .fx-sc-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 4px;
   font-family: var(--mono);
   font-size: 9px;
   font-weight: 900;
-  color: var(--mu);
+  color: #a8bed6;
+}
+.fx-sc-mode {
+  font-style: normal;
+  font-size: 7px;
+  font-weight: 900;
+  padding: 1px 4px;
+  border-radius: 3px;
+  letter-spacing: 0.3px;
+}
+.fx-sc-mode.snd {
+  background: rgba(201, 122, 255, 0.16);
+  border: 1px solid #7d42b8;
+  color: #dfc0ff;
+}
+.fx-sc-mode.ins {
+  background: rgba(255, 159, 28, 0.16);
+  border: 1px solid #b87314;
+  color: #ffd08a;
 }
 .fx-sc-led {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: #2ee673;
   box-shadow: 0 0 6px #2ee673;
+  flex: none;
+}
+.fx-slot-card.is-byp .fx-sc-led {
+  background: #52687e;
+  box-shadow: none;
 }
 .fx-slot-card.is-muted .fx-sc-led {
   background: #ff3b47;
@@ -73,46 +100,52 @@
 
 .fx-sc-banner {
   flex: 1;
+  min-height: 0;
   border-radius: 5px;
-  background: linear-gradient(135deg, var(--fc, #c97aff), #172334);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--fc, #c97aff) 38%, #0e1824), #0c141f 92%);
+  border: 1px solid color-mix(in srgb, var(--fc, #c97aff) 42%, #1d2d3f);
   padding: 4px 6px;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  position: relative;
+  gap: 2px;
   overflow: hidden;
 }
 .fx-sc-banner b {
-  font-size: 11px;
+  font-size: 9.5px;
   font-weight: 900;
   color: #fff;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .fx-sc-banner span {
+  font-family: var(--mono);
   font-size: 7.5px;
   font-weight: 800;
-  color: rgba(255, 255, 255, 0.85);
-}
-.fx-sc-glyph {
-  position: absolute;
-  right: 5px;
-  top: 50%;
-  transform: translateY(-50%);
-  font-size: 15px;
-  opacity: 0.7;
+  color: rgba(226, 238, 252, 0.82);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.fx-sc-meter {
-  height: 4px;
+.fx-sc-meters {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fx-sc-mbar {
+  height: 3px;
   background: #05090e;
   border-radius: 2px;
   overflow: hidden;
 }
-.fx-sc-meter u {
+.fx-sc-mbar u {
   display: block;
   height: 100%;
-  background: var(--fc, #2ee673);
+  background: linear-gradient(90deg, #2ee673 0%, #ffb81c 78%, #ff3b47 95%);
   border-radius: 2px;
+  transition: width 0.06s linear;
 }
 
 .fx-sc-btns {
@@ -121,13 +154,14 @@
 }
 .fx-sc-btn {
   flex: 1;
-  height: 24px;
+  height: 22px;
   border-radius: 4px;
-  background: #101924;
+  background: #0f1823;
   border: 1px solid #24364a;
-  font-size: 8.5px;
+  font-size: 8px;
   font-weight: 900;
   color: var(--mu);
+  cursor: pointer;
 }
 .fx-sc-btn.on {
   background: #082818;
@@ -140,75 +174,187 @@
   color: #fff;
 }
 
-/* Sağ Master Korumalı Orta Çalışma Alanı */
+/* ---------- 2) Orta Çalışma Alanı (Sağ 164px Dock Korumalı) ---------- */
 .fx-main-area {
-  left: 132px;
+  left: 142px;
   top: 56px;
   right: var(--right-dock, 164px);
   bottom: 6px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
+  min-width: 0;
 }
 
-/* 1) Üst Slot Sekme Çubuğu */
+/* Üst Kontrol Barı */
 .fx-topbar {
-  flex: 0 0 34px;
+  flex: 0 0 38px;
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
+  background: linear-gradient(180deg, #101925, #0a1018);
+  border: 1px solid #1e2e40;
+  border-radius: 7px;
+  padding: 0 7px;
 }
-.fx-top-tab {
+.fx-tb-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
   flex: 1;
-  height: 34px;
-  border-radius: 6px;
-  background: #0e1621;
-  border: 1px solid #1d2d40;
-  color: var(--mu);
+}
+.fx-tb-code {
+  font-family: var(--mono);
   font-size: 10px;
   font-weight: 900;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-.fx-top-tab.on {
-  background: linear-gradient(180deg, var(--fc, #c97aff), #2c1e4a);
-  border-color: #fff;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--fc, #c97aff) 22%, #09121c);
+  border: 1px solid var(--fc, #c97aff);
   color: #fff;
+  flex: none;
 }
-.fx-top-back {
-  height: 34px;
-  padding: 0 11px;
-  border-radius: 6px;
-  background: #082433;
-  border: 1px solid var(--cy);
-  color: var(--cy);
-  font-size: 9.5px;
+.fx-tb-title b {
+  font-size: 12px;
   font-weight: 900;
+  color: #fff;
+  white-space: nowrap;
+}
+.fx-tb-title small {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  font-weight: 800;
+  color: var(--mu);
   white-space: nowrap;
 }
 
-/* 2) Orta Büyük Pot + 3 Encoder + Sağ Eğri Kartı */
-.fx-hero-card {
-  flex: 0 0 47%;
-  min-height: 195px;
-  background: linear-gradient(180deg, #101724 0%, #090e16 100%);
-  border: 1.5px solid var(--fc, #c97aff);
+/* İçe Göçmüş (Recessed) Dikkat Çekici Efekt Seçici Yuvası */
+.fx-pick-well {
+  flex: none;
+  padding: 3px 4px;
   border-radius: 8px;
-  padding: 7px 9px;
-  display: grid;
-  grid-template-columns: 1.35fr 1fr;
-  gap: 9px;
+  background: linear-gradient(180deg, #03060a 0%, #070d15 100%);
+  border: 1px solid #162434;
+  box-shadow: inset 0 2px 7px rgba(0, 0, 0, 0.92), inset 0 0 0 1px rgba(0, 0, 0, 0.6), 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.fx-pick-cta {
+  height: 26px;
+  padding: 0 14px;
+  border-radius: 5.5px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--fc, #c97aff) 46%, #1b2838) 0%, color-mix(in srgb, var(--fc, #c97aff) 22%, #0e1622) 100%);
+  border: 1.4px solid var(--fc, #c97aff);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.45px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--fc, #c97aff) 34%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  transition: transform 0.1s ease, box-shadow 0.15s ease;
+}
+.fx-pick-cta:hover {
+  box-shadow: 0 0 16px color-mix(in srgb, var(--fc, #c97aff) 55%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+.fx-pick-cta:active {
+  transform: translateY(1px);
+}
+.fx-pick-cta i {
+  font-style: normal;
+  font-size: 11px;
+}
+.fx-pick-cta em {
+  font-style: normal;
+  font-size: 10px;
+  opacity: 0.9;
 }
 
-.fx-knobs-zone {
+/* Dengeli Kompakt Butonlar (ne küçük ne aşırı iri) */
+.fx-btn-sm {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 5px;
+  background: linear-gradient(#162231, #0d1520);
+  border: 1px solid #283c52;
+  color: #cfe0f2;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.25px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: none;
+}
+.fx-btn-sm:hover { border-color: var(--cy); color: #fff; }
+.fx-btn-sm.on-cy { background: #092636; border-color: var(--cy); color: var(--cy); }
+.fx-btn-sm.on-pu { background: #261342; border-color: #c97aff; color: #ebd6ff; }
+.fx-btn-sm.on-am { background: #302006; border-color: var(--am); color: #ffd48a; }
+.fx-btn-sm.on-gr { background: #082917; border-color: var(--gr); color: var(--gr); }
+.fx-btn-sm.on-rd { background: #330c12; border-color: #ff5460; color: #ff8e96; }
+.fx-btn-sm.tap-flash {
+  background: var(--cy) !important;
+  color: #031520 !important;
+  box-shadow: 0 0 12px rgba(30, 200, 255, 0.7);
+}
+
+/* SEND / INSERT Segment Anahtarı */
+.fx-mode-seg {
+  display: flex;
+  background: #060b11;
+  border: 1px solid #223447;
+  border-radius: 5px;
+  padding: 2px;
+  gap: 2px;
+  flex: none;
+}
+.fx-mode-seg button {
+  height: 22px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 3.5px;
+  background: transparent;
+  color: var(--mu);
+  font-size: 8.5px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.fx-mode-seg button.on-snd {
+  background: #36185a;
+  color: #ebd6ff;
+  box-shadow: inset 0 0 0 1px #c97aff;
+}
+.fx-mode-seg button.on-ins {
+  background: #3b2406;
+  color: #ffd38a;
+  box-shadow: inset 0 0 0 1px var(--am);
+}
+
+/* ---------- 3) Quick View Üst Hero Kartı (Modern LED-Halkalı Dial + Canlı Canvas) ---------- */
+.fx-hero-card {
+  flex: 0 0 218px;
+  background: linear-gradient(180deg, #0f1722 0%, #090f17 100%);
+  border: 1px solid #1e2e40;
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  gap: 10px;
+  min-height: 0;
+}
+
+.fx-dials-zone {
+  flex: 1.15;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 4px;
+  gap: 6px;
+  min-width: 0;
 }
-.fx-knobs-row {
+.fx-dials-row {
   flex: 1;
   display: flex;
   align-items: center;
@@ -216,399 +362,929 @@
   gap: 6px;
 }
 
-/* Dairesel Dokunmatik Potanslar */
-.fx-knob-box {
+/* Modern A&H SQ/CQ LED-Halkalı Döner Kontrol (Tavuk kafası YOK!) */
+.fx-dial {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  touch-action: none;
   cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
 }
-.fx-knob-svg {
-  display: block;
+.fx-dial-svg {
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.55));
 }
-.fx-knob-pill {
-  min-width: 64px;
-  height: 22px;
-  padding: 0 7px;
-  border-radius: 4px;
-  background: #060b11;
-  border: 1px solid var(--kc, var(--cy));
+.fx-dial:hover .fx-dial-val {
+  border-color: var(--kc, var(--cy));
+}
+.fx-dial-val {
   font-family: var(--mono);
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 900;
   color: #fff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  background: #060b11;
+  border: 1px solid #1e3044;
+  border-radius: 4px;
+  padding: 2px 7px;
+  min-width: 58px;
+  text-align: center;
 }
-.fx-knob-lbl {
+.fx-dial-lbl {
   font-size: 8px;
   font-weight: 900;
   color: var(--mu);
   letter-spacing: 0.3px;
 }
 
-.fx-hero-btns {
+.fx-hero-acts {
   display: flex;
+  align-items: center;
   gap: 6px;
-  flex: none;
 }
-.fx-action-btn {
+.fx-hero-acts .fx-btn-sm {
   flex: 1;
-  height: 30px;
-  border-radius: 5px;
-  background: #0b131e;
-  border: 1px solid #28425c;
-  font-size: 9.5px;
-  font-weight: 900;
-  color: #d4e6f7;
-}
-.fx-action-btn.cyan-b { border-color: var(--cy); color: var(--cy); }
-.fx-action-btn.green-b { border-color: var(--gr); color: var(--gr); }
-.fx-action-btn.tap-flash {
-  background: var(--cy);
-  color: #031520;
+  height: 27px;
 }
 
-/* Sağ Preset ve Eğri Alanı */
-.fx-right-zone {
+/* Sağ Animasyonlu Canvas & Presetler */
+.fx-vis-zone {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  min-height: 0;
+  min-width: 0;
 }
-.fx-preset-grid {
+.fx-preset-row {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
   flex: none;
 }
 .fx-pbtn {
-  height: 26px;
-  border-radius: 5px;
-  background: #0d1520;
-  border: 1px solid #213246;
-  font-size: 8.5px;
+  height: 24px;
+  border-radius: 4px;
+  background: #0a121c;
+  border: 1px solid #1f3044;
+  color: #8ea7c2;
+  font-size: 8px;
   font-weight: 900;
-  color: var(--mu);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding: 0 5px;
+  padding: 0 4px;
+  cursor: pointer;
 }
+.fx-pbtn:hover { border-color: var(--fc, var(--cy)); color: #fff; }
 .fx-pbtn.on {
-  background: var(--fc, #c97aff);
-  border-color: #fff;
-  color: #080412;
+  background: color-mix(in srgb, var(--fc, #c97aff) 24%, #09131e);
+  border-color: var(--fc, #c97aff);
+  color: #fff;
 }
-.fx-graph-box {
+
+.fx-canvas-box {
   flex: 1;
   min-height: 0;
-  background: #050910;
-  border: 1px solid #1a2a3c;
-  border-radius: 6px;
   position: relative;
+  background: radial-gradient(circle at 30% 25%, #0c1724 0%, #05090f 100%);
+  border: 1px solid #1a2a3b;
+  border-radius: 7px;
   overflow: hidden;
 }
-.fx-graph-box svg {
+.fx-canvas-box canvas {
   width: 100%;
   height: 100%;
   display: block;
 }
-.fx-graph-tag {
+.fx-canvas-badge {
   position: absolute;
-  top: 4px;
-  right: 6px;
+  left: 8px;
+  top: 5px;
   font-family: var(--mono);
   font-size: 8px;
   font-weight: 900;
-  color: var(--fc, #c97aff);
+  color: rgba(210, 228, 248, 0.78);
+  pointer-events: none;
+  z-index: 2;
 }
 
-/* 3) İnce Sends Tarzı Yatay Kaydırma Ayar Çubukları */
+/* ---------- 4) İnce Yatay Alt Parametre Şeridi ---------- */
 .fx-sliders-bar {
-  flex: 0 0 38px;
-  background: #090f17;
-  border: 1px solid #1b2b3d;
-  border-radius: 7px;
-  padding: 0 8px;
+  flex: 0 0 44px;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
-  align-items: center;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
 }
-.fx-slim-ctl {
+.fx-slim {
+  background: #0b121c;
+  border: 1px solid #1c2c3e;
+  border-radius: 6px;
+  padding: 5px 8px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  touch-action: none;
+  justify-content: space-between;
   cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
 }
+.fx-slim:hover { border-color: var(--sc, var(--cy)); }
 .fx-slim-top {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   font-size: 8px;
   font-weight: 900;
   color: var(--mu);
 }
 .fx-slim-top b {
   font-family: var(--mono);
-  color: #e6eff8;
+  font-size: 9.5px;
+  color: #eef5fc;
 }
 .fx-slim-track {
-  height: 8px;
-  border-radius: 4px;
-  background: #04080d;
-  border: 1px solid #1f3145;
-  overflow: hidden;
   position: relative;
+  height: 8px;
+  background: #05090e;
+  border: 1px solid #192838;
+  border-radius: 4px;
 }
 .fx-slim-fill {
-  height: 100%;
-  background: linear-gradient(90deg, #1ec8ff, var(--fc, #c97aff));
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
   border-radius: 3px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--sc, #1ec8ff) 60%, #091420), var(--sc, #1ec8ff));
+}
+.fx-slim-thumb {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 7px;
+  border-radius: 2.5px;
+  background: #eaf3fc;
+  border: 1px solid #091119;
+  transform: translateX(-50%);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
 }
 
-/* 4) Alt 8 Kanallı Renkli Send Fader Şeridi */
+/* ---------- 5A) SEND Modu Alt Kanal Faderları ---------- */
 .fx-sends-card {
   flex: 1;
   min-height: 0;
-  background: #080d14;
-  border: 1px solid #1a2838;
+  background: #090f17;
+  border: 1px solid #1b2a3b;
   border-radius: 8px;
   padding: 6px;
   display: flex;
   gap: 6px;
 }
 .fx-send-side {
-  flex: 0 0 74px;
+  flex: 0 0 76px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 .fx-ss-btn {
   flex: 1;
   border-radius: 5px;
   background: #0f1824;
-  border: 1px solid #223447;
+  border: 1px solid #24364a;
+  color: #9bb2ca;
   font-size: 8.5px;
   font-weight: 900;
-  color: var(--mu);
+  line-height: 1.2;
+  cursor: pointer;
 }
 .fx-ss-btn.on {
-  background: var(--fc, #c97aff);
-  border-color: #fff;
-  color: #090414;
+  background: #092636;
+  border-color: var(--cy);
+  color: var(--cy);
+}
+.fx-ss-btn.danger {
+  flex: 0 0 34px;
+  background: #230c12;
+  border-color: #6b242c;
+  color: #ff8e96;
 }
 
 .fx-faders-grid {
   flex: 1;
-  display: grid;
-  grid-template-columns: repeat(8, 1fr);
+  display: flex;
   gap: 5px;
+  min-width: 0;
 }
 .fx-fstrip {
+  flex: 1;
+  min-width: 0;
+  background: linear-gradient(180deg, #0e1722 0%, #080d14 100%);
+  border: 1px solid #1a2838;
   border-radius: 6px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.03), rgba(0, 0, 0, 0.35));
-  border: 1px solid var(--sc, #2ee673);
+  padding: 4px 3px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 0 0 4px 0;
-  overflow: hidden;
+  gap: 3px;
 }
 .fx-fs-hdr {
   width: 100%;
-  height: 19px;
-  background: var(--sc, #2ee673);
-  color: #04090e;
-  font-size: 8.5px;
+  height: 18px;
+  line-height: 16px;
+  text-align: center;
+  font-size: 8px;
   font-weight: 900;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  color: #e6eff8;
+  background: #060a10;
+  border: 1px solid #1e2d3d;
+  border-left: 3px solid var(--sc, #2ee673);
+  border-radius: 4px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 0 2px;
 }
 .fx-fs-track {
   flex: 1;
-  width: 100%;
+  min-height: 0;
+  width: 34px;
   position: relative;
-  display: flex;
-  justify-content: center;
-  touch-action: none;
   cursor: ns-resize;
-  margin: 4px 0;
+  touch-action: none;
 }
 .fx-fs-groove {
-  width: 5px;
-  height: 100%;
-  background: #04080d;
+  position: absolute;
+  left: 50%;
+  top: 6px;
+  bottom: 6px;
+  width: 6px;
+  transform: translateX(-50%);
+  background: #04080c;
+  border: 1px solid #1a293a;
   border-radius: 3px;
-  position: relative;
   overflow: hidden;
 }
 .fx-fs-fill {
   position: absolute;
-  bottom: 0;
   left: 0;
   right: 0;
-  background: var(--sc, #2ee673);
+  bottom: 0;
+  background: linear-gradient(0deg, color-mix(in srgb, var(--fc, #c97aff) 55%, #122030), var(--fc, #c97aff));
 }
 .fx-fs-cap {
   position: absolute;
+  left: 50%;
   width: 24px;
-  height: 14px;
-  border-radius: 3px;
-  background: linear-gradient(180deg, #dce6f2, #8fa3b8);
-  border: 1px solid #fff;
-  transform: translateY(-50%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.8);
+  height: 30px;
+  transform: translate(-50%, -50%);
+  border-radius: 4px;
+  background: linear-gradient(180deg, #3c4959, #1d2632);
+  border: 1px solid #596d84;
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.75);
 }
 .fx-fs-cap::after {
   content: "";
-  width: 16px;
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  top: 50%;
   height: 2px;
-  background: var(--sc, #1ec8ff);
+  transform: translateY(-50%);
+  background: var(--fc, #c97aff);
 }
 .fx-fs-val {
   font-family: var(--mono);
-  font-size: 8px;
+  font-size: 8.5px;
   font-weight: 900;
-  color: #cfe0f2;
+  color: #e4eef8;
 }
-/* ================= FRONT PANEL (16 KONTROLLÜ DETAY YÜZEYİ) ================= */
-.fx-top-fp {
-  height: 34px;
-  padding: 0 12px;
-  border-radius: 6px;
-  background: #141c29;
-  border: 1.5px solid var(--am);
-  color: var(--am);
-  font-size: 9.5px;
-  font-weight: 900;
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-.fx-top-fp.on {
-  background: var(--am);
-  color: #1f1100;
-  box-shadow: 0 0 12px rgba(255, 159, 28, 0.4);
+.fx-fs-code {
+  font-family: var(--mono);
+  font-size: 7.5px;
+  font-weight: 800;
+  color: var(--mu);
 }
 
+/* ---------- 5B) INSERT Modu Hedef Yönlendirme Paneli (Stereo / Dual A-B) ---------- */
+.fx-ins-panel {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+.fx-ins-panel.is-dual {
+  grid-template-columns: 1fr 1fr;
+}
+.fx-ins-card {
+  background: linear-gradient(180deg, #0e1622 0%, #080d14 100%);
+  border: 1px solid #2b3f54;
+  border-top: 2px solid var(--am);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 6px;
+  min-height: 0;
+}
+.fx-ins-chead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+}
+.fx-ins-chead b {
+  font-size: 9.5px;
+  font-weight: 900;
+  color: #ffd38a;
+  letter-spacing: 0.3px;
+}
+.fx-ins-cur {
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 900;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #0a121b;
+  border: 1px solid #223447;
+  color: var(--mu);
+}
+.fx-ins-cur.linked {
+  background: #082917;
+  border-color: var(--gr);
+  color: var(--gr);
+}
+.fx-ins-sublbl {
+  font-size: 7.8px;
+  font-weight: 900;
+  color: #6d87a3;
+  letter-spacing: 0.4px;
+  margin-top: 2px;
+  flex: none;
+}
+
+.fx-ins-chips.out-row {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 5px;
+  flex: none;
+}
+.fx-ins-panel.is-dual .fx-ins-chips.out-row {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.fx-ins-chip {
+  height: 30px;
+  border-radius: 5px;
+  background: #0b131e;
+  border: 1px solid #24374c;
+  color: #b5cae0;
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.fx-ins-chip.is-off {
+  color: #ff8e96;
+  border-color: #4f222a;
+}
+.fx-ins-chip:hover { border-color: var(--am); color: #fff; }
+.fx-ins-chip.on {
+  background: linear-gradient(#ffae2b, #c97804);
+  border-color: #ffd694;
+  color: #211000;
+}
+
+.fx-ins-chgrid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+.fx-ins-panel.is-dual .fx-ins-chgrid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+.fx-ins-chbtn {
+  border-radius: 5px;
+  background: #09111b;
+  border: 1px solid #1e3044;
+  border-left: 3px solid var(--cc, #2ee673);
+  padding: 3px 5px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  cursor: pointer;
+  text-align: left;
+}
+.fx-ins-chbtn:hover {
+  border-color: var(--am);
+  background: #101c2b;
+}
+.fx-ins-chbtn.on {
+  background: linear-gradient(135deg, #3c2506, #241604);
+  border-color: var(--am);
+  border-left-color: var(--am);
+  box-shadow: inset 0 0 8px rgba(255, 159, 28, 0.25);
+}
+.fx-ins-chbtn b {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  font-weight: 900;
+  color: var(--cc, #2ee673);
+}
+.fx-ins-chbtn.on b { color: #ffd48a; }
+.fx-ins-chbtn span {
+  width: 100%;
+  font-size: 8.5px;
+  font-weight: 800;
+  color: #dce8f5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fx-ins-panel.is-dual .fx-ins-chbtn b { font-size: 8px; }
+.fx-ins-panel.is-dual .fx-ins-chbtn span { font-size: 7.5px; }
+
+.fx-ins-sel {
+  flex: 1;
+  height: 28px;
+  border-radius: 5px;
+  background: #060b11;
+  border: 1px solid #263a50;
+  color: #e6eff8;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 0 7px;
+  outline: none;
+}
+.fx-ins-sel:focus { border-color: var(--am); }
+
+/* ---------- 6) 31-BANT DOKUNMATİK GEQ / DUAL GEQ / TruEQ ---------- */
+.fx-geq-shell {
+  flex: 1;
+  min-height: 0;
+  background: linear-gradient(180deg, #0d1622 0%, #070c13 100%);
+  border: 1px solid #1f3044;
+  border-radius: 8px;
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fx-geq-toolbar {
+  flex: 0 0 30px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fx-seg {
+  display: flex;
+  background: #05090f;
+  border: 1px solid #24364a;
+  border-radius: 5px;
+  padding: 2px;
+  gap: 2px;
+}
+.fx-seg button {
+  height: 22px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 3.5px;
+  background: transparent;
+  color: var(--mu);
+  font-family: var(--mono);
+  font-size: 8.5px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.fx-seg button.on {
+  background: #362206;
+  color: #ffd38a;
+  box-shadow: inset 0 0 0 1px var(--am);
+}
+.fx-geq-tag {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 900;
+  color: #ffd38a;
+}
+.fx-geq-readout {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 900;
+  color: var(--cy);
+  background: #050a10;
+  border: 1px solid #1b2c3e;
+  border-radius: 5px;
+  padding: 3px 9px;
+}
+
+.fx-geq-stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  background: #05090f;
+  border: 1px solid #19293a;
+  border-radius: 7px;
+  padding: 6px 5px 4px;
+  display: flex;
+  overflow: hidden;
+}
+.fx-geq-rta {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+.fx-geq-zero {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: rgba(30, 200, 255, 0.32);
+  pointer-events: none;
+  z-index: 2;
+}
+.fx-geq-zero span {
+  position: absolute;
+  right: 5px;
+  top: -11px;
+  font-family: var(--mono);
+  font-size: 7.5px;
+  font-weight: 900;
+  color: rgba(30, 200, 255, 0.7);
+}
+.fx-geq-bands {
+  position: relative;
+  z-index: 3;
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(31, minmax(0, 1fr));
+  gap: 2px;
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+}
+.fx-gb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  gap: 2px;
+}
+.fx-gb-val {
+  height: 12px;
+  font-family: var(--mono);
+  font-size: 7px;
+  font-weight: 900;
+  color: #a8bed6;
+  line-height: 12px;
+}
+.fx-gb.boost .fx-gb-val { color: #38d4ff; }
+.fx-gb.cut .fx-gb-val { color: #ff6b74; }
+.fx-gb-track {
+  flex: 1;
+  width: 100%;
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+.fx-gb-track::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 3px;
+  border-radius: 2px;
+  background: #101d2b;
+}
+.fx-gb-fill {
+  position: absolute;
+  width: 5px;
+  border-radius: 2px;
+  background: #1ec8ff;
+}
+.fx-gb.cut .fx-gb-fill {
+  background: #ff5460;
+}
+.fx-gb-thumb {
+  position: absolute;
+  width: 14px;
+  height: 8px;
+  border-radius: 2.5px;
+  background: linear-gradient(180deg, #f2f7fc, #9cb0c5);
+  border: 1px solid #091018;
+  transform: translateY(50%);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+}
+.fx-gb.cut .fx-gb-thumb { background: linear-gradient(180deg, #ff8f97, #d62d3a); }
+.fx-gb.boost .fx-gb-thumb { background: linear-gradient(180deg, #7ee5ff, #179ed1); }
+.fx-gb-hz {
+  font-family: var(--mono);
+  font-size: 6.8px;
+  font-weight: 800;
+  color: #6b849e;
+  letter-spacing: -0.3px;
+  white-space: nowrap;
+}
+
+.fx-geq-route {
+  flex: 0 0 34px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #060b11;
+  border: 1px solid #1b2c3e;
+  border-radius: 6px;
+  padding: 0 8px;
+}
+.fx-ins-mini {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.fx-ins-mini label {
+  font-size: 8px;
+  font-weight: 900;
+  color: #ffd38a;
+  white-space: nowrap;
+}
+.fx-ins-mini .fx-ins-sel {
+  height: 24px;
+  font-size: 9px;
+}
+
+/* ---------- 7) FRONT PANEL (12 GERÇEK PARAMETRE + 4 ANAHTAR) ---------- */
 .fx-fp-shell {
   flex: 1;
   min-height: 0;
-  background: linear-gradient(180deg, #0f1622 0%, #090e15 100%);
-  border: 1.5px solid var(--fc, #c97aff);
+  background: linear-gradient(180deg, #0f1722 0%, #080d14 100%);
+  border: 1px solid #1f3044;
   border-radius: 8px;
-  padding: 8px;
+  padding: 8px 10px;
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
-
 .fx-fp-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  flex: none;
-  border-bottom: 1px solid #1a283a;
-  padding-bottom: 6px;
 }
 .fx-fp-head b {
+  display: block;
   font-size: 11px;
+  font-weight: 900;
   color: #fff;
 }
 .fx-fp-head span {
-  font-size: 9px;
+  font-size: 8.5px;
   color: var(--mu);
 }
 
-/* 12 Adet İnce Ayar Kaydırma Kartı (3x4 Grid) */
 .fx-fp-grid {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: repeat(4, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+  gap: 7px;
 }
 .fx-fp-cell {
-  background: #070c13;
-  border: 1px solid #19283a;
-  border-radius: 6px;
-  padding: 6px 9px;
+  background: #070d14;
+  border: 1px solid #1c2d40;
+  border-radius: 7px;
+  padding: 7px 10px;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 5px;
-  touch-action: none;
+  gap: 7px;
   cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
 }
-.fx-fp-cell:hover {
-  border-color: var(--fc, #c97aff);
-}
+.fx-fp-cell:hover { border-color: var(--fc, var(--cy)); }
 .fx-fp-ctop {
   display: flex;
   justify-content: space-between;
-  align-items: center;
-  font-size: 9px;
+  align-items: baseline;
+  gap: 6px;
+}
+.fx-fp-ctop span {
+  font-size: 8.5px;
   font-weight: 900;
-  color: var(--mu);
+  color: #9cb5cf;
+  letter-spacing: 0.25px;
 }
 .fx-fp-ctop b {
   font-family: var(--mono);
-  font-size: 10px;
-  color: #eef5fc;
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--fc, var(--cy));
 }
 .fx-fp-ctrack {
+  position: relative;
   height: 10px;
+  background: #04080d;
+  border: 1px solid #1b2c3e;
   border-radius: 5px;
-  background: #03060a;
-  border: 1px solid #203247;
-  overflow: hidden;
 }
 .fx-fp-cfill {
-  height: 100%;
-  background: linear-gradient(90deg, #1ec8ff, var(--fc, #c97aff));
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
   border-radius: 4px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--fc, #c97aff) 50%, #09131e), var(--fc, #c97aff));
+}
+.fx-fp-cthumb {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 8px;
+  border-radius: 3px;
+  background: #eef5fc;
+  border: 1px solid #091119;
+  transform: translateX(-50%);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
 }
 
-/* Alt 4 Dokunmatik Anahtar / Seçici Düğme */
 .fx-fp-switches {
   flex: 0 0 42px;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
 }
 .fx-fp-sw {
+  background: #0a121c;
+  border: 1px solid #223447;
   border-radius: 6px;
-  background: #0d1520;
-  border: 1px solid #23364b;
-  color: var(--mu);
-  font-size: 9.5px;
-  font-weight: 900;
+  padding: 0 10px;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  line-height: 1.15;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+.fx-fp-sw i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #2c4157;
+  flex: none;
 }
 .fx-fp-sw small {
+  display: block;
+  font-family: var(--mono);
   font-size: 7.5px;
-  opacity: 0.75;
+  font-weight: 900;
+  color: var(--mu);
+}
+.fx-fp-sw span {
+  display: block;
+  font-size: 9px;
+  font-weight: 900;
+  color: #cfe0f2;
 }
 .fx-fp-sw.on {
-  background: #082818;
+  background: #082618;
   border-color: var(--gr);
-  color: var(--gr);
+}
+.fx-fp-sw.on i {
+  background: var(--gr);
+  box-shadow: 0 0 7px var(--gr);
+}
+.fx-fp-sw.on small { color: var(--gr); }
+.fx-fp-sw.on span { color: #fff; }
+
+/* ---------- 8) XR18 Efekt Kataloğu Seçici Modalı ---------- */
+.fx-picker-backdrop {
+  inset: 0 !important;
+  background: rgba(3, 7, 12, 0.78);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+}
+.fx-picker-modal {
+  width: 720px;
+  max-width: 92%;
+  max-height: 82%;
+  background: linear-gradient(180deg, #101a28 0%, #091019 100%);
+  border: 1.5px solid #35506d;
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.85);
+}
+.fx-pk-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.fx-pk-head b {
+  display: block;
+  font-size: 12px;
+  font-weight: 900;
+  color: #fff;
+}
+.fx-pk-head span {
+  font-size: 9px;
+  color: var(--mu);
+}
+.fx-pk-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.fx-pk-tab {
+  height: 30px;
+  border-radius: 6px;
+  background: #0a121c;
+  border: 1px solid #213347;
+  color: #9cb4cc;
+  font-size: 9.5px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.fx-pk-tab.on {
+  background: #0a2a3b;
+  border-color: var(--cy);
+  color: var(--cy);
+}
+.fx-pk-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.fx-pk-item {
+  padding: 8px 9px;
+  border-radius: 6px;
+  background: #080f18;
+  border: 1px solid #1f3145;
+  border-left: 3px solid var(--ic, var(--cy));
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  cursor: pointer;
+}
+.fx-pk-item:hover {
+  border-color: var(--ic, var(--cy));
+  background: #0e1b2a;
+}
+.fx-pk-item.on {
+  background: color-mix(in srgb, var(--ic, #1ec8ff) 20%, #09131e);
+  border-color: var(--ic, var(--cy));
+}
+.fx-pk-itop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.fx-pk-itop b {
+  font-size: 10px;
+  font-weight: 900;
+  color: #fff;
+}
+.fx-pk-badges {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+}
+.fx-pk-tag {
+  font-family: var(--mono);
+  font-size: 7px;
+  font-weight: 900;
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+.fx-pk-tag.snd { background: #261342; color: #dfc0ff; }
+.fx-pk-tag.ins { background: #362206; color: #ffd38a; }
+.fx-pk-tag.tap { background: #092a3d; border: 1px solid #1ec8ff88; color: #6ee2ff; }
+.fx-pk-item small {
+  font-size: 8.5px;
+  color: var(--mu);
 }

@@ -22,3 +22,17 @@ dist/
 build/
 *.apk
 *.aab
+*.keystore
+*.jks
+
+# License private keys & local issued log (ASLA GitHub'a gönderilmez!)
+tools/license-gen/private.pem
+tools/license-gen/issued-licenses.json
+*.pem
+
+# Android Studio / Gradle local build caches
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+android/.idea/

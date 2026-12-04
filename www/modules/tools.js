@@ -1,131 +1,131 @@
 /* =========================================================
    NEXTGEN MIX · modules/tools.js
-   Touch-Optimized 3-Menu Architecture + Ceremony Safe Mode
-   =========================================================
-   ARCHITECTURAL INTEGRATION BLUEPRINT (DESKTOP / PYTHON-OSC):
-   1. [BACKEND-HOOK: REMOTE_PC_PLAYER]
-      - When S.tools.player.sourceMode === "MIXER PC (OSC)", route transport
-        commands (play, pause, stop, seek, gain, load_file) over WebSocket/OSC
-        to the Python backend running on the mixer-connected PC (pygame/vlc).
-   2. [BACKEND-HOOK: CEREMONY_SAFE_AUTO_MUTE]
-      - When S.tools.player.ceremonySafe === true and autoMutePodium === true:
-        On PLAY start -> send OSC `/ch/01/mix/on 0` (Mute podium mic) &
-        `/bus/01/mix/fader` lock. On PLAY stop/ended -> restore podium mic
-        (`/ch/01/mix/on 1`) only if `autoRestoreMic` is enabled, or keep muted
-        safely until engineer unmutes.
-   3. [BACKEND-HOOK: AFS_CONSOLE_PEQ_WRITE]
-      - When S.tools.feedback.enabled === true, map active notch filters
-        (hz, q, gain) directly to Main LR or Aux Bus PEQ bands via OSC
-        (e.g., `/lr/eq/1/f`, `/lr/eq/1/q`, `/lr/eq/1/g` on X32/XR18).
-   4. [BACKEND-HOOK: LOOPBACK_CABLE_PROBE]
-      - Trigger low-level pulse on assigned Aux Out and read phase/amplitude
-        return on Input Ch 1-2 via Python sounddevice/FFT to detect real
-        pin continuity, polarity swap (Pin 2/3), and ground short.
+   4-Modüllü XR18 & Evrensel Sahne Araçları:
+   1) RTA & 6-Bant AFS (Canlı 60fps Spektrum + Feedback Avcısı)
+   2) SIG GEN (XR18 Osilatör + Log Frekans + Canlı Dalga + Sweep)
+   3) PLAYER & REC (Tören Kilidi + Yerel/Ağ Medya + Referans Kayıt)
+   4) HAT / KABLO (Gerçek Loopback Line Check + XLR/TRS/TS Pin Rehberi)
    ========================================================= */
 (function () {
   "use strict";
 
   const NG = (window.NG = window.NG || {});
   const S = (window.NGState = window.NGState || NG.state || NG.S || {});
-
   const $ = (id) => document.getElementById(id);
 
-  const T = (S.tools = S.tools || {
-    activeTab: "recorder", // "recorder" | "siggen" | "afscab"
+  function clamp(v, min, max) { return Math.min(max, Math.max(min, v)); }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+  }
+  function fmtTime(sec) {
+    const s = Math.max(0, Math.floor(sec || 0));
+    const hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60;
+    const p2 = (n) => String(n).padStart(2, "0");
+    return hh > 0 ? `${p2(hh)}:${p2(mm)}:${p2(ss)}` : `${p2(mm)}:${p2(ss)}`;
+  }
+  function fmtHz(hz) {
+    if (!hz || hz <= 0) return "---";
+    return hz >= 1000 ? `${(hz / 1000).toFixed(hz >= 10000 ? 1 : 2)} kHz` : `${Math.round(hz)} Hz`;
+  }
+  // Logaritmik frekans dönüşümü (20 Hz .. 20 kHz <-> 0 .. 1000)
+  function hzToLogPos(hz) { return Math.round((Math.log(clamp(hz, 20, 20000) / 20) / Math.log(1000)) * 1000); }
+  function logPosToHz(pos) { return Math.round(20 * Math.pow(1000, clamp(pos, 0, 1000) / 1000)); }
+
+  /* ---------------- Merkezi Tools State ---------------- */
+  const T = (S.tools = {
+    activeTab: "rtaafs", // "rtaafs" | "siggen" | "recorder" | "cable"
+    rta: {
+      source: "MAIN LR",
+      speed: "FAST", // "FAST" | "AVG"
+      peakHold: true,
+      freeze: false,
+      lastPeakHz: 1920,
+      lastPeakDb: -14.2
+    },
+    feedback: {
+      enabled: true,
+      target: "main", // "main" | "bus:0" .. "bus:5"
+      mode: "SPEECH",
+      stepDb: -6.0,
+      selectedSlot: 1,
+      filters: [
+        { id: 1, hz: 245,  q: 10.0, gain: -6.0, active: true,  locked: false },
+        { id: 2, hz: 680,  q: 10.0, gain: -9.0, active: true,  locked: true  },
+        { id: 3, hz: 1920, q: 10.0, gain: -6.0, active: true,  locked: false },
+        { id: 4, hz: 0,    q: 10.0, gain: 0.0,  active: false, locked: false },
+        { id: 5, hz: 0,    q: 10.0, gain: 0.0,  active: false, locked: false },
+        { id: 6, hz: 0,    q: 10.0, gain: 0.0,  active: false, locked: false }
+      ]
+    },
+    siggen: {
+      on: false,
+      wave: "PINK",        // "SINE" | "PINK" | "WHITE" | "SWEEP"
+      freqHz: 1000,
+      levelDbfs: -20,
+      target: "MAIN LR",   // "MAIN LR" | "BUS 1" .. "BUS 6"
+      outMode: "XR18"      // "XR18" | "LOCAL" | "BOTH"
+    },
     recorder: {
       armed: true,
-      state: "stopped",
+      state: "stopped",    // "stopped" | "recording" | "paused"
       elapsedSec: 0,
-      source: "MAIN LR POST",
-      format: "WAV 24-bit / 48kHz",
-      levelL: 0.24,
-      levelR: 0.22,
-      peakHoldL: 0.36,
-      peakHoldR: 0.34,
-      clips: 0,
-      freeGb: 148.6,
-      selectedId: "rec-3",
-      filter: "all",
+      source: "TABLET MİK",
+      realMic: false,
+      levelL: 0.12,
+      levelR: 0.10,
+      peakHoldL: 0.20,
+      peakHoldR: 0.18,
+      selectedId: "rec-1",
       tracks: [
-        { id: "rec-1", name: "Kultur_Merkezi_Prova", date: "Bugun · 09:40", dur: "14:22", size: "242 MB", fmt: "WAV 48k", tag: "PROVA" },
-        { id: "rec-2", name: "Konferans_Ses_Testi", date: "Bugun · 11:15", dur: "06:48", size: "114 MB", fmt: "WAV 48k", tag: "TEST" },
-        { id: "rec-3", name: "Ana_Salon_Konser_L", date: "Bugun · 14:05", dur: "42:10", size: "710 MB", fmt: "WAV 48k", tag: "CANLI" },
-        { id: "rec-4", name: "Sahne_Arkasi_Mon_Ref", date: "Dun · 19:30", dur: "09:05", size: "153 MB", fmt: "WAV 48k", tag: "MON" }
+        { id: "rec-1", name: "Salon_Soundcheck_Ref", date: "Örnek", dur: "02:15", size: "12 MB", fmt: "WEBM", url: "" },
+        { id: "rec-2", name: "Konusmaci_Prova_Kaydi", date: "Örnek", dur: "01:40", size: "9 MB", fmt: "WEBM", url: "" }
       ]
     },
     player: {
-      sourceMode: "LOCAL DEVICE", // "LOCAL DEVICE" | "MIXER PC (OSC)"
-      ceremonySafe: false,        // Tören / Protokol Güvenlik Kilidi
-      autoMutePodium: true,       // Marş çalarken Ch 1 kürsü mikrofonunu sustur
-      podiumCh: 1,
+      sourceMode: "LOCAL", // "LOCAL" | "NETWORK"
+      ceremonySafe: false,
+      autoMutePodium: true,
+      autoRestoreMics: false, // Parça bitince mikrofonları otomatik aç (varsayılan güvenli KAPALI)
+      muteChannels: [0, 1, 2], // Çoklu otomatik susturulacak kanallar (0-based: CH01, CH02, CH03)
       playing: false,
       posSec: 0,
       durSec: 77,
       loop: false,
       autoplayNext: false,
       gainDb: -3.0,
-      target: "MAIN LR",
+      urlDraft: "",
+      showUrlBox: false,
+      armStopUntil: 0,      // Tören kilidinde kazara STOP / UNLOCK koruması (çift dokunuş)
+      armUnlockUntil: 0,
+      armVscMode: "",       // "usb" | "analog" (çift dokunuş güvenlik onayı)
+      armVscUntil: 0,
       activeCueId: "cue-1",
       cues: [
-        { id: "cue-1", title: "Istiklal_Marsi_Orkestra_Resmi.wav", dur: "01:17", sec: 77, fmt: "WAV", url: "" },
-        { id: "cue-2", title: "Saygi_Durusu_Ti_Sesi.wav", dur: "01:05", sec: 65, fmt: "WAV", url: "" },
-        { id: "cue-3", title: "WalkIn_Lounge_112bpm.mp3", dur: "02:44", sec: 164, fmt: "MP3", url: "" },
-        { id: "cue-4", title: "Protocole_Giris_Fanfare.flac", dur: "00:32", sec: 32, fmt: "FLAC", url: "" },
-        { id: "cue-5", title: "Sahne_Intro_Video_Audio.mp4", dur: "03:18", sec: 198, fmt: "MP4", url: "" }
+        { id: "cue-1", title: "Istiklal_Marsi_Orkestra_Resmi.wav", dur: "01:17", sec: 77,  fmt: "WAV",  src: "LOCAL", url: "" },
+        { id: "cue-2", title: "Saygi_Durusu_Ti_Sesi.wav",          dur: "01:05", sec: 65,  fmt: "WAV",  src: "LOCAL", url: "" },
+        { id: "cue-3", title: "WalkIn_Lounge_112bpm.mp3",          dur: "02:44", sec: 164, fmt: "MP3",  src: "LOCAL", url: "" },
+        { id: "cue-4", title: "Protokol_Giris_Fanfare.flac",       dur: "00:32", sec: 32,  fmt: "FLAC", src: "LOCAL", url: "" }
       ]
-    },
-    siggen: {
-      on: false,
-      wave: "PINK",
-      freqHz: 1000,
-      levelDbfs: -20,
-      target: "MAIN LR"
-    },
-    feedback: {
-      enabled: true,
-      mode: "SPEECH",
-      autoLearn: true,
-      maxFilters: 8,
-      stepDb: -6,
-      filters: [
-        { id: 1, hz: 245, q: 12.0, gain: -6.0, active: true, locked: false },
-        { id: 2, hz: 680, q: 16.0, gain: -9.0, active: true, locked: true },
-        { id: 3, hz: 1920, q: 14.0, gain: -4.5, active: true, locked: false },
-        { id: 4, hz: 3450, q: 18.0, gain: -7.5, active: true, locked: false },
-        { id: 5, hz: 0, q: 12.0, gain: 0, active: false, locked: false },
-        { id: 6, hz: 0, q: 12.0, gain: 0, active: false, locked: false },
-        { id: 7, hz: 0, q: 12.0, gain: 0, active: false, locked: false },
-        { id: 8, hz: 0, q: 12.0, gain: 0, active: false, locked: false }
-      ],
-      selectedSlot: 2
     },
     cable: {
-      type: "XLR-3 BAL", // "XLR-3 BAL" | "TRS BAL" | "TS INST"
-      selectedPin: 0,
-      testing: false,
-      pins: [
-        { num: "1", title: "GND / SHIELD", note: "Pin 1 -> Pin 1 süreklilik", state: "PASS", ohm: "0.2 Ω" },
-        { num: "2", title: "HOT (+ / TIP)", note: "Pin 2 -> Tip sinyal hattı", state: "PASS", ohm: "0.3 Ω" },
-        { num: "3", title: "COLD (- / RING)", note: "Pin 3 -> Ring dönüş hattı", state: "PASS", ohm: "0.3 Ω" },
-        { num: "S", title: "SHELL / LUG", note: "Gövde izolasyonu (Float)", state: "OPEN", ohm: ">20 MΩ" }
-      ]
+      type: "XLR-3 BAL",   // "XLR-3 BAL" | "TRS BAL" | "TS INST"
+      outDest: "BUS 1",    // "BUS 1".."BUS 6" | "MAIN LR"
+      inCh: 0,             // 0..15 (CH01..CH16)
+      loopActive: false
     }
   });
 
-  // Gerçek HTML5 Yerel/Uzak Medya Oynatıcı (MP3, WAV, FLAC, MP4)
+  /* ---------------- HTML5 Medya Oynatıcı (Yerel Dosya + Ağ HTTP URL) ---------------- */
   const mediaEl = document.createElement("audio");
   mediaEl.preload = "metadata";
   mediaEl.addEventListener("timeupdate", () => {
     if (mediaEl.src) {
       T.player.posSec = Math.floor(mediaEl.currentTime || 0);
-      if (isFinite(mediaEl.duration) && mediaEl.duration > 0) {
-        T.player.durSec = Math.floor(mediaEl.duration);
-      }
-      updateLiveUi();
+      if (isFinite(mediaEl.duration) && mediaEl.duration > 0) T.player.durSec = Math.floor(mediaEl.duration);
+      updateLiveDom();
     }
   });
   mediaEl.addEventListener("ended", () => {
-    // Ceremony Safe aktifse parça bittiği an kesin durdur, loop/autoNext çalıştırma
     if (T.player.ceremonySafe) {
       T.player.playing = false;
       T.player.posSec = 0;
@@ -136,92 +136,179 @@
     if (T.player.loop) {
       mediaEl.currentTime = 0;
       mediaEl.play().catch(() => {});
+    } else if (T.player.autoplayNext) {
+      const idx = T.player.cues.findIndex(c => c.id === T.player.activeCueId);
+      const next = T.player.cues[(idx + 1) % T.player.cues.length];
+      if (next) { T.player.activeCueId = next.id; T.player.posSec = 0; syncMediaPlayback(); renderToolsScreen(); }
     } else {
       T.player.playing = false;
       renderToolsScreen();
     }
   });
 
-  // [BACKEND-HOOK: CEREMONY_SAFE_AUTO_MUTE]
+  function getActiveCue() {
+    return T.player.cues.find(c => c.id === T.player.activeCueId) || T.player.cues[0];
+  }
+  function getSelectedTrack() {
+    return T.recorder.tracks.find(t => t.id === T.recorder.selectedId) || T.recorder.tracks[0];
+  }
+
   function applyCeremonyMicHook(isPlayingNow) {
     const ply = T.player;
     if (!ply.ceremonySafe || !ply.autoMutePodium) return;
-    const chIdx = (ply.podiumCh || 1) - 1;
-    if (Array.isArray(S.ch) && S.ch[chIdx]) {
-      S.ch[chIdx].mute = !!isPlayingNow;
-      if (typeof NG.renderAll === "function") NG.renderAll();
-    }
-    if (NG.MixerBridge && typeof NG.MixerBridge.setMute === "function") {
-      NG.MixerBridge.setMute(chIdx, !!isPlayingNow);
-    } else if (typeof NG.sendOsc === "function") {
-      const chPad = String(ply.podiumCh || 1).padStart(2, "0");
-      NG.sendOsc(`/ch/${chPad}/mix/on`, isPlayingNow ? 0 : 1);
-    }
+    if (!isPlayingNow && !ply.autoRestoreMics) return; // Parça bitince güvenli kal (autoRestore kapalıysa açma)
+    const chList = Array.isArray(ply.muteChannels) ? ply.muteChannels : [0];
+    chList.forEach(idx => {
+      const chIdx = clamp(idx | 0, 0, 15);
+      if (Array.isArray(S.ch) && S.ch[chIdx]) S.ch[chIdx].mute = !!isPlayingNow;
+      if (NG.MixerBridge && typeof NG.MixerBridge.setMute === "function") {
+        NG.MixerBridge.setMute(chIdx, !!isPlayingNow);
+      }
+    });
+    if (typeof NG.renderAll === "function") NG.renderAll();
   }
 
   function syncMediaPlayback() {
     const ply = T.player;
     const cue = getActiveCue();
     mediaEl.volume = clamp(Math.pow(10, ply.gainDb / 20), 0, 1);
-
     applyCeremonyMicHook(ply.playing);
 
-    if (ply.sourceMode === "MIXER PC (OSC)") {
-      // [BACKEND-HOOK: REMOTE_PC_PLAYER]
-      if (typeof NG.sendOsc === "function") {
-        NG.sendOsc("/ngmix/player/cmd", ply.playing ? "play" : "pause", cue ? cue.title : "", ply.gainDb);
-      }
-      mediaEl.pause();
-      return;
-    }
-
     if (cue && cue.url) {
-      if (mediaEl.src !== cue.url) {
-        mediaEl.src = cue.url;
-      }
-      if (ply.playing) {
-        mediaEl.play().catch(() => { ply.playing = false; });
-      } else {
-        mediaEl.pause();
-      }
+      if (mediaEl.src !== cue.url) mediaEl.src = cue.url;
+      if (ply.playing) mediaEl.play().catch(() => { ply.playing = false; });
+      else mediaEl.pause();
     } else {
       mediaEl.pause();
     }
   }
 
-  // Gerçek Web Audio API Signal Generator Motoru
+  /* ---------------- Gerçek Tablet Referans Kaydedici (MediaRecorder) ---------------- */
+  let mediaRecorder = null;
+  let recChunks = [];
+  let recStream = null;
+
+  async function startRealOrSimRecord() {
+    const rec = T.recorder;
+    rec.armed = true;
+    rec.state = "recording";
+    recChunks = [];
+    rec.realMic = false;
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder) {
+      try {
+        recStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mediaRecorder = new MediaRecorder(recStream);
+        mediaRecorder.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) recChunks.push(ev.data); };
+        mediaRecorder.start();
+        rec.realMic = true;
+      } catch (_) {
+        rec.realMic = false;
+      }
+    }
+    renderToolsScreen();
+  }
+
+  function stopAndSaveRecord() {
+    const rec = T.recorder;
+    const durStr = fmtTime(rec.elapsedSec);
+    const finalize = (blobUrl, sizeStr) => {
+      if (rec.elapsedSec > 0 || blobUrl) {
+        const newId = "rec-" + Date.now();
+        rec.tracks.unshift({
+          id: newId,
+          name: `Kayit_${String(rec.tracks.length + 1).padStart(2, "0")}_${rec.realMic ? "MIC" : "REF"}`,
+          date: "Şimdi",
+          dur: durStr,
+          size: sizeStr,
+          fmt: blobUrl ? "WEBM" : "REF",
+          url: blobUrl || ""
+        });
+        rec.selectedId = newId;
+      }
+      rec.state = "stopped";
+      rec.elapsedSec = 0;
+      rec.realMic = false;
+      renderToolsScreen();
+    };
+
+    if (mediaRecorder && mediaRecorder.state !== "inactive") {
+      mediaRecorder.onstop = () => {
+        const blob = new Blob(recChunks, { type: "audio/webm" });
+        const url = URL.createObjectURL(blob);
+        const kb = Math.max(1, Math.round(blob.size / 1024));
+        if (recStream) { recStream.getTracks().forEach(t => t.stop()); recStream = null; }
+        mediaRecorder = null;
+        finalize(url, kb > 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`);
+      };
+      mediaRecorder.stop();
+    } else {
+      finalize("", `${Math.max(1, Math.round(rec.elapsedSec * 0.18))} MB`);
+    }
+  }
+
+  /* ---------------- Web Audio + XR18 OSC Signal Generator (Gerçek SWEEP + Çıkış Seçici) ---------------- */
   let audioCtx = null;
   let activeNode = null;
   let gainNode = null;
+  let sweepTimer = 0;
 
-  function syncWebAudioSigGen() {
-    const sg = T.siggen;
-    if (NG.MixerBridge && typeof NG.MixerBridge.setOscillator === "function") {
-      NG.MixerBridge.setOscillator({
-        on: sg.on,
-        wave: sg.wave,
-        freqHz: sg.freqHz,
-        levelDbfs: sg.levelDbfs,
-        target: sg.target
-      });
-    }
+  function stopLocalAudioNode() {
+    if (sweepTimer) { clearInterval(sweepTimer); sweepTimer = 0; }
     if (activeNode) {
       try { activeNode.stop(); } catch (_) {}
       try { activeNode.disconnect(); } catch (_) {}
       activeNode = null;
     }
+  }
+
+  function syncSigGen() {
+    const sg = T.siggen;
+    const sendToXr18 = sg.outMode === "XR18" || sg.outMode === "BOTH";
+    const playLocal = sg.outMode === "LOCAL" || sg.outMode === "BOTH";
+
+    if (NG.MixerBridge && typeof NG.MixerBridge.setOscillator === "function") {
+      NG.MixerBridge.setOscillator({
+        on: sg.on && sendToXr18,
+        wave: sg.wave === "SWEEP" ? "SINE" : sg.wave,
+        freqHz: sg.freqHz,
+        levelDbfs: sg.levelDbfs,
+        target: sg.target
+      });
+    }
+
+    stopLocalAudioNode();
     if (!sg.on) return;
+
+    // Gerçek SWEEP taraması (40 Hz -> 12 kHz logaritmik)
+    if (sg.wave === "SWEEP") {
+      let sweepPhase = 0;
+      sweepTimer = setInterval(() => {
+        if (!T.siggen.on || T.siggen.wave !== "SWEEP") { clearInterval(sweepTimer); sweepTimer = 0; return; }
+        sweepPhase = (sweepPhase + 0.025) % 1;
+        const hz = Math.round(40 * Math.pow(300, sweepPhase));
+        T.siggen.freqHz = hz;
+        if (activeNode && activeNode.frequency && audioCtx) {
+          activeNode.frequency.setTargetAtTime(hz, audioCtx.currentTime, 0.03);
+        }
+        if (sendToXr18 && NG.MixerBridge && NG.MixerBridge.setOscillator) {
+          NG.MixerBridge.setOscillator({ freqHz: hz });
+        }
+        const fv = $("tlSgFreqVal");
+        if (fv) fv.textContent = `SWEEP · ${fmtHz(hz)}`;
+        const fsl = $("tlSgFreqSlider");
+        if (fsl) fsl.value = String(hzToLogPos(hz));
+      }, 90);
+    }
+
+    if (!playLocal) return;
 
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
     if (!audioCtx) audioCtx = new Ctx();
     if (audioCtx.state === "suspended") audioCtx.resume();
+    if (!gainNode) { gainNode = audioCtx.createGain(); gainNode.connect(audioCtx.destination); }
 
-    if (!gainNode) {
-      gainNode = audioCtx.createGain();
-      gainNode.connect(audioCtx.destination);
-    }
-    const linearGain = Math.pow(10, sg.levelDbfs / 20) * 0.35;
+    const linearGain = Math.pow(10, sg.levelDbfs / 20) * 0.32;
     gainNode.gain.setTargetAtTime(linearGain, audioCtx.currentTime, 0.02);
 
     if (sg.wave === "SINE" || sg.wave === "SWEEP") {
@@ -237,534 +324,559 @@
       const output = noiseBuffer.getChannelData(0);
       let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
       for (let i = 0; i < bufferSize; i++) {
-        const white = Math.random() * 2 - 1;
+        const w = Math.random() * 2 - 1;
         if (sg.wave === "PINK") {
-          b0 = 0.99886 * b0 + white * 0.0555179;
-          b1 = 0.99332 * b1 + white * 0.0750759;
-          b2 = 0.96900 * b2 + white * 0.1538520;
-          b3 = 0.86650 * b3 + white * 0.3104856;
-          b4 = 0.55000 * b4 + white * 0.5329522;
-          b5 = -0.7616 * b5 - white * 0.0168980;
-          output[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.05;
-          b6 = white * 0.115926;
+          b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759;
+          b2 = 0.96900 * b2 + w * 0.1538520; b3 = 0.86650 * b3 + w * 0.3104856;
+          b4 = 0.55000 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.0168980;
+          output[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.05;
+          b6 = w * 0.115926;
         } else {
-          output[i] = white * 0.25;
+          output[i] = w * 0.22;
         }
       }
-      const whiteNoise = audioCtx.createBufferSource();
-      whiteNoise.buffer = noiseBuffer;
-      whiteNoise.loop = true;
-      whiteNoise.connect(gainNode);
-      whiteNoise.start();
-      activeNode = whiteNoise;
+      const src = audioCtx.createBufferSource();
+      src.buffer = noiseBuffer;
+      src.loop = true;
+      src.connect(gainNode);
+      src.start();
+      activeNode = src;
     }
   }
 
-  function fmtTime(sec) {
-    const s = Math.max(0, Math.floor(sec || 0));
-    const hh = Math.floor(s / 3600);
-    const mm = Math.floor((s % 3600) / 60);
-    const ss = s % 60;
-    const p2 = (n) => String(n).padStart(2, "0");
-    return hh > 0 ? `${p2(hh)}:${p2(mm)}:${p2(ss)}` : `${p2(mm)}:${p2(ss)}`;
+  /* ---------------- AFS 6-Bant Notch -> XR18 Main LR / BUS 1–6 EQ Yazımı ---------------- */
+  function parseAfsTarget() {
+    const tgt = T.feedback.target || "main";
+    if (tgt.startsWith("bus:")) return { kind: "bus", idx: clamp(+tgt.slice(4), 0, 5), label: "BUS " + (+tgt.slice(4) + 1) };
+    return { kind: "main", idx: 0, label: "MAIN LR" };
   }
 
-  function fmtHz(hz) {
-    if (!hz || hz <= 0) return "---";
-    return hz >= 1000 ? `${(hz / 1000).toFixed(hz >= 10000 ? 1 : 2)} kHz` : `${Math.round(hz)} Hz`;
+  function pushAfsToConsole() {
+    const fb = T.feedback;
+    const pt = parseAfsTarget();
+    const dstObj = pt.kind === "bus" ? (S.buses && S.buses[pt.idx]) : S.mainLr;
+    if (dstObj && dstObj.eq && Array.isArray(dstObj.eq.bands)) {
+      dstObj.eq.on = fb.enabled;
+      fb.filters.forEach((f, i) => {
+        if (dstObj.eq.bands[i] && f.active && f.hz > 0) {
+          dstObj.eq.bands[i].on = true;
+          dstObj.eq.bands[i].f = f.hz;
+          dstObj.eq.bands[i].g = f.gain;
+          dstObj.eq.bands[i].q = f.q;
+        }
+      });
+    }
+    if (NG.MixerBridge && typeof NG.MixerBridge.setAfsLrEq === "function") {
+      NG.MixerBridge.setAfsLrEq(fb.enabled, fb.filters, pt.kind, pt.idx);
+    }
   }
 
-  function clamp(v, min, max) {
-    return Math.min(max, Math.max(min, v));
-  }
-
-  function getActiveCue() {
-    return T.player.cues.find((c) => c.id === T.player.activeCueId) || T.player.cues[0];
-  }
-
-  function getSelectedTrack() {
-    return T.recorder.tracks.find((t) => t.id === T.recorder.selectedId) || T.recorder.tracks[0];
-  }
-
+  /* ---------------- Sol Menü & Hızlı Aksiyonlar ---------------- */
   function syncLeftRails() {
     const topRail = $("tlRailTop");
     const botRail = $("tlRailBot");
     if (!topRail || !botRail) return;
-
     const tab = T.activeTab;
 
     topRail.innerHTML = `
-      <button class="rb ${tab === "recorder" ? "cyan on" : ""}" data-tltab="recorder">REC / PLAY</button>
-      <button class="rb ${tab === "siggen" ? "green on" : ""}" data-tltab="siggen">SIG GEN</button>
-      <button class="rb ${tab === "afscab" ? "amber on" : ""}" data-tltab="afscab">AFS / CABLE</button>
+      <button type="button" class="rb ${tab === "rtaafs" ? "amber on" : ""}" data-tltab="rtaafs">RTA / AFS</button>
+      <button type="button" class="rb ${tab === "siggen" ? "green on" : ""}" data-tltab="siggen">SIG GEN</button>
+      <button type="button" class="rb ${tab === "recorder" ? "cyan on" : ""}" data-tltab="recorder">TÖREN / PLAY</button>
+      <button type="button" class="rb ${tab === "cable" ? "cyan on" : ""}" data-tltab="cable">HAT / KABLO</button>
       <div class="tl-rail-sep"></div>
       <div class="tl-rail-stat">
-        <small>CEREMONY</small>
+        <small>TÖREN KİLİDİ</small>
         <b class="${T.player.ceremonySafe ? "tl-c-am" : "tl-c-mu"}">${T.player.ceremonySafe ? "SAFE ON" : "NORMAL"}</b>
       </div>
     `;
 
-    if (tab === "recorder") {
+    const anyToolActive = !!(T.siggen.on || T.cable.loopActive || (T.player.playing && !T.player.ceremonySafe));
+    const stopToolBtn = `<button type="button" class="rb ${anyToolActive ? "red on" : ""}" data-tlact="tl-stop-tools">■ TEST / SES<br>DURDUR</button>`;
+
+    if (tab === "rtaafs") {
       botRail.innerHTML = `
-        <button class="rb ${T.player.ceremonySafe ? "amber on" : ""}" data-tlact="ply-safe">CEREMONY<br>SAFE</button>
-        <button class="rb ${T.player.sourceMode === "LOCAL DEVICE" ? "cyan on" : ""}" data-tlact="ply-srcmode" data-val="LOCAL DEVICE">LOCAL<br>DEVICE</button>
-        <button class="rb ${T.player.sourceMode === "MIXER PC (OSC)" ? "cyan on" : ""}" data-tlact="ply-srcmode" data-val="MIXER PC (OSC)">MIXER PC<br>(REMOTE)</button>
-        <button class="rb red" data-tlact="tl-panic-mute">MUTE<br>ALL</button>
+        <button type="button" class="rb ${T.feedback.enabled ? "amber on" : ""}" data-tlact="fb-toggle">AFS<br>${T.feedback.enabled ? "ON" : "OFF"}</button>
+        <button type="button" class="rb cyan" data-tlact="fb-cut-peak">⚡ ÖTENİ<br>KES</button>
+        <button type="button" class="rb ${T.rta.freeze ? "cyan on" : ""}" data-tlact="rta-freeze">❄ RTA<br>DONDUR</button>
+        <button type="button" class="rb red" data-tlact="fb-clear">CLEAR<br>AFS</button>
       `;
     } else if (tab === "siggen") {
       botRail.innerHTML = `
-        <button class="rb ${T.siggen.on ? "green on" : ""}" data-tlact="sg-toggle">OUTPUT<br>${T.siggen.on ? "ON" : "OFF"}</button>
-        <button class="rb ${T.siggen.wave === "PINK" ? "cyan on" : ""}" data-tlact="sg-wave" data-val="PINK">PINK<br>NOISE</button>
-        <button class="rb ${T.siggen.wave === "SINE" && T.siggen.freqHz === 1000 ? "cyan on" : ""}" data-tlact="sg-hz" data-val="1000">1 kHz<br>TONE</button>
-        <button class="rb red" data-tlact="tl-panic-mute">MUTE<br>ALL</button>
+        <button type="button" class="rb ${T.siggen.on ? "green on" : ""}" data-tlact="sg-toggle">OUTPUT<br>${T.siggen.on ? "ON" : "OFF"}</button>
+        <button type="button" class="rb ${T.siggen.wave === "PINK" ? "cyan on" : ""}" data-tlact="sg-wave" data-val="PINK">PINK<br>NOISE</button>
+        <button type="button" class="rb ${T.siggen.wave === "SINE" && T.siggen.freqHz === 1000 ? "cyan on" : ""}" data-tlact="sg-hz" data-val="1000">1 kHz<br>TONE</button>
+        ${stopToolBtn}
+      `;
+    } else if (tab === "recorder") {
+      botRail.innerHTML = `
+        <button type="button" class="rb ${T.player.ceremonySafe ? "amber on" : ""}" data-tlact="ply-safe">TÖREN<br>SAFE</button>
+        <button type="button" class="rb ${T.player.sourceMode === "LOCAL" ? "cyan on" : ""}" data-tlact="ply-srcmode" data-val="LOCAL">TABLET<br>YEREL</button>
+        <button type="button" class="rb ${T.player.sourceMode === "NETWORK" ? "cyan on" : ""}" data-tlact="ply-srcmode" data-val="NETWORK">AĞ / PC<br>URL</button>
+        ${stopToolBtn}
       `;
     } else {
       botRail.innerHTML = `
-        <button class="rb ${T.feedback.enabled ? "amber on" : ""}" data-tlact="fb-toggle">AFS<br>${T.feedback.enabled ? "ON" : "OFF"}</button>
-        <button class="rb ${T.feedback.autoLearn ? "cyan on" : ""}" data-tlact="fb-learn">AUTO<br>LEARN</button>
-        <button class="rb ${T.cable.testing ? "cyan on" : ""}" data-tlact="cab-test">TEST<br>ALL PINS</button>
-        <button class="rb red" data-tlact="fb-clear">CLEAR<br>AFS</button>
+        <button type="button" class="rb ${T.cable.loopActive ? "green on" : ""}" data-tlact="cab-loop-toggle">1 kHz<br>${T.cable.loopActive ? "DURDUR" : "TEST ET"}</button>
+        ${stopToolBtn}
       `;
     }
   }
 
-  function renderRecorderView() {
-    const rec = T.recorder;
-    const ply = T.player;
-    const cue = getActiveCue();
-    const selTrack = getSelectedTrack();
-    const pct = ply.durSec > 0 ? clamp((ply.posSec / ply.durSec) * 100, 0, 100) : 0;
-
-    const filteredTracks = rec.tracks.filter((tr) => {
-      if (rec.filter === "all") return true;
-      return tr.tag === rec.filter;
-    });
-
-    return `
-      <div class="tl-rec-grid">
-        <div class="tl-card">
-          <div class="tl-ch">
-            <div class="tl-ctitle"><i class="led ${rec.state === "recording" ? "tl-led-rd" : rec.state === "paused" ? "tl-led-am" : ""}"></i>MULTI / STEREO RECORDER</div>
-            <span class="tl-badge ${rec.state === "recording" ? "rd" : rec.state === "paused" ? "am" : "cy"}">${rec.state.toUpperCase()}</span>
-          </div>
-
-          <div class="tl-rec-top">
-            <div class="tl-clock-box ${rec.state === "recording" ? "rec" : rec.state === "paused" ? "pause" : ""}">
-              <small>ELAPSED TIME · ${rec.source}</small>
-              <b id="tlRecClock">${fmtTime(rec.elapsedSec)}</b>
-              <em>${rec.format}</em>
-            </div>
-
-            <div class="tl-meters-box">
-              <div class="tl-mbar-row">
-                <span>L</span>
-                <div class="tl-mbar"><i id="tlRecBarL" style="width:${Math.round(rec.levelL * 100)}%"></i><u id="tlRecPkL" style="left:${Math.min(98, Math.round(rec.peakHoldL * 100))}%"></u></div>
-                <b id="tlRecDbL">${rec.levelL > 0.02 ? (20 * Math.log10(rec.levelL)).toFixed(1) : "-∞"}</b>
-              </div>
-              <div class="tl-mbar-row">
-                <span>R</span>
-                <div class="tl-mbar"><i id="tlRecBarR" style="width:${Math.round(rec.levelR * 100)}%"></i><u id="tlRecPkR" style="left:${Math.min(98, Math.round(rec.peakHoldR * 100))}%"></u></div>
-                <b id="tlRecDbR">${rec.levelR > 0.02 ? (20 * Math.log10(rec.levelR)).toFixed(1) : "-∞"}</b>
-              </div>
-              <div class="tl-rec-meta">
-                <span>CLIPS: <b>${rec.clips}</b></span>
-                <span>FREE: <b>${rec.freeGb.toFixed(1)} GB</b></span>
-              </div>
-            </div>
-          </div>
-
-          <div class="tl-transport">
-            <button class="tl-tbtn arm ${rec.armed ? "on" : ""}" data-tlact="rec-arm">● ARM</button>
-            <button class="tl-tbtn rec ${rec.state === "recording" ? "on" : ""}" data-tlact="rec-start">⏺ RECORD</button>
-            <button class="tl-tbtn pause ${rec.state === "paused" ? "on" : ""}" data-tlact="rec-pause">❚❚ PAUSE</button>
-            <button class="tl-tbtn stop" data-tlact="rec-stop">■ SAVE</button>
-            <button class="tl-tbtn mark" data-tlact="rec-mark">+ MARK</button>
-          </div>
-
-          <div class="tl-rec-opts">
-            <div class="tl-opt-grp">
-              <small>SOURCE</small>
-              <div class="tl-seg3">
-                ${["MAIN LR POST", "MAIN LR PRE", "2-TRK USB"].map((s) => `
-                  <button class="${rec.source === s ? "on" : ""}" data-tlact="rec-src" data-val="${s}">${s.replace("MAIN LR ", "")}</button>
-                `).join("")}
-              </div>
-            </div>
-            <div class="tl-opt-grp">
-              <small>FORMAT</small>
-              <div class="tl-seg3">
-                ${["WAV 24-bit / 48kHz", "WAV 16-bit / 48kHz", "MP3 320 kbps"].map((f) => `
-                  <button class="${rec.format === f ? "on" : ""}" data-tlact="rec-fmt" data-val="${f}">${f.split(" ")[0]}</button>
-                `).join("")}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="tl-card tl-ply-card ${ply.ceremonySafe ? "safe-mode" : ""}">
-          <div class="tl-ch">
-            <div class="tl-ctitle">MEDIA / CUE PLAYER</div>
-            <div class="tl-ply-head-r">
-              <button class="tl-src-pill safe ${ply.ceremonySafe ? "on" : ""}" data-tlact="ply-safe">🔒 TÖREN</button>
-              <button class="tl-src-pill ${ply.sourceMode === "LOCAL DEVICE" ? "on" : ""}" data-tlact="ply-srcmode" data-val="LOCAL DEVICE">LOCAL</button>
-              <button class="tl-src-pill pc ${ply.sourceMode === "MIXER PC (OSC)" ? "on" : ""}" data-tlact="ply-srcmode" data-val="MIXER PC (OSC)">PC</button>
-            </div>
-          </div>
-
-          ${ply.ceremonySafe ? `
-            <div class="tl-safe-banner">
-              <span>TÖREN KİLİDİ AKTİF · Tek Çalım &amp; Kazanç Kilitli</span>
-              <button class="${ply.autoMutePodium ? "on" : ""}" data-tlact="ply-safe-mic">CH${ply.podiumCh} AUTO-MUTE: ${ply.autoMutePodium ? "ON" : "OFF"}</button>
-            </div>
-          ` : ""}
-
-          <div class="tl-now">
-            <div class="tl-now-top">
-              <div>
-                <small>${ply.sourceMode} · ${ply.target}</small>
-                <b id="tlPlyTitle">${cue.title}</b>
-              </div>
-              <span class="tl-time-chip" id="tlPlyTime">${fmtTime(ply.posSec)} / ${cue.dur}</span>
-            </div>
-
-            <div class="tl-seek" id="tlPlySeek">
-              <div class="tl-seek-bg">
-                <i id="tlPlyFill" style="width:${pct.toFixed(1)}%"></i>
-              </div>
-              <span class="tl-seek-dot" id="tlPlyDot" style="left:${pct.toFixed(1)}%"></span>
-            </div>
-
-            <div class="tl-ply-ctrls">
-              <button class="tl-pbtn" data-tlact="ply-prev" ${ply.ceremonySafe ? "disabled" : ""}>⏮ PREV</button>
-              <button class="tl-pbtn go ${ply.playing ? "on" : ""}" data-tlact="ply-toggle">${ply.playing ? "❚❚ PAUSE" : "▶ PLAY"}</button>
-              <button class="tl-pbtn" data-tlact="ply-stop">■ STOP</button>
-              <button class="tl-pbtn" data-tlact="ply-next" ${ply.ceremonySafe ? "disabled" : ""}>NEXT ⏭</button>
-              <button class="tl-pbtn mini ${ply.loop ? "on" : ""}" data-tlact="ply-loop" ${ply.ceremonySafe ? "disabled" : ""}>LOOP</button>
-              <button class="tl-pbtn mini ${ply.autoplayNext ? "am on" : ""}" data-tlact="ply-auto" ${ply.ceremonySafe ? "disabled" : ""}>AUTO</button>
-            </div>
-          </div>
-
-          <div class="tl-ply-sub">
-            <div class="tl-gain-pill">
-              <small>PLAYER LEVEL ${ply.ceremonySafe ? "(LOCKED)" : ""}</small>
-              <div>
-                <button data-tlact="ply-gain" data-d="-1" ${ply.ceremonySafe ? "disabled" : ""}>−</button>
-                <b id="tlPlyGain">${ply.gainDb > 0 ? "+" + ply.gainDb.toFixed(1) : ply.gainDb.toFixed(1)} dB</b>
-                <button data-tlact="ply-gain" data-d="1" ${ply.ceremonySafe ? "disabled" : ""}>+</button>
-              </div>
-            </div>
-            <div class="tl-target-grp">
-              <small>BUS TARGET</small>
-              <div>
-                ${["MAIN LR", "AUX 1-2", "PFL CUE"].map((tg) => `
-                  <button class="${ply.target === tg ? "on" : ""}" data-tlact="ply-target" data-val="${tg}">${tg}</button>
-                `).join("")}
-              </div>
-            </div>
-          </div>
-
-          <div class="tl-cue-bar">
-            <small>PLAYLIST (MP3 / WAV / FLAC / MP4)</small>
-            <button class="tl-add-file" data-tlact="ply-pick-file">+ ADD FILE</button>
-            <input type="file" id="tlLocalFileInput" accept="audio/*,video/mp4,.flac,.wav,.mp3,.ogg" multiple hidden>
-          </div>
-
-          <div class="tl-cue-list">
-            ${ply.cues.map((c, idx) => `
-              <div class="tl-cue-row ${c.id === ply.activeCueId ? "active" : ""} ${ply.ceremonySafe && c.id !== ply.activeCueId ? "locked-dim" : ""}" data-tlact="ply-select" data-id="${c.id}">
-                <span class="tl-cue-num">0${idx + 1}</span>
-                <span class="tl-cue-name">${c.title}</span>
-                <span class="tl-cue-fmt">${c.fmt}</span>
-                <span class="tl-cue-dur">${c.dur}</span>
-              </div>
-            `).join("")}
-          </div>
-        </div>
-
-        <div class="tl-card">
-          <div class="tl-ch">
-            <div class="tl-ctitle">RECORDED TAKES</div>
-            <div class="tl-filters">
-              ${["all", "CANLI", "PROVA", "TEST"].map((flt) => `
-                <button class="${rec.filter === flt ? "on" : ""}" data-tlact="rec-filter" data-val="${flt}">${flt === "all" ? "ALL" : flt}</button>
-              `).join("")}
-            </div>
-          </div>
-
-          <div class="tl-takes">
-            ${filteredTracks.map((tr) => `
-              <div class="tl-take ${tr.id === rec.selectedId ? "sel" : ""}" data-tlact="rec-select" data-id="${tr.id}">
-                <div class="tl-take-main">
-                  <b>${tr.name}</b>
-                  <small>${tr.date} · ${tr.fmt} · ${tr.size}</small>
-                </div>
-                <span class="tl-tag">${tr.tag}</span>
-                <span class="tl-take-dur">${tr.dur}</span>
-              </div>
-            `).join("")}
-          </div>
-
-          <div class="tl-lib-foot">
-            <div class="tl-sel-info">
-              <small>SELECTED TAKE</small>
-              <b>${selTrack ? selTrack.name : "-"}</b>
-            </div>
-            <div class="tl-lib-btns">
-              <button class="btn cyan" data-tlact="take-load">▶ LOAD TO PLAYER</button>
-              <button class="btn redo" data-tlact="take-del">✕ DELETE</button>
-            </div>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  function renderSigGenView() {
-    const sg = T.siggen;
-    const freqStr = sg.freqHz >= 1000 ? `${(sg.freqHz / 1000).toFixed(2)} kHz` : `${Math.round(sg.freqHz)} Hz`;
-
-    const presets = [
-      { name: "LINE CHECK · 1 kHz", desc: "Sinyal yolu & kazanç doğrulama", wave: "SINE", hz: 1000, db: -18, badge: "1 kHz" },
-      { name: "SYSTEM ALIGN · PINK", desc: "PA & Monitör spektrum kalibrasyonu", wave: "PINK", hz: 1000, db: -20, badge: "PINK" },
-      { name: "SUBWOOFER · 63 Hz", desc: "Bas kabin faz & crossover kontrolü", wave: "SINE", hz: 63, db: -16, badge: "63 Hz" },
-      { name: "HF DRIVER · 10 kHz", desc: "Tiz sürücü & horn süreklilik testi", wave: "SINE", hz: 10000, db: -24, badge: "10 kHz" }
+  /* ---------------- 1) RTA & 6-BANT AFS GÖRÜNÜMÜ ---------------- */
+  function renderRtaAfsView() {
+    const rta = T.rta;
+    const fb = T.feedback;
+    const pt = parseAfsTarget();
+    const activeCount = fb.filters.filter(f => f.active).length;
+    const selF = fb.filters.find(f => f.id === fb.selectedSlot) || fb.filters[0];
+    const afsTargets = [
+      { key: "main", lbl: "MAIN LR" },
+      { key: "bus:0", lbl: "BUS 1" }, { key: "bus:1", lbl: "BUS 2" }, { key: "bus:2", lbl: "BUS 3" },
+      { key: "bus:3", lbl: "BUS 4" }, { key: "bus:4", lbl: "BUS 5" }, { key: "bus:5", lbl: "BUS 6" }
     ];
 
     return `
-      <div class="tl-sg-stage">
-        <div class="tl-sg-metal" id="tlSigGenCard">
-          <span class="tl-screw tl"></span>
-          <span class="tl-screw tr"></span>
-          <span class="tl-screw bl"></span>
-          <span class="tl-screw br"></span>
-
+      <div class="tl-rta-shell">
+        <div class="tl-card tl-rta-card">
           <div class="tl-ch">
-            <span class="tl-sg-plate">SG-48 · PRECISION AUDIO SIGNAL GENERATOR</span>
-            <button class="tl-metal-pwr ${sg.on ? "on" : ""}" data-tlact="sg-toggle"><i></i>${sg.on ? "OUTPUT ACTIVE" : "OUTPUT MUTED"}</button>
-          </div>
-
-          <div class="tl-sg-lcd">
-            <div class="tl-lcd-cell">
-              <small>WAVEFORM / FREQUENCY</small>
-              <b id="tlSgFreqVal">${sg.wave === "PINK" || sg.wave === "WHITE" ? `${sg.wave} NOISE` : freqStr}</b>
-            </div>
-            <div class="tl-lcd-cell lvl">
-              <small>OUTPUT LEVEL</small>
-              <b id="tlSgLvlVal">${sg.levelDbfs} dBFS</b>
-            </div>
-            <div class="tl-lcd-cell dst">
-              <small>ROUTING BUS</small>
-              <b>${sg.target}</b>
+            <div class="tl-ctitle">📊 CANLI RTA SPEKTRUM &amp; FEEDBACK AVCISI (XR18 /meters/4)</div>
+            <div class="tl-rta-tools">
+              <span class="tl-peak-pill" id="tlRtaPeakPill">PEAK: ${fmtHz(rta.lastPeakHz)} (${rta.lastPeakDb.toFixed(1)} dB)</span>
+              <button type="button" class="tl-mini-btn ${rta.speed === "FAST" ? "on" : ""}" data-tlact="rta-speed" data-val="FAST">FAST</button>
+              <button type="button" class="tl-mini-btn ${rta.speed === "AVG" ? "on" : ""}" data-tlact="rta-speed" data-val="AVG">AVG</button>
+              <button type="button" class="tl-mini-btn ${rta.peakHold ? "on" : ""}" data-tlact="rta-pkhold">PEAK HOLD</button>
+              <button type="button" class="tl-mini-btn ${rta.freeze ? "on-am" : ""}" data-tlact="rta-freeze">❄ FREEZE</button>
             </div>
           </div>
 
-          <div class="tl-sg-waves">
-            ${["SINE", "PINK", "WHITE", "SWEEP"].map((w) => `
-              <button class="tl-mkey ${sg.wave === w ? "on" : ""}" data-tlact="sg-wave" data-val="${w}">${w}</button>
-            `).join("")}
-          </div>
-
-          <div class="tl-sg-sliders">
-            <div class="tl-metal-slot">
-              <div class="tl-metal-slot-top">
-                <small>FREQUENCY TUNE</small>
-                <div class="tl-nudge-grp">
-                  <button data-tlact="sg-nudge-hz" data-d="-10">−</button>
-                  <button data-tlact="sg-nudge-hz" data-d="10">+</button>
-                </div>
-              </div>
-              <input type="range" id="tlSgFreqSlider" min="20" max="20000" step="1" value="${sg.freqHz}" ${sg.wave === "PINK" || sg.wave === "WHITE" ? "disabled" : ""}>
-            </div>
-            <div class="tl-metal-slot">
-              <div class="tl-metal-slot-top">
-                <small>OUTPUT ATTENUATION</small>
-                <div class="tl-nudge-grp">
-                  <button data-tlact="sg-nudge-db" data-d="-1">−</button>
-                  <button data-tlact="sg-nudge-db" data-d="1">+</button>
-                </div>
-              </div>
-              <input type="range" id="tlSgLvlSlider" min="-60" max="0" step="1" value="${sg.levelDbfs}">
-            </div>
-          </div>
-
-          <div class="tl-sg-foot">
-            <div class="tl-mini-sel">
-              <small>DEST BUS</small>
-              ${["MAIN LR", "AUX 1-2", "AUX 3-4"].map((dst) => `
-                <button class="tl-mkey cy ${sg.target === dst ? "on" : ""}" data-tlact="sg-dest" data-val="${dst}">${dst}</button>
-              `).join("")}
-            </div>
-            <div class="tl-quick-hz">
-              <button class="tl-mkey" data-tlact="sg-hz" data-val="100">100 Hz</button>
-              <button class="tl-mkey" data-tlact="sg-hz" data-val="1000">1 kHz</button>
-              <button class="tl-mkey" data-tlact="sg-hz" data-val="10000">10 kHz</button>
+          <div class="tl-rta-stage">
+            <canvas id="tlRtaCanvas"></canvas>
+            <div class="tl-rta-axis">
+              <span>31 Hz</span><span>63 Hz</span><span>125 Hz</span><span>250 Hz</span><span>500 Hz</span><span>1 kHz</span><span>2 kHz</span><span>4 kHz</span><span>8 kHz</span><span>16 kHz</span>
             </div>
           </div>
         </div>
 
-        <div class="tl-sg-metal tl-sg-side">
-          <span class="tl-screw tl"></span>
-          <span class="tl-screw tr"></span>
-          <span class="tl-screw bl"></span>
-          <span class="tl-screw br"></span>
-
+        <div class="tl-card tl-afs-card">
           <div class="tl-ch">
-            <span class="tl-sg-plate">FIELD CALIBRATION MACROS</span>
+            <div class="tl-ctitle">🎯 6-BANT AFS NOTCH → <b>${pt.label}</b> PEQ</div>
+            <div class="tl-afs-right">
+              <span class="tl-badge ${fb.enabled ? "am" : ""}">${activeCount}/6 AKTİF</span>
+              <button type="button" class="tl-mini-btn on-cy" data-tlact="fb-cut-peak">⚡ ÖTEN FREKANSI KES</button>
+              <button type="button" class="tl-mini-btn warn" data-tlact="fb-clear">TEMİZLE</button>
+              <button type="button" class="tl-pwr am ${fb.enabled ? "on" : ""}" data-tlact="fb-toggle">${fb.enabled ? "● AFS ON" : "○ BYPASS"}</button>
+            </div>
           </div>
 
-          <div class="tl-preset-list">
-            ${presets.map((p) => `
-              <button class="tl-preset-btn" data-tlact="sg-preset" data-wave="${p.wave}" data-hz="${p.hz}" data-db="${p.db}">
-                <div>
-                  <b>${p.name}</b>
-                  <small>${p.desc}</small>
-                </div>
-                <span>${p.badge}</span>
-              </button>
+          <div class="tl-afs-targets">
+            <small>HEDEF EQ:</small>
+            ${afsTargets.map(tg => `
+              <button type="button" class="tl-tgt-btn ${fb.target === tg.key ? "on" : ""}" data-tlact="fb-target" data-val="${tg.key}">${tg.lbl}</button>
             `).join("")}
           </div>
-        </div>
-      </div>
-    `;
-  }
 
-  function renderAfsCableView() {
-    const fb = T.feedback;
-    const cab = T.cable;
-    const activeCount = fb.filters.filter((f) => f.active).length;
-    const selF = fb.filters.find((f) => f.id === fb.selectedSlot) || fb.filters[0];
-
-    return `
-      <div class="tl-afscab-grid">
-        <div class="tl-card tl-fb-card">
-          <div class="tl-ch">
-            <div class="tl-ctitle">FEEDBACK SUPPRESSOR (AFS) · 8-BAND NOTCH</div>
-            <div class="tl-fb-head-r">
-              <span class="tl-badge ${fb.enabled ? "am" : ""}">${activeCount}/${fb.maxFilters} ACTIVE</span>
-              <button class="tl-pwr am ${fb.enabled ? "on" : ""}" data-tlact="fb-toggle">${fb.enabled ? "● AFS ON" : "○ BYPASS"}</button>
-            </div>
-          </div>
-
-          <div class="tl-fb-top">
-            <div class="tl-seg3">
-              ${["SPEECH", "MUSIC", "LIVE"].map((m) => `
-                <button class="${fb.mode === m ? "on" : ""}" data-tlact="fb-mode" data-val="${m}">${m}</button>
-              `).join("")}
-            </div>
-            <button class="tl-fb-act ${fb.autoLearn ? "on" : ""}" data-tlact="fb-learn">AUTO LEARN</button>
-            <button class="tl-fb-act warn" data-tlact="fb-clear">CLEAR ALL</button>
-          </div>
-
-          <div class="tl-fb-slots">
-            ${fb.filters.map((flt) => `
-              <button class="tl-fbslot ${flt.active ? "act" : ""} ${flt.locked ? "lk" : ""} ${flt.id === fb.selectedSlot ? "sel" : ""}" data-tlact="fb-sel" data-id="${flt.id}">
-                <span>FILTER ${flt.id}</span>
-                <b>${flt.active ? fmtHz(flt.hz) : "OPEN"}</b>
-                <small>${flt.active ? `Q:${flt.q.toFixed(0)} · ${flt.gain.toFixed(1)}dB` : (flt.locked ? "LOCKED" : "--")}</small>
+          <div class="tl-afs-slots6">
+            ${fb.filters.map(flt => `
+              <button type="button" class="tl-fbslot ${flt.active ? "act" : ""} ${flt.locked ? "lk" : ""} ${flt.id === fb.selectedSlot ? "sel" : ""}" data-tlact="fb-sel" data-id="${flt.id}">
+                <span>BANT ${flt.id}${flt.locked ? " 🔒" : ""}</span>
+                <b>${flt.active ? fmtHz(flt.hz) : "BOŞ"}</b>
+                <small>${flt.active ? `Q:${flt.q.toFixed(0)} · ${flt.gain.toFixed(1)} dB` : "--"}</small>
               </button>
             `).join("")}
           </div>
 
           <div class="tl-fb-detail">
             <div>
-              <small>SELECTED FILTER F${selF.id}</small>
-              <b>${selF.active ? `${fmtHz(selF.hz)} · Q ${selF.q.toFixed(0)} · ${selF.gain.toFixed(1)} dB` : "Boş notch filtresi"}</b>
+              <small>SEÇİLİ NOTCH · BANT ${selF.id} (${pt.label})</small>
+              <b>${selF.active ? `${fmtHz(selF.hz)} · Q ${selF.q.toFixed(1)} · ${selF.gain.toFixed(1)} dB` : "Boş bant — '⚡ ÖTEN FREKANSI KES' ile yakalayın"}</b>
             </div>
             <div class="tl-fb-d-btns">
-              <button class="${selF.locked ? "on" : ""}" data-tlact="fb-lock" data-id="${selF.id}">${selF.locked ? "🔒 LOCKED" : "🔓 LOCK"}</button>
-              <button data-tlact="fb-notch-add">+ SIMULATE RING</button>
+              <button type="button" data-tlact="fb-gain-step" data-d="-3" ${selF.active ? "" : "disabled"}>−3 dB</button>
+              <button type="button" data-tlact="fb-gain-step" data-d="3" ${selF.active ? "" : "disabled"}>+3 dB</button>
+              <button type="button" class="${selF.locked ? "on" : ""}" data-tlact="fb-lock" data-id="${selF.id}">${selF.locked ? "🔒 KİLİTLİ" : "🔓 KİLİTLE"}</button>
+              <button type="button" data-tlact="fb-del-one" data-id="${selF.id}" ${selF.active && !selF.locked ? "" : "disabled"}>✕ SİL</button>
             </div>
           </div>
         </div>
+      </div>`;
+  }
 
-        <div class="tl-card tl-cab-card">
+  /* ---------------- 2) SIG GEN (GERÇEK XR18 OSİLATÖR + LOG FREKANS + CANLI DALGA) ---------------- */
+  function renderSigGenView() {
+    const sg = T.siggen;
+    const freqStr = sg.wave === "PINK" || sg.wave === "WHITE"
+      ? `${sg.wave} NOISE`
+      : (sg.wave === "SWEEP" ? `SWEEP · ${fmtHz(sg.freqHz)}` : fmtHz(sg.freqHz));
+    const logPos = hzToLogPos(sg.freqHz);
+    const dests = ["MAIN LR", "BUS 1", "BUS 2", "BUS 3", "BUS 4", "BUS 5", "BUS 6"];
+
+    const presets = [
+      { name: "LINE CHECK · 1 kHz",   desc: "Sinyal yolu & kazanç doğrulama",       wave: "SINE",  hz: 1000,  db: -18, badge: "1 kHz" },
+      { name: "SYSTEM ALIGN · PINK",  desc: "PA & Monitör spektrum kalibrasyonu",   wave: "PINK",  hz: 1000,  db: -20, badge: "PINK"  },
+      { name: "SUBWOOFER · 63 Hz",    desc: "Bas kabin faz & crossover kontrolü",   wave: "SINE",  hz: 63,    db: -16, badge: "63 Hz" },
+      { name: "HF DRIVER · 10 kHz",   desc: "Tiz sürücü & horn süreklilik testi",   wave: "SINE",  hz: 10000, db: -24, badge: "10 kHz"},
+      { name: "FULL SWEEP · 40–12k",  desc: "Oda rezonansı & kabin tarama",         wave: "SWEEP", hz: 100,   db: -22, badge: "SWEEP" }
+    ];
+
+    return `
+      <div class="tl-sg-stage">
+        <div class="tl-sg-metal" id="tlSigGenCard">
           <div class="tl-ch">
-            <div class="tl-ctitle">TOUCH CABLE PROBE</div>
+            <span class="tl-sg-plate">SG-48 · XR18 OSİLATÖR (/config/osc) &amp; SİNYAL JENERATÖRÜ</span>
+            <button type="button" class="tl-metal-pwr ${sg.on ? "on" : ""}" data-tlact="sg-toggle"><i></i>${sg.on ? "OUTPUT ACTIVE" : "OUTPUT MUTED"}</button>
+          </div>
+
+          <div class="tl-sg-lcd">
+            <div class="tl-lcd-cell">
+              <small>WAVEFORM / FREQUENCY</small>
+              <b id="tlSgFreqVal">${freqStr}</b>
+            </div>
+            <div class="tl-lcd-cell lvl">
+              <small>OUTPUT LEVEL</small>
+              <b id="tlSgLvlVal">${sg.levelDbfs} dBFS</b>
+            </div>
+            <div class="tl-lcd-cell dst">
+              <small>XR18 HEDEFİ</small>
+              <b>${sg.target}</b>
+            </div>
+          </div>
+
+          <div class="tl-sg-wave-vis">
+            <canvas id="tlSgWaveCanvas"></canvas>
+            <div class="tl-sg-outmode">
+              <button type="button" class="${sg.outMode === "XR18" ? "on" : ""}" data-tlact="sg-outmode" data-val="XR18">XR18 OSC</button>
+              <button type="button" class="${sg.outMode === "LOCAL" ? "on" : ""}" data-tlact="sg-outmode" data-val="LOCAL">TABLET</button>
+              <button type="button" class="${sg.outMode === "BOTH" ? "on" : ""}" data-tlact="sg-outmode" data-val="BOTH">İKİSİ</button>
+            </div>
+          </div>
+
+          <div class="tl-sg-waves">
+            ${["SINE", "PINK", "WHITE", "SWEEP"].map(w => `
+              <button type="button" class="tl-mkey ${sg.wave === w ? "on" : ""}" data-tlact="sg-wave" data-val="${w}">${w}</button>
+            `).join("")}
+          </div>
+
+          <div class="tl-sg-sliders">
+            <div class="tl-metal-slot">
+              <div class="tl-metal-slot-top">
+                <small>FREQUENCY (LOG · 20 Hz – 20 kHz)</small>
+                <div class="tl-nudge-grp">
+                  <button type="button" data-tlact="sg-hz" data-val="63">63</button>
+                  <button type="button" data-tlact="sg-hz" data-val="250">250</button>
+                  <button type="button" data-tlact="sg-hz" data-val="1000">1k</button>
+                  <button type="button" data-tlact="sg-hz" data-val="10000">10k</button>
+                </div>
+              </div>
+              <input type="range" id="tlSgFreqSlider" min="0" max="1000" step="1" value="${logPos}" ${sg.wave === "PINK" || sg.wave === "WHITE" ? "disabled" : ""}>
+            </div>
+            <div class="tl-metal-slot">
+              <div class="tl-metal-slot-top">
+                <small>OUTPUT LEVEL (−60 .. 0 dBFS)</small>
+                <div class="tl-nudge-grp">
+                  <button type="button" data-tlact="sg-nudge-db" data-d="-3">−3</button>
+                  <button type="button" data-tlact="sg-nudge-db" data-d="-1">−1</button>
+                  <button type="button" data-tlact="sg-nudge-db" data-d="1">+1</button>
+                </div>
+              </div>
+              <input type="range" id="tlSgLvlSlider" min="-60" max="0" step="1" value="${sg.levelDbfs}">
+            </div>
+          </div>
+
+          <div class="tl-sg-dest7">
+            <small>XR18 DEST:</small>
+            ${dests.map(dst => `
+              <button type="button" class="tl-mkey cy ${sg.target === dst ? "on" : ""}" data-tlact="sg-dest" data-val="${dst}">${dst.replace("MAIN ", "")}</button>
+            `).join("")}
+          </div>
+        </div>
+
+        <div class="tl-sg-metal tl-sg-side">
+          <div class="tl-ch">
+            <span class="tl-sg-plate">SAHA KALİBRASYON MAKROLARI</span>
+          </div>
+          <div class="tl-preset-list">
+            ${presets.map(p => `
+              <button type="button" class="tl-preset-btn" data-tlact="sg-preset" data-wave="${p.wave}" data-hz="${p.hz}" data-db="${p.db}">
+                <div><b>${p.name}</b><small>${p.desc}</small></div>
+                <span>${p.badge}</span>
+              </button>
+            `).join("")}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  /* ---------------- 3) TÖREN & SAHNE OYNATICI + ÇOKLU MİK KİLİDİ + 18-CH VIRTUAL SOUNDCHECK ---------------- */
+  function renderRecorderView() {
+    const ply = T.player;
+    const cue = getActiveCue();
+    const pct = ply.durSec > 0 ? clamp((ply.posSec / ply.durSec) * 100, 0, 100) : 0;
+    const now = Date.now();
+    const stopArmed = ply.ceremonySafe && ply.playing && now < (ply.armStopUntil || 0);
+    const unlockArmed = ply.ceremonySafe && ply.playing && now < (ply.armUnlockUntil || 0);
+    const vscUsbArmed = ply.armVscMode === "usb" && now < (ply.armVscUntil || 0);
+    const vscAnaArmed = ply.armVscMode === "analog" && now < (ply.armVscUntil || 0);
+
+    const usbCount = Array.isArray(S.ch) ? S.ch.filter(c => c.src === "USB B").length : 0;
+    const anaCount = Array.isArray(S.ch) ? (S.ch.length - usbCount) : 17;
+    const isAllUsb = Array.isArray(S.ch) && usbCount === S.ch.length;
+    const muteSet = new Set(Array.isArray(ply.muteChannels) ? ply.muteChannels : [0]);
+
+    return `
+      <div class="tl-pr-grid">
+        <!-- SOL GENİŞ KART: TÖREN & SAHNE MEDYA OYNATICI (TABLET + AĞ URL) -->
+        <div class="tl-card tl-ply-card ${ply.ceremonySafe ? "safe-mode" : ""}">
+          <div class="tl-ch">
+            <div class="tl-ctitle">🎵 TÖREN &amp; SAHNE MEDYA OYNATICI</div>
+            <div class="tl-ply-head-r">
+              <button type="button" class="tl-src-pill safe ${ply.ceremonySafe ? "on" : ""} ${unlockArmed ? "armed" : ""}" data-tlact="ply-safe">
+                ${unlockArmed ? "⚠ TEKRAR BAS: AÇ" : (ply.ceremonySafe ? "🔒 TÖREN KİLİDİ: AÇIK" : "🔓 TÖREN KİLİDİ")}
+              </button>
+              <button type="button" class="tl-src-pill ${ply.sourceMode === "LOCAL" ? "on" : ""}" data-tlact="ply-srcmode" data-val="LOCAL">TABLET</button>
+              <button type="button" class="tl-src-pill pc ${ply.sourceMode === "NETWORK" ? "on" : ""}" data-tlact="ply-srcmode" data-val="NETWORK">AĞ / PC</button>
+            </div>
+          </div>
+
+          ${ply.ceremonySafe ? `
+            <div class="tl-safe-banner">
+              <span>🔒 EL ÇARPMA KORUMASI AKTİF · Tek Çalım · ${muteSet.size} Mikrofon Oto-Mute · Çalarken Durdur/Aç Çift Dokunuşlu</span>
+            </div>` : ""}
+
+          <div class="tl-now">
+            <div class="tl-now-top">
+              <div>
+                <small>${cue ? (cue.src === "NETWORK" ? "AĞ / PC YAYINI" : "TABLET YEREL DOSYA") : "HAZIR"} · ${cue ? cue.fmt : ""}</small>
+                <b id="tlPlyTitle">${cue ? esc(cue.title) : "Parça Seçin"}</b>
+              </div>
+              <span class="tl-time-chip" id="tlPlyTime">${fmtTime(ply.posSec)} / ${cue ? cue.dur : "00:00"}</span>
+            </div>
+
+            <div class="tl-seek ${ply.ceremonySafe ? "locked" : ""}" id="tlPlySeek">
+              <div class="tl-seek-bg"><i id="tlPlyFill" style="width:${pct.toFixed(1)}%"></i></div>
+              <span class="tl-seek-dot" id="tlPlyDot" style="left:${pct.toFixed(1)}%"></span>
+            </div>
+
+            <div class="tl-ply-ctrls">
+              <button type="button" class="tl-pbtn" data-tlact="ply-prev" ${ply.ceremonySafe ? "disabled" : ""}>⏮</button>
+              <button type="button" class="tl-pbtn go ${ply.playing ? "on" : ""}" data-tlact="ply-toggle" ${ply.ceremonySafe && ply.playing ? "disabled title='Tören kilidi: Çalarken Pause kilitli'" : ""}>${ply.playing ? "❚❚ ÇALIYOR" : "▶ PLAY"}</button>
+              <button type="button" class="tl-pbtn ${stopArmed ? "stop-armed" : ""}" data-tlact="ply-stop">${stopArmed ? "⚠ EMİN MİSİN?" : "■ STOP"}</button>
+              <button type="button" class="tl-pbtn" data-tlact="ply-next" ${ply.ceremonySafe ? "disabled" : ""}>⏭</button>
+              <button type="button" class="tl-pbtn mini ${ply.loop ? "on" : ""}" data-tlact="ply-loop" ${ply.ceremonySafe ? "disabled" : ""}>LOOP</button>
+              <button type="button" class="tl-pbtn mini ${ply.autoplayNext ? "am on" : ""}" data-tlact="ply-auto" ${ply.ceremonySafe ? "disabled" : ""}>AUTO</button>
+              <div class="tl-gain-inline">
+                <button type="button" data-tlact="ply-gain" data-d="-1" ${ply.ceremonySafe ? "disabled" : ""}>−</button>
+                <b id="tlPlyGain">${ply.gainDb > 0 ? "+" + ply.gainDb.toFixed(1) : ply.gainDb.toFixed(1)} dB</b>
+                <button type="button" data-tlact="ply-gain" data-d="1" ${ply.ceremonySafe ? "disabled" : ""}>+</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="tl-cue-bar">
+            <small>ÇALMA LİSTESİ (${ply.cues.length}) · MP3 / WAV / FLAC / MP4 / AĞ URL</small>
+            <div style="display:flex;gap:5px">
+              <button type="button" class="tl-add-file" data-tlact="ply-pick-file">+ TABLETTEN EKLE</button>
+              <button type="button" class="tl-add-file net" data-tlact="ply-toggle-url">+ AĞ / PC URL</button>
+            </div>
+            <input type="file" id="tlLocalFileInput" accept="audio/*,video/mp4,.flac,.wav,.mp3,.ogg" multiple hidden>
+          </div>
+
+          ${ply.showUrlBox ? `
+            <div class="tl-url-box">
+              <input id="tlNetUrlIn" type="text" value="${esc(ply.urlDraft)}" placeholder="Örn: http://192.168.1.50:8080/mars.mp3 (Ağdaki PC ses paylaşım adresi)">
+              <button type="button" class="btn cyan" data-tlact="ply-add-url">EKLE</button>
+            </div>` : ""}
+
+          <div class="tl-cue-list">
+            ${ply.cues.map((c, idx) => `
+              <div class="tl-cue-row ${c.id === ply.activeCueId ? "active" : ""} ${ply.ceremonySafe && c.id !== ply.activeCueId ? "locked-dim" : ""}" data-tlact="ply-select" data-id="${c.id}">
+                <span class="tl-cue-num">${String(idx + 1).padStart(2, "0")}</span>
+                <span class="tl-cue-name">${esc(c.title)}</span>
+                <span class="tl-cue-fmt ${c.src === "NETWORK" ? "net" : ""}">${c.src === "NETWORK" ? "AĞ" : c.fmt}</span>
+                <span class="tl-cue-dur">${c.dur}</span>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+
+        <!-- SAĞ SÜTUN: 1) ÇOKLU MİKROFON TÖREN OTO-MUTE + 2) 18-CH VIRTUAL SOUNDCHECK -->
+        <div class="tl-pr-right">
+          <div class="tl-card tl-cer-panel">
+            <div class="tl-ch">
+              <div class="tl-ctitle">🎙 TÖREN OTO-MUTE KANALLARI (${muteSet.size} SEÇİLİ)</div>
+              <button type="button" class="tl-mini-btn ${ply.autoMutePodium ? "on-am" : ""}" data-tlact="ply-safe-mic">OTO-MUTE: ${ply.autoMutePodium ? "ON" : "OFF"}</button>
+            </div>
+            <div class="tl-cer-hint">Tören Kilidi açıkken <b>▶ PLAY</b> basılınca işaretli tüm kanallar otomatik susturulur:</div>
+            <div class="tl-cer-grid">
+              ${Array.from({ length: 16 }, (_, ci) => {
+                const ch = S.ch[ci];
+                const on = muteSet.has(ci);
+                return `
+                  <button type="button" class="tl-cer-ch ${on ? "on" : ""}" data-tlact="ply-mutech" data-val="${ci}" title="CH${String(ci + 1).padStart(2, "0")} · ${esc(ch ? ch.name : "")}">
+                    <b>${String(ci + 1).padStart(2, "0")}</b>
+                    <span>${esc(ch ? ch.name : "")}</span>
+                  </button>`;
+              }).join("")}
+            </div>
+            <div class="tl-cer-foot">
+              <button type="button" class="tl-mini-btn" data-tlact="ply-mutech-preset" data-val="mics">MİK 1–4</button>
+              <button type="button" class="tl-mini-btn" data-tlact="ply-mutech-preset" data-val="all">TÜMÜ (16)</button>
+              <button type="button" class="tl-mini-btn warn" data-tlact="ply-mutech-preset" data-val="none">TEMİZLE</button>
+              <button type="button" class="tl-mini-btn ${ply.autoRestoreMics ? "on" : ""}" data-tlact="ply-restore-tog" style="margin-left:auto">BİTİNCE AÇ: ${ply.autoRestoreMics ? "ON" : "OFF"}</button>
+            </div>
+          </div>
+
+          <div class="tl-card tl-vsc-panel ${isAllUsb ? "is-usb" : ""}">
+            <div class="tl-ch">
+              <div class="tl-ctitle">🎛 18-CH VIRTUAL SOUNDCHECK (XR18)</div>
+              <span class="tl-badge ${isAllUsb ? "am" : "gr"}">${anaCount} ANALOG · ${usbCount} USB</span>
+            </div>
+            <div class="tl-cer-hint">
+              XR18 USB-B'ye bağlı bilgisayardaki 18 kanallı kayıttan sahne öncesi soundcheck yapmak için tüm girişleri tek tıkla çevirin (çift dokunuş güvenlikli):
+            </div>
+            <div class="tl-vsc-btns">
+              <button type="button" class="tl-vsc-btn usb ${isAllUsb ? "active" : ""} ${vscUsbArmed ? "armed" : ""}" data-tlact="vsc-all" data-val="usb">
+                <b>${vscUsbArmed ? "⚠ TEKRAR BAS: TÜMÜ USB" : "💻 VIRTUAL SOUNDCHECK"}</b>
+                <small>16 CH + AUX IN → USB 1–18</small>
+              </button>
+              <button type="button" class="tl-vsc-btn ana ${!isAllUsb && usbCount === 0 ? "active" : ""} ${vscAnaArmed ? "armed" : ""}" data-tlact="vsc-all" data-val="analog">
+                <b>${vscAnaArmed ? "⚠ TEKRAR BAS: CANLIYA DÖN" : "🎤 CANLI SAHNE (ANALOG)"}</b>
+                <small>16 CH → XLR · AUX → LINE 17/18</small>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  /* ---------------- 4) GERÇEK LOOPBACK HAT TESTİ + XLR / TRS / TS PİN REHBERİ ---------------- */
+  function renderCableView() {
+    const cab = T.cable;
+    const chObj = S.ch[cab.inCh] || S.ch[0];
+    const sigLv = cab.loopActive ? clamp((chObj._lv || 0.65), 0.15, 0.96) : clamp(chObj._lv || 0.04, 0, 1);
+    const sigDb = cab.loopActive ? (chObj._in > -55 ? chObj._in : -19.5) : (chObj._in || -60);
+    const detected = cab.loopActive && sigDb > -40;
+
+    const pinSpecs = {
+      "XLR-3 BAL": [
+        { num: "1", title: "PIN 1 · GND / SHIELD", col: "#8ea7c2", note: "Şase / Ekranlama (Toprak). Kopuksa 50Hz dip gürültüsü oluşur." },
+        { num: "2", title: "PIN 2 · HOT (+)",      col: "#ff5460", note: "Pozitif canlı sinyal hattı. Pin 3 ile yer değişirse faz 180° ters döner." },
+        { num: "3", title: "PIN 3 · COLD (−)",     col: "#1ec8ff", note: "Negatif balanslı dönüş hattı. Kısa devrede seviye -6 dB düşer." }
+      ],
+      "TRS BAL": [
+        { num: "T", title: "TIP · HOT (+) / SOL",  col: "#ff5460", note: "Balanslı mono (+) veya Stereo Sol (L) kanal." },
+        { num: "R", title: "RING · COLD (−) / SAĞ",col: "#1ec8ff", note: "Balanslı mono (−) veya Stereo Sağ (R) kanal." },
+        { num: "S", title: "SLEEVE · GND / SHIELD",col: "#8ea7c2", note: "Ortak toprak / ekranlama." }
+      ],
+      "TS INST": [
+        { num: "T", title: "TIP · SİNYAL (+)",     col: "#ff9f1c", note: "Balanssız enstrüman (Gitar / Klavye / Bağlama) canlı uç." },
+        { num: "S", title: "SLEEVE · GND / SHIELD",col: "#8ea7c2", note: "Toprak ekranlama. Uzun mesafede mutlaka DI-Box kullanın." }
+      ]
+    };
+    const pins = pinSpecs[cab.type] || pinSpecs["XLR-3 BAL"];
+
+    return `
+      <div class="tl-cab-grid">
+        <div class="tl-card">
+          <div class="tl-ch">
+            <div class="tl-ctitle">🔌 GERÇEK LOOPBACK HAT TESTİ (XR18 OSİLATÖR → GİRİŞ)</div>
+            <span class="tl-badge ${detected ? "gr" : (cab.loopActive ? "am" : "cy")}">${detected ? "✓ SİNYAL DOĞRULANDI" : (cab.loopActive ? "TEST AKTİF" : "HAZIR")}</span>
+          </div>
+
+          <div class="tl-loop-desc">
+            Test etmek istediğiniz kabloyu seçili <b>AUX OUT (BUS)</b> çıkışından seçili <b>GİRİŞ (CH)</b> kanalına bağlayın ve <b>1 kHz TEST BAŞLAT</b> butonuna dokunun.
+          </div>
+
+          <div class="tl-loop-row">
+            <div class="tl-loop-box">
+              <small>1) TEST TONU ÇIKIŞI (1 kHz · −20 dBFS)</small>
+              <div class="tl-loop-btns">
+                ${["BUS 1", "BUS 2", "BUS 3", "BUS 4", "BUS 5", "BUS 6", "MAIN LR"].map(d => `
+                  <button type="button" class="${cab.outDest === d ? "on" : ""}" data-tlact="cab-dest" data-val="${d}">${d.replace("MAIN ", "")}</button>
+                `).join("")}
+              </div>
+            </div>
+            <div class="tl-loop-box">
+              <small>2) DÖNÜŞ GİRİŞ KANALI (CH01–CH16)</small>
+              <select class="tl-loop-sel" id="tlCabInCh">
+                ${Array.from({ length: 16 }, (_, i) => `
+                  <option value="${i}" ${cab.inCh === i ? "selected" : ""}>CH${String(i + 1).padStart(2, "0")} · ${esc(S.ch[i] ? S.ch[i].name : "")}</option>
+                `).join("")}
+              </select>
+            </div>
+          </div>
+
+          <div class="tl-loop-meter-card ${detected ? "ok" : ""}">
+            <div class="tl-lm-top">
+              <span>DÖNÜŞ SİNYALİ: <b>CH${String(cab.inCh + 1).padStart(2, "0")} · ${esc(chObj.name)}</b></span>
+              <b id="tlLoopDb">${sigDb <= -58 ? "-∞ dB" : (sigDb.toFixed(1) + " dB")}</b>
+            </div>
+            <div class="tl-mbar" style="height:18px"><i id="tlLoopBar" style="width:${Math.round(sigLv * 100)}%"></i></div>
+            <div class="tl-lm-stat" id="tlLoopStat">
+              ${detected ? "✓ Hat sağlam — 1 kHz test sinyali dönüş kanalında algılandı!" : (cab.loopActive ? "Test tonu gönderiliyor... Kabloyu ve kanal kazancını (Gain) kontrol edin." : "Test kapalı — Başlatmak için aşağıdaki butona dokunun.")}
+            </div>
+          </div>
+
+          <button type="button" class="tl-metal-pwr ${cab.loopActive ? "on" : ""}" data-tlact="cab-loop-toggle" style="width:100%;height:42px;justify-content:center">
+            <i></i>${cab.loopActive ? "■ 1 kHz HAT TESTİNİ DURDUR" : "▶ 1 kHz LOOPBACK HAT TESTİNİ BAŞLAT"}
+          </button>
+        </div>
+
+        <div class="tl-card">
+          <div class="tl-ch">
+            <div class="tl-ctitle">📘 XLR / TRS / TS PİN BAĞLANTI &amp; ARIZA REHBERİ</div>
             <span class="tl-badge gr">${cab.type}</span>
           </div>
 
           <div class="tl-seg3">
-            ${["XLR-3 BAL", "TRS BAL", "TS INST"].map((tp) => `
-              <button class="${cab.type === tp ? "on" : ""}" data-tlact="cab-type" data-val="${tp}">${tp}</button>
+            ${["XLR-3 BAL", "TRS BAL", "TS INST"].map(tp => `
+              <button type="button" class="${cab.type === tp ? "on" : ""}" data-tlact="cab-type" data-val="${tp}">${tp}</button>
             `).join("")}
           </div>
 
           <div class="tl-cab-pins">
-            ${cab.pins.map((p, idx) => `
-              <button class="tl-pin-btn ${cab.selectedPin === idx ? "sel" : ""} ${p.state === "SHORT" ? "fault" : ""}" data-tlact="cab-pin-tap" data-idx="${idx}">
+            ${pins.map(p => `
+              <div class="tl-pin-card" style="--pc:${p.col}">
                 <span class="tl-pin-num">${p.num}</span>
-                <span class="tl-pin-lbl">
+                <div class="tl-pin-lbl">
                   <b>${p.title}</b>
                   <small>${p.note}</small>
-                </span>
-                <span class="tl-pin-ohm">${p.ohm}</span>
-                <span class="tl-pin-st ${p.state === "PASS" ? "ok" : p.state === "OPEN" ? "fl" : "wn"}">${p.state}</span>
-              </button>
+                </div>
+              </div>
             `).join("")}
           </div>
 
-          <div class="tl-cab-actions">
-            <button class="btn cyan" data-tlact="cab-test">${cab.testing ? "PROBING..." : "▶ TEST ALL PINS"}</button>
-            <button class="btn redo" data-tlact="cab-sim-fault">SIMULATE FAULT</button>
+          <div class="tl-trouble-box">
+            <b>HIZLI SAHNE ARIZA İPUÇLARI</b>
+            <ul>
+              <li><b>50/60 Hz Vızıltı (Hum):</b> Pin 1 kopuk veya toprak döngüsü → DI-Box <i>GND LIFT</i> açın.</li>
+              <li><b>İnce / Boş Ses:</b> Pin 2 ve Pin 3 ters bağlanmış → Kanal PREAMP'tan <b>Ø 180°</b> deneyin.</li>
+              <li><b>+48V Çalışmıyor:</b> Balanslı 3 uçtan biri kopuk — TS kablo Phantom taşımaz.</li>
+            </ul>
           </div>
         </div>
-      </div>
-    `;
+      </div>`;
   }
 
+  /* ---------------- Ana Render & Olay Bağlama ---------------- */
   function renderToolsScreen() {
     const host = $("toolsScreen");
     if (!host) return;
 
     let bodyHtml = "";
-    if (T.activeTab === "recorder") bodyHtml = renderRecorderView();
+    if (T.activeTab === "rtaafs") bodyHtml = renderRtaAfsView();
     else if (T.activeTab === "siggen") bodyHtml = renderSigGenView();
-    else bodyHtml = renderAfsCableView();
+    else if (T.activeTab === "recorder") bodyHtml = renderRecorderView();
+    else bodyHtml = renderCableView();
 
     host.innerHTML = `
       <aside class="tl-rail-top rail" id="tlRailTop"></aside>
       <aside class="tl-rail-bot rail" id="tlRailBot"></aside>
-      <div class="tl-center" id="tlCenter">
-        ${bodyHtml}
-      </div>
+      <div class="tl-center" id="tlCenter">${bodyHtml}</div>
     `;
 
     syncLeftRails();
     bindToolsEvents();
-  }
-
-  function updateLiveUi() {
-    const app = $("app");
-    if (!app || app.dataset.screen !== "tools") return;
-
-    const rec = T.recorder;
-    const ply = T.player;
-    const cue = getActiveCue();
-
-    const clk = $("tlRecClock");
-    if (clk) clk.textContent = fmtTime(rec.elapsedSec);
-
-    const barL = $("tlRecBarL");
-    const barR = $("tlRecBarR");
-    const pkL = $("tlRecPkL");
-    const pkR = $("tlRecPkR");
-    const dbL = $("tlRecDbL");
-    const dbR = $("tlRecDbR");
-    if (barL) barL.style.width = `${Math.round(rec.levelL * 100)}%`;
-    if (barR) barR.style.width = `${Math.round(rec.levelR * 100)}%`;
-    if (pkL) pkL.style.left = `${Math.min(98, Math.round(rec.peakHoldL * 100))}%`;
-    if (pkR) pkR.style.left = `${Math.min(98, Math.round(rec.peakHoldR * 100))}%`;
-    if (dbL) dbL.textContent = rec.levelL > 0.02 ? `${(20 * Math.log10(rec.levelL)).toFixed(1)}` : "-∞";
-    if (dbR) dbR.textContent = rec.levelR > 0.02 ? `${(20 * Math.log10(rec.levelR)).toFixed(1)}` : "-∞";
-
-    const pTime = $("tlPlyTime");
-    if (pTime && cue) pTime.textContent = `${fmtTime(ply.posSec)} / ${cue.dur}`;
-
-    const pct = ply.durSec > 0 ? clamp((ply.posSec / ply.durSec) * 100, 0, 100) : 0;
-    const pFill = $("tlPlyFill");
-    const pDot = $("tlPlyDot");
-    if (pFill) pFill.style.width = `${pct.toFixed(1)}%`;
-    if (pDot) pDot.style.left = `${pct.toFixed(1)}%`;
+    startToolsAnimLoop();
   }
 
   function handleAction(el) {
@@ -773,285 +885,241 @@
     const id = el.dataset.id;
     if (!act) return;
 
-    const rec = T.recorder;
-    const ply = T.player;
-    const sg = T.siggen;
-    const fb = T.feedback;
-    const cab = T.cable;
+    const rta = T.rta, fb = T.feedback, sg = T.siggen, rec = T.recorder, ply = T.player, cab = T.cable;
 
     switch (act) {
-      case "rec-arm":
-        rec.armed = !rec.armed;
-        break;
-      case "rec-start":
-        if (!rec.armed) rec.armed = true;
-        rec.state = "recording";
-        break;
-      case "rec-pause":
-        if (rec.state === "recording") rec.state = "paused";
-        else if (rec.state === "paused") rec.state = "recording";
-        break;
-      case "rec-stop": {
-        if (rec.elapsedSec > 0) {
-          const newId = "rec-" + Date.now();
-          rec.tracks.unshift({
-            id: newId,
-            name: `Take_${String(rec.tracks.length + 1).padStart(2, "0")}_${rec.source.split(" ")[0]}`,
-            date: "Simdi",
-            dur: fmtTime(rec.elapsedSec),
-            size: `${Math.max(12, Math.round(rec.elapsedSec * 0.28))} MB`,
-            fmt: rec.format.split(" / ")[0],
-            tag: "CANLI"
-          });
-          rec.selectedId = newId;
-          rec.freeGb = Math.max(4.0, +(rec.freeGb - 0.3).toFixed(1));
-        }
-        rec.state = "stopped";
-        rec.elapsedSec = 0;
-        break;
-      }
-      case "rec-mark":
-        rec.clips += 1;
-        break;
-      case "rec-src":
-        rec.source = val;
-        break;
-      case "rec-fmt":
-        rec.format = val;
-        break;
-      case "rec-filter":
-        rec.filter = val;
-        break;
-      case "rec-select":
-        rec.selectedId = id;
-        break;
-      case "take-load": {
-        const tr = getSelectedTrack();
-        if (tr) {
-          const cueId = "cue-take-" + tr.id;
-          if (!ply.cues.some((c) => c.id === cueId)) {
-            ply.cues.unshift({
-              id: cueId,
-              title: `${tr.name}.wav`,
-              dur: tr.dur,
-              sec: 120,
-              fmt: "WAV",
-              url: ""
-            });
-          }
-          ply.activeCueId = cueId;
-          ply.posSec = 0;
-          ply.playing = true;
-          syncMediaPlayback();
-        }
-        break;
-      }
-      case "take-del": {
-        if (rec.tracks.length > 1) {
-          rec.tracks = rec.tracks.filter((t) => t.id !== rec.selectedId);
-          rec.selectedId = rec.tracks[0].id;
-        }
-        break;
-      }
-      case "ply-safe":
-        ply.ceremonySafe = !ply.ceremonySafe;
-        if (ply.ceremonySafe) {
-          ply.loop = false;
-          ply.autoplayNext = false;
-          ply.gainDb = -3.0;
-        }
-        break;
-      case "ply-safe-mic":
-        ply.autoMutePodium = !ply.autoMutePodium;
-        break;
-      case "ply-srcmode":
-        ply.sourceMode = val;
-        syncMediaPlayback();
-        break;
-      case "ply-pick-file": {
-        const inp = $("tlLocalFileInput");
-        if (inp) inp.click();
-        return;
-      }
-      case "ply-toggle":
-        ply.playing = !ply.playing;
-        syncMediaPlayback();
-        break;
-      case "ply-stop":
-        ply.playing = false;
-        ply.posSec = 0;
-        if (mediaEl.src) mediaEl.currentTime = 0;
-        syncMediaPlayback();
-        break;
-      case "ply-prev": {
-        if (ply.ceremonySafe) break;
-        const idx = ply.cues.findIndex((c) => c.id === ply.activeCueId);
-        const prevIdx = (idx - 1 + ply.cues.length) % ply.cues.length;
-        ply.activeCueId = ply.cues[prevIdx].id;
-        ply.posSec = 0;
-        syncMediaPlayback();
-        break;
-      }
-      case "ply-next": {
-        if (ply.ceremonySafe) break;
-        const idx = ply.cues.findIndex((c) => c.id === ply.activeCueId);
-        const nextIdx = (idx + 1) % ply.cues.length;
-        ply.activeCueId = ply.cues[nextIdx].id;
-        ply.posSec = 0;
-        syncMediaPlayback();
-        break;
-      }
-      case "ply-select":
-        if (ply.ceremonySafe) break;
-        ply.activeCueId = id;
-        ply.posSec = 0;
-        ply.playing = true;
-        syncMediaPlayback();
-        break;
-      case "ply-loop":
-        if (!ply.ceremonySafe) ply.loop = !ply.loop;
-        break;
-      case "ply-auto":
-        if (!ply.ceremonySafe) ply.autoplayNext = !ply.autoplayNext;
-        break;
-      case "ply-gain": {
-        if (ply.ceremonySafe) break;
-        const d = Number(el.dataset.d || 0);
-        ply.gainDb = clamp(ply.gainDb + d, -24, 12);
-        syncMediaPlayback();
-        break;
-      }
-      case "ply-target":
-        ply.target = val;
-        break;
-      case "sg-toggle":
-        sg.on = !sg.on;
-        syncWebAudioSigGen();
-        break;
-      case "sg-wave":
-        sg.wave = val;
-        syncWebAudioSigGen();
-        break;
-      case "sg-dest":
-        sg.target = val;
-        if (NG.MixerBridge && typeof NG.MixerBridge.setOscillator === "function") {
-          NG.MixerBridge.setOscillator({ target: sg.target });
-        }
-        break;
-      case "sg-hz":
-        sg.freqHz = clamp(Number(val) || 1000, 20, 20000);
-        if (sg.wave === "PINK" || sg.wave === "WHITE") sg.wave = "SINE";
-        syncWebAudioSigGen();
-        break;
-      case "sg-nudge-hz": {
-        const d = Number(el.dataset.d || 0);
-        sg.freqHz = clamp(sg.freqHz + d, 20, 20000);
-        if (sg.wave === "PINK" || sg.wave === "WHITE") sg.wave = "SINE";
-        syncWebAudioSigGen();
-        break;
-      }
-      case "sg-nudge-db": {
-        const d = Number(el.dataset.d || 0);
-        sg.levelDbfs = clamp(sg.levelDbfs + d, -60, 0);
-        syncWebAudioSigGen();
-        break;
-      }
-      case "sg-preset":
-        sg.wave = el.dataset.wave || "SINE";
-        sg.freqHz = Number(el.dataset.hz || 1000);
-        sg.levelDbfs = Number(el.dataset.db || -20);
-        sg.on = true;
-        syncWebAudioSigGen();
-        break;
+      /* RTA & AFS */
+      case "rta-speed": rta.speed = val; break;
+      case "rta-pkhold": rta.peakHold = !rta.peakHold; break;
+      case "rta-freeze": rta.freeze = !rta.freeze; break;
       case "fb-toggle":
         fb.enabled = !fb.enabled;
-        if (NG.MixerBridge && NG.MixerBridge.setAfsLrEq) NG.MixerBridge.setAfsLrEq(fb.enabled, fb.filters);
+        pushAfsToConsole();
         break;
-      case "fb-mode":
-        fb.mode = val;
-        break;
-      case "fb-learn":
-        fb.autoLearn = !fb.autoLearn;
-        if (fb.autoLearn) {
-          const empty = fb.filters.find((f) => !f.active);
-          if (empty) {
-            empty.active = true;
-            empty.hz = [310, 820, 1450, 2680, 4120, 5600][Math.floor(Math.random() * 6)];
-            empty.q = 16;
-            empty.gain = fb.stepDb;
-            fb.selectedSlot = empty.id;
-          }
-          if (NG.MixerBridge && NG.MixerBridge.setAfsLrEq) NG.MixerBridge.setAfsLrEq(fb.enabled, fb.filters);
-        }
-        break;
-      case "fb-clear":
-        fb.filters.forEach((f) => {
-          if (!f.locked) {
-            f.active = false;
-            f.hz = 0;
-            f.gain = 0;
-          }
-        });
-        if (NG.MixerBridge && NG.MixerBridge.setAfsLrEq) NG.MixerBridge.setAfsLrEq(fb.enabled, fb.filters);
+      case "fb-target":
+        fb.target = val;
+        pushAfsToConsole();
         break;
       case "fb-sel":
         fb.selectedSlot = Number(id);
         break;
       case "fb-lock": {
-        const target = fb.filters.find((f) => f.id === Number(id));
-        if (target) target.locked = !target.locked;
+        const f = fb.filters.find(x => x.id === Number(id));
+        if (f) f.locked = !f.locked;
         break;
       }
-      case "fb-notch-add": {
-        const empty = fb.filters.find((f) => !f.active) || fb.filters.find((f) => !f.locked);
-        if (empty) {
-          empty.active = true;
-          empty.hz = 500 + ((empty.id * 470) % 4500);
-          empty.q = 16;
-          empty.gain = fb.stepDb;
-          fb.selectedSlot = empty.id;
-          if (NG.MixerBridge && NG.MixerBridge.setAfsLrEq) NG.MixerBridge.setAfsLrEq(fb.enabled, fb.filters);
+      case "fb-gain-step": {
+        const f = fb.filters.find(x => x.id === fb.selectedSlot);
+        if (f && f.active) {
+          f.gain = clamp(f.gain + Number(el.dataset.d || 0), -15, 0);
+          pushAfsToConsole();
         }
         break;
       }
-      case "cab-type":
-        cab.type = val;
+      case "fb-del-one": {
+        const f = fb.filters.find(x => x.id === Number(id));
+        if (f && !f.locked) { f.active = false; f.hz = 0; f.gain = 0; pushAfsToConsole(); }
         break;
-      case "cab-pin-tap": {
-        const idx = Number(el.dataset.idx || 0);
-        cab.selectedPin = idx;
-        const p = cab.pins[idx];
-        if (p && p.state === "SHORT") {
-          p.state = "PASS";
-          p.ohm = "0.2 Ω";
+      }
+      case "fb-cut-peak": {
+        const slot = fb.filters.find(f => !f.active) || fb.filters.find(f => !f.locked);
+        if (slot) {
+          slot.active = true;
+          slot.hz = Math.round(rta.lastPeakHz || 1920);
+          slot.q = 10.0;
+          slot.gain = fb.stepDb;
+          fb.selectedSlot = slot.id;
+          fb.enabled = true;
+          pushAfsToConsole();
         }
         break;
       }
-      case "cab-test":
-        cab.testing = true;
-        cab.pins.forEach((p, idx) => {
-          p.state = idx === 3 ? "OPEN" : "PASS";
-          p.ohm = idx === 3 ? ">20 MΩ" : "0.2 Ω";
-        });
-        setTimeout(() => {
-          cab.testing = false;
-          const app = $("app");
-          if (app && app.dataset.screen === "tools") renderToolsScreen();
-        }, 350);
+      case "fb-clear":
+        fb.filters.forEach(f => { if (!f.locked) { f.active = false; f.hz = 0; f.gain = 0; } });
+        pushAfsToConsole();
         break;
-      case "cab-sim-fault":
-        cab.pins[2].state = "SHORT";
-        cab.pins[2].ohm = "0.0 Ω (GND)";
-        cab.selectedPin = 2;
+
+      /* SIG GEN */
+      case "sg-toggle": sg.on = !sg.on; syncSigGen(); break;
+      case "sg-wave": sg.wave = val; syncSigGen(); break;
+      case "sg-outmode": sg.outMode = val; syncSigGen(); break;
+      case "sg-dest": sg.target = val; syncSigGen(); break;
+      case "sg-hz":
+        sg.freqHz = clamp(Number(val) || 1000, 20, 20000);
+        if (sg.wave === "PINK" || sg.wave === "WHITE" || sg.wave === "SWEEP") sg.wave = "SINE";
+        syncSigGen();
         break;
-      case "tl-panic-mute":
-        sg.on = false;
-        ply.playing = false;
-        syncWebAudioSigGen();
-        syncMediaPlayback();
-        if (NG.G) NG.G.mmute = true;
-        if (NG.MixerBridge) NG.MixerBridge.setLrMute(true);
+      case "sg-nudge-db":
+        sg.levelDbfs = clamp(sg.levelDbfs + Number(el.dataset.d || 0), -60, 0);
+        syncSigGen();
+        break;
+      case "sg-preset":
+        sg.wave = el.dataset.wave || "SINE";
+        sg.freqHz = Number(el.dataset.hz || 1000);
+        sg.levelDbfs = Number(el.dataset.db || -20);
+        sg.on = true;
+        syncSigGen();
+        break;
+
+      /* PLAYER & TÖREN KİLİDİ & 18-CH VIRTUAL SOUNDCHECK */
+      case "ply-safe": {
+        const now = Date.now();
+        if (ply.ceremonySafe && ply.playing) {
+          if (now >= (ply.armUnlockUntil || 0)) {
+            ply.armUnlockUntil = now + 2600;
+            setTimeout(() => { if ($("app") && $("app").dataset.screen === "tools") renderToolsScreen(); }, 2700);
+            break;
+          }
+          ply.armUnlockUntil = 0;
+        }
+        ply.ceremonySafe = !ply.ceremonySafe;
+        ply.armStopUntil = 0;
+        if (ply.ceremonySafe) { ply.loop = false; ply.autoplayNext = false; ply.gainDb = -3.0; }
+        break;
+      }
+      case "ply-safe-mic": ply.autoMutePodium = !ply.autoMutePodium; break;
+      case "ply-restore-tog": ply.autoRestoreMics = !ply.autoRestoreMics; break;
+      case "ply-mutech": {
+        const ci = clamp(Number(val) | 0, 0, 15);
+        if (!Array.isArray(ply.muteChannels)) ply.muteChannels = [];
+        const pos = ply.muteChannels.indexOf(ci);
+        if (pos >= 0) ply.muteChannels.splice(pos, 1);
+        else ply.muteChannels.push(ci);
+        ply.muteChannels.sort((a, b) => a - b);
+        break;
+      }
+      case "ply-mutech-preset": {
+        if (val === "mics") ply.muteChannels = [0, 1, 2, 3];
+        else if (val === "all") ply.muteChannels = Array.from({ length: 16 }, (_, i) => i);
+        else ply.muteChannels = [];
+        break;
+      }
+      case "vsc-all": {
+        const now = Date.now();
+        if (ply.armVscMode !== val || now >= (ply.armVscUntil || 0)) {
+          ply.armVscMode = val;
+          ply.armVscUntil = now + 3000;
+          setTimeout(() => { if ($("app") && $("app").dataset.screen === "tools") renderToolsScreen(); }, 3100);
+          break;
+        }
+        ply.armVscMode = "";
+        ply.armVscUntil = 0;
+        const isUsb = val === "usb";
+        if (Array.isArray(S.ch)) S.ch.forEach(c => { c.src = isUsb ? "USB B" : "LOCAL XLR"; });
+        if (NG.MixerBridge && typeof NG.MixerBridge.setAllChannelsInputSource === "function") {
+          NG.MixerBridge.setAllChannelsInputSource(isUsb);
+        }
         if (typeof NG.renderAll === "function") NG.renderAll();
+        break;
+      }
+      case "ply-srcmode": ply.sourceMode = val; break;
+      case "ply-pick-file": { const inp = $("tlLocalFileInput"); if (inp) inp.click(); return; }
+      case "ply-toggle-url": ply.showUrlBox = !ply.showUrlBox; break;
+      case "ply-add-url": {
+        const inp = $("tlNetUrlIn");
+        const url = (inp ? inp.value : "").trim();
+        if (url && /^https?:\/\//i.test(url)) {
+          const fname = decodeURIComponent(url.split("/").pop().split("?")[0] || "Ag_Ses_Akisi");
+          const newId = "cue-net-" + Date.now();
+          ply.cues.unshift({ id: newId, title: fname, dur: "--:--", sec: 180, fmt: "HTTP", src: "NETWORK", url });
+          ply.activeCueId = newId;
+          ply.sourceMode = "NETWORK";
+          ply.showUrlBox = false;
+          ply.urlDraft = "";
+        }
+        break;
+      }
+      case "ply-toggle":
+        if (ply.ceremonySafe && ply.playing) break; // Tören kilidi: çalarken el çarpmasıyla pause engelli
+        ply.playing = !ply.playing;
+        ply.armStopUntil = 0;
+        syncMediaPlayback();
+        break;
+      case "ply-stop": {
+        const now = Date.now();
+        if (ply.ceremonySafe && ply.playing) {
+          if (now >= (ply.armStopUntil || 0)) {
+            ply.armStopUntil = now + 2600;
+            setTimeout(() => { if ($("app") && $("app").dataset.screen === "tools") renderToolsScreen(); }, 2700);
+            break;
+          }
+        }
+        ply.armStopUntil = 0;
+        ply.armUnlockUntil = 0;
+        ply.playing = false;
+        ply.posSec = 0;
+        if (mediaEl.src) mediaEl.currentTime = 0;
+        syncMediaPlayback();
+        break;
+      }
+      case "ply-prev": {
+        if (ply.ceremonySafe) break;
+        const idx = ply.cues.findIndex(c => c.id === ply.activeCueId);
+        ply.activeCueId = ply.cues[(idx - 1 + ply.cues.length) % ply.cues.length].id;
+        ply.posSec = 0; syncMediaPlayback();
+        break;
+      }
+      case "ply-next": {
+        if (ply.ceremonySafe) break;
+        const idx = ply.cues.findIndex(c => c.id === ply.activeCueId);
+        ply.activeCueId = ply.cues[(idx + 1) % ply.cues.length].id;
+        ply.posSec = 0; syncMediaPlayback();
+        break;
+      }
+      case "ply-select":
+        if (ply.ceremonySafe) break;
+        ply.activeCueId = id; ply.posSec = 0; ply.playing = true; syncMediaPlayback();
+        break;
+      case "ply-loop": if (!ply.ceremonySafe) ply.loop = !ply.loop; break;
+      case "ply-auto": if (!ply.ceremonySafe) ply.autoplayNext = !ply.autoplayNext; break;
+      case "ply-gain":
+        if (!ply.ceremonySafe) { ply.gainDb = clamp(ply.gainDb + Number(el.dataset.d || 0), -24, 12); syncMediaPlayback(); }
+        break;
+      case "rec-start": startRealOrSimRecord(); return;
+      case "rec-stop": stopAndSaveRecord(); return;
+      case "rec-select": rec.selectedId = id; break;
+      case "take-load": {
+        const tr = getSelectedTrack();
+        if (tr) {
+          const cid = "cue-take-" + tr.id;
+          if (!ply.cues.some(c => c.id === cid)) {
+            ply.cues.unshift({ id: cid, title: tr.name + "." + (tr.fmt || "webm").toLowerCase(), dur: tr.dur, sec: 120, fmt: tr.fmt, src: "LOCAL", url: tr.url || "" });
+          }
+          ply.activeCueId = cid; ply.posSec = 0; ply.playing = true; syncMediaPlayback();
+        }
+        break;
+      }
+      case "take-del":
+        if (rec.tracks.length > 1) { rec.tracks = rec.tracks.filter(t => t.id !== rec.selectedId); rec.selectedId = rec.tracks[0].id; }
+        break;
+
+      /* LOOPBACK HAT / KABLO */
+      case "cab-type": cab.type = val; break;
+      case "cab-dest":
+        cab.outDest = val;
+        if (cab.loopActive && NG.MixerBridge && NG.MixerBridge.setOscillator) {
+          NG.MixerBridge.setOscillator({ on: true, wave: "SINE", freqHz: 1000, levelDbfs: -20, target: cab.outDest });
+        }
+        break;
+      case "cab-loop-toggle":
+        cab.loopActive = !cab.loopActive;
+        if (NG.MixerBridge && NG.MixerBridge.setOscillator) {
+          NG.MixerBridge.setOscillator({ on: cab.loopActive, wave: "SINE", freqHz: 1000, levelDbfs: -20, target: cab.outDest });
+        }
+        break;
+
+      /* TOOLS TEST / SES DURDUR (MAIN LR'ye dokunmaz; Tören Kilidi açıkken marşı kesmez) */
+      case "tl-stop-tools":
+        sg.on = false;
+        cab.loopActive = false;
+        syncSigGen();
+        if (NG.MixerBridge && NG.MixerBridge.setOscillator) NG.MixerBridge.setOscillator({ on: false });
+        if (!ply.ceremonySafe) {
+          ply.playing = false;
+          ply.posSec = 0;
+          if (mediaEl.src) mediaEl.currentTime = 0;
+          syncMediaPlayback();
+        }
         break;
     }
 
@@ -1061,43 +1129,30 @@
   function bindToolsEvents() {
     const host = $("toolsScreen");
     if (!host) return;
+    host.querySelectorAll("[data-tltab]").forEach(btn => btn.addEventListener("click", () => {
+      T.activeTab = btn.dataset.tltab;
+      renderToolsScreen();
+    }));
+    host.querySelectorAll("[data-tlact]").forEach(el => el.addEventListener("click", e => {
+      e.stopPropagation();
+      handleAction(el);
+    }));
 
-    host.querySelectorAll("[data-tltab]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        T.activeTab = btn.dataset.tltab;
-        renderToolsScreen();
-      });
-    });
+    const podSel = $("tlPodiumChSel");
+    if (podSel) podSel.addEventListener("change", () => { T.player.podiumCh = +podSel.value || 1; });
 
-    host.querySelectorAll("[data-tlact]").forEach((el) => {
-      el.addEventListener("click", (e) => {
-        e.stopPropagation();
-        handleAction(el);
-      });
-    });
+    const cabSel = $("tlCabInCh");
+    if (cabSel) cabSel.addEventListener("change", () => { T.cable.inCh = +cabSel.value || 0; renderToolsScreen(); });
 
     const fileInp = $("tlLocalFileInput");
     if (fileInp) {
-      fileInp.addEventListener("change", (e) => {
-        const files = Array.from(e.target.files || []);
-        if (!files.length) return;
-        files.forEach((f, idx) => {
+      fileInp.addEventListener("change", e => {
+        Array.from(e.target.files || []).forEach((f, idx) => {
           const url = URL.createObjectURL(f);
           const ext = (f.name.split(".").pop() || "AUDIO").toUpperCase();
-          const newCueId = "cue-local-" + Date.now() + "-" + idx;
-          T.player.cues.unshift({
-            id: newCueId,
-            title: f.name,
-            dur: "--:--",
-            sec: 180,
-            fmt: ext,
-            url
-          });
-          if (idx === 0 && !T.player.ceremonySafe) {
-            T.player.activeCueId = newCueId;
-            T.player.posSec = 0;
-            T.player.playing = true;
-          }
+          const newId = "cue-loc-" + Date.now() + "-" + idx;
+          T.player.cues.unshift({ id: newId, title: f.name, dur: "--:--", sec: 180, fmt: ext, src: "LOCAL", url });
+          if (idx === 0 && !T.player.ceremonySafe) { T.player.activeCueId = newId; T.player.posSec = 0; T.player.playing = true; }
         });
         syncMediaPlayback();
         renderToolsScreen();
@@ -1107,37 +1162,32 @@
     const freqSl = $("tlSgFreqSlider");
     if (freqSl) {
       freqSl.addEventListener("input", () => {
-        T.siggen.freqHz = Number(freqSl.value);
-        const fVal = $("tlSgFreqVal");
-        if (fVal && T.siggen.wave !== "PINK" && T.siggen.wave !== "WHITE") {
-          fVal.textContent = T.siggen.freqHz >= 1000
-            ? `${(T.siggen.freqHz / 1000).toFixed(2)} kHz`
-            : `${Math.round(T.siggen.freqHz)} Hz`;
+        T.siggen.freqHz = logPosToHz(+freqSl.value);
+        const fv = $("tlSgFreqVal");
+        if (fv && T.siggen.wave !== "PINK" && T.siggen.wave !== "WHITE") fv.textContent = fmtHz(T.siggen.freqHz);
+        if (activeNode && activeNode.frequency && audioCtx) activeNode.frequency.setTargetAtTime(T.siggen.freqHz, audioCtx.currentTime, 0.02);
+        if ((T.siggen.outMode === "XR18" || T.siggen.outMode === "BOTH") && NG.MixerBridge && NG.MixerBridge.setOscillator) {
+          NG.MixerBridge.setOscillator({ freqHz: T.siggen.freqHz });
         }
-        if (activeNode && activeNode.frequency && audioCtx) {
-          activeNode.frequency.setTargetAtTime(T.siggen.freqHz, audioCtx.currentTime, 0.02);
-        }
-        if (NG.MixerBridge && NG.MixerBridge.setOscillator) NG.MixerBridge.setOscillator({ freqHz: T.siggen.freqHz });
       });
     }
 
     const lvlSl = $("tlSgLvlSlider");
     if (lvlSl) {
       lvlSl.addEventListener("input", () => {
-        T.siggen.levelDbfs = Number(lvlSl.value);
-        const lVal = $("tlSgLvlVal");
-        if (lVal) lVal.textContent = `${T.siggen.levelDbfs} dBFS`;
-        if (gainNode && audioCtx) {
-          const linearGain = Math.pow(10, T.siggen.levelDbfs / 20) * 0.35;
-          gainNode.gain.setTargetAtTime(linearGain, audioCtx.currentTime, 0.02);
+        T.siggen.levelDbfs = +lvlSl.value;
+        const lv = $("tlSgLvlVal");
+        if (lv) lv.textContent = `${T.siggen.levelDbfs} dBFS`;
+        if (gainNode && audioCtx) gainNode.gain.setTargetAtTime(Math.pow(10, T.siggen.levelDbfs / 20) * 0.32, audioCtx.currentTime, 0.02);
+        if ((T.siggen.outMode === "XR18" || T.siggen.outMode === "BOTH") && NG.MixerBridge && NG.MixerBridge.setOscillator) {
+          NG.MixerBridge.setOscillator({ levelDbfs: T.siggen.levelDbfs });
         }
-        if (NG.MixerBridge && NG.MixerBridge.setOscillator) NG.MixerBridge.setOscillator({ levelDbfs: T.siggen.levelDbfs });
       });
     }
 
     const seek = $("tlPlySeek");
     if (seek) {
-      seek.addEventListener("click", (e) => {
+      seek.addEventListener("click", e => {
         if (T.player.ceremonySafe) return;
         const rect = seek.getBoundingClientRect();
         if (!rect.width) return;
@@ -1145,54 +1195,203 @@
         const cue = getActiveCue();
         T.player.durSec = cue ? cue.sec : 160;
         T.player.posSec = Math.round(ratio * T.player.durSec);
-        if (mediaEl.src && isFinite(mediaEl.duration)) {
-          mediaEl.currentTime = ratio * mediaEl.duration;
-        }
-        updateLiveUi();
+        if (mediaEl.src && isFinite(mediaEl.duration)) mediaEl.currentTime = ratio * mediaEl.duration;
+        updateLiveDom();
       });
     }
   }
 
-  setInterval(() => {
-    const rec = T.recorder;
-    const ply = T.player;
-    const cue = getActiveCue();
+  /* ---------------- 60fps Canlı RTA, SigGen Dalga & Loopback Animasyon Motoru ---------------- */
+  let animRaf = 0;
+  const RTA_N = 64;
+  const rtaCur = new Float32Array(RTA_N).fill(0.05);
+  const rtaPeak = new Float32Array(RTA_N).fill(0.05);
 
-    if (rec.state === "recording") {
-      rec.elapsedSec += 1;
-      rec.levelL = clamp(0.45 + Math.random() * 0.42, 0.05, 0.96);
-      rec.levelR = clamp(0.42 + Math.random() * 0.45, 0.05, 0.96);
-      rec.peakHoldL = Math.max(rec.peakHoldL * 0.96, rec.levelL);
-      rec.peakHoldR = Math.max(rec.peakHoldR * 0.96, rec.levelR);
-      if (rec.levelL > 0.93 || rec.levelR > 0.93) rec.clips += 1;
-    } else if (rec.state === "stopped") {
-      rec.levelL = Math.max(0.03, rec.levelL * 0.75);
-      rec.levelR = Math.max(0.03, rec.levelR * 0.75);
+  function prepCanvas(cv) {
+    const r = cv.getBoundingClientRect();
+    if (r.width < 10 || r.height < 10) return null;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    const ctx = cv.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx, W: r.width, H: r.height };
+  }
+
+  function startToolsAnimLoop() {
+    if (animRaf) return;
+    const step = (now) => {
+      animRaf = requestAnimationFrame(step);
+      const app = $("app");
+      if (!app || app.dataset.screen !== "tools") return;
+      const t = now * 0.001;
+
+      const rtaCv = $("tlRtaCanvas");
+      if (rtaCv) drawRtaCanvas(rtaCv, t);
+
+      const sgCv = $("tlSgWaveCanvas");
+      if (sgCv) drawSigGenWave(sgCv, t);
+    };
+    animRaf = requestAnimationFrame(step);
+  }
+
+  function drawRtaCanvas(cv, t) {
+    const g = prepCanvas(cv);
+    if (!g) return;
+    const { ctx, W, H } = g;
+    const rta = T.rta, fb = T.feedback;
+
+    ctx.clearRect(0, 0, W, H);
+    // Yatay dB ızgarası
+    ctx.strokeStyle = "rgba(32, 52, 74, 0.5)";
+    ctx.lineWidth = 1;
+    for (let i = 1; i < 5; i++) {
+      const y = (H / 5) * i;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
     }
 
-    if (ply.playing && (!cue || !cue.url || ply.sourceMode === "MIXER PC (OSC)")) {
-      ply.durSec = cue ? cue.sec : 160;
-      ply.posSec += 1;
-      if (ply.posSec >= ply.durSec) {
-        if (ply.ceremonySafe) {
-          ply.playing = false;
-          ply.posSec = 0;
-          applyCeremonyMicHook(false);
-          renderToolsScreen();
-        } else if (ply.loop) {
-          ply.posSec = 0;
-        } else if (ply.autoplayNext) {
-          const idx = ply.cues.findIndex((c) => c.id === ply.activeCueId);
-          ply.activeCueId = ply.cues[(idx + 1) % ply.cues.length].id;
-          ply.posSec = 0;
+    const br = NG.MixerBridge;
+    const lm = (br && br.mode === "udp" && br.connected && br.meters && br.meters.live) ? br.meters : null;
+    const smooth = rta.speed === "AVG" ? 0.14 : 0.42;
+
+    let maxV = 0, maxI = 28;
+    for (let i = 0; i < RTA_N; i++) {
+      const f = 20 * Math.pow(1000, i / (RTA_N - 1));
+      if (!rta.freeze) {
+        let tgt = 0;
+        if (lm) {
+          const ri = Math.min(99, Math.floor((i / RTA_N) * 100));
+          tgt = clamp((lm.rta[ri] + 75) / 70, 0.02, 0.96);
         } else {
-          ply.playing = false;
-          ply.posSec = ply.durSec;
+          // Gerçekçi sahne spektrumu + hafif 1.9kHz / 3.4kHz tepe simülasyonu
+          const bell = Math.exp(-Math.pow((i - 26) / 17, 2)) * 0.52 + 0.12;
+          const ring = Math.exp(-Math.pow((i - 42) / 1.4, 2)) * (0.28 + 0.12 * Math.sin(t * 2.2));
+          tgt = clamp(bell + ring + 0.12 * Math.sin(t * 4.1 + i * 0.5) + 0.07 * Math.cos(t * 7.3 + i * 1.1), 0.04, 0.95);
         }
+        // Aktif AFS notch filtreleri spektrumda gerçekten keser
+        if (fb.enabled) {
+          fb.filters.forEach(flt => {
+            if (!flt.active || !flt.hz) return;
+            const oct = Math.log2(f / flt.hz);
+            const cut = Math.exp(-0.5 * Math.pow(oct / (1 / Math.max(4, flt.q || 10)), 2)) * (Math.abs(flt.gain) / 28);
+            tgt = Math.max(0.03, tgt - cut);
+          });
+        }
+        rtaCur[i] += (tgt - rtaCur[i]) * smooth;
+        if (rtaCur[i] > rtaPeak[i]) rtaPeak[i] = rtaCur[i];
+        else rtaPeak[i] = Math.max(rtaCur[i], rtaPeak[i] - (rta.peakHold ? 0.0025 : 0.04));
+      }
+      if (rtaCur[i] > maxV) { maxV = rtaCur[i]; maxI = i; }
+    }
+
+    const bw = W / RTA_N;
+    for (let i = 0; i < RTA_N; i++) {
+      const v = rtaCur[i];
+      const bh = v * (H - 14);
+      const x = i * bw + 1;
+      const w = Math.max(2, bw - 2);
+      ctx.fillStyle = i === maxI ? "#ff4757" : (v > 0.72 ? "#ff9f1c" : "#1ec8ffaa");
+      ctx.fillRect(x, H - bh, w, bh);
+      if (rta.peakHold) {
+        const py = H - rtaPeak[i] * (H - 14);
+        ctx.fillStyle = i === maxI ? "#ff9aa2" : "#ffe082";
+        ctx.fillRect(x, py - 2, w, 2);
       }
     }
 
-    updateLiveUi();
+    // Aktif 6-Bant AFS Notch Eğrisi (Kırmızı bindirme)
+    if (fb.enabled) {
+      ctx.beginPath();
+      for (let x = 0; x <= W; x += 3) {
+        const f = 20 * Math.pow(1000, x / W);
+        let notchDb = 0;
+        fb.filters.forEach(flt => {
+          if (!flt.active || !flt.hz) return;
+          const oct = Math.log2(f / flt.hz);
+          notchDb += flt.gain * Math.exp(-0.5 * Math.pow(oct / (1 / Math.max(4, flt.q || 10)), 2));
+        });
+        const y = 18 - (notchDb / 15) * (H * 0.42);
+        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = "#ff5460";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    rta.lastPeakHz = Math.round(20 * Math.pow(1000, maxI / (RTA_N - 1)));
+    rta.lastPeakDb = -60 + maxV * 58;
+    const pill = $("tlRtaPeakPill");
+    if (pill) pill.textContent = `PEAK: ${fmtHz(rta.lastPeakHz)} (${rta.lastPeakDb.toFixed(1)} dB)`;
+  }
+
+  function drawSigGenWave(cv, t) {
+    const g = prepCanvas(cv);
+    if (!g) return;
+    const { ctx, W, H } = g;
+    const sg = T.siggen;
+    ctx.clearRect(0, 0, W, H);
+    ctx.strokeStyle = "rgba(32, 52, 74, 0.5)";
+    ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke();
+
+    const amp = sg.on ? clamp((sg.levelDbfs + 60) / 60, 0.12, 1) * (H * 0.4) : 2;
+    ctx.beginPath();
+    for (let x = 0; x <= W; x += 2) {
+      let y = H / 2;
+      if (sg.on) {
+        if (sg.wave === "PINK" || sg.wave === "WHITE") {
+          const n = Math.sin(x * 0.9 + t * 40) * Math.cos(x * 2.1 - t * 27);
+          y = H / 2 + n * amp * (sg.wave === "PINK" ? 0.78 : 0.95);
+        } else {
+          const cyc = clamp(Math.log10(Math.max(20, sg.freqHz)) * 2.2, 1.5, 10);
+          y = H / 2 + Math.sin((x / W) * Math.PI * 2 * cyc - t * 8) * amp;
+        }
+      }
+      if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = sg.on ? "#2ee673" : "#3a526b";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  function updateLiveDom() {
+    const app = $("app");
+    if (!app || app.dataset.screen !== "tools") return;
+    const rec = T.recorder, ply = T.player, cue = getActiveCue();
+    if ($("tlRecClock")) $("tlRecClock").textContent = fmtTime(rec.elapsedSec);
+    if ($("tlRecBarL")) $("tlRecBarL").style.width = `${Math.round(rec.levelL * 100)}%`;
+    if ($("tlRecBarR")) $("tlRecBarR").style.width = `${Math.round(rec.levelR * 100)}%`;
+    if ($("tlRecPkL")) $("tlRecPkL").style.left = `${Math.min(98, Math.round(rec.peakHoldL * 100))}%`;
+    if ($("tlRecPkR")) $("tlRecPkR").style.left = `${Math.min(98, Math.round(rec.peakHoldR * 100))}%`;
+    if ($("tlRecDbL")) $("tlRecDbL").textContent = rec.levelL > 0.02 ? (20 * Math.log10(rec.levelL)).toFixed(1) : "-∞";
+    if ($("tlRecDbR")) $("tlRecDbR").textContent = rec.levelR > 0.02 ? (20 * Math.log10(rec.levelR)).toFixed(1) : "-∞";
+    if ($("tlPlyTime") && cue) $("tlPlyTime").textContent = `${fmtTime(ply.posSec)} / ${cue.dur}`;
+    const pct = ply.durSec > 0 ? clamp((ply.posSec / ply.durSec) * 100, 0, 100) : 0;
+    if ($("tlPlyFill")) $("tlPlyFill").style.width = `${pct.toFixed(1)}%`;
+    if ($("tlPlyDot")) $("tlPlyDot").style.left = `${pct.toFixed(1)}%`;
+  }
+
+  setInterval(() => {
+    const rec = T.recorder, ply = T.player, cue = getActiveCue();
+    if (rec.state === "recording") {
+      rec.elapsedSec += 1;
+      rec.levelL = clamp(0.42 + Math.random() * 0.44, 0.05, 0.94);
+      rec.levelR = clamp(0.38 + Math.random() * 0.46, 0.05, 0.94);
+      rec.peakHoldL = Math.max(rec.peakHoldL * 0.95, rec.levelL);
+      rec.peakHoldR = Math.max(rec.peakHoldR * 0.95, rec.levelR);
+    } else {
+      rec.levelL = Math.max(0.03, rec.levelL * 0.72);
+      rec.levelR = Math.max(0.03, rec.levelR * 0.72);
+    }
+    if (ply.playing && (!cue || !cue.url)) {
+      ply.durSec = cue ? cue.sec : 120;
+      ply.posSec += 1;
+      if (ply.posSec >= ply.durSec) {
+        if (ply.ceremonySafe) { ply.playing = false; ply.posSec = 0; applyCeremonyMicHook(false); renderToolsScreen(); }
+        else if (ply.loop) { ply.posSec = 0; }
+        else { ply.playing = false; ply.posSec = ply.durSec; }
+      }
+    }
+    updateLiveDom();
   }, 1000);
 
   NG.renderTools = renderToolsScreen;
@@ -1200,22 +1399,10 @@
   function initToolsObserver() {
     const app = $("app");
     if (!app) return;
-
-    const obs = new MutationObserver(() => {
-      if (app.dataset.screen === "tools") {
-        renderToolsScreen();
-      }
-    });
-    obs.observe(app, { attributes: true, attributeFilter: ["data-screen"] });
-
-    if (app.dataset.screen === "tools") {
-      renderToolsScreen();
-    }
+    new MutationObserver(() => { if (app.dataset.screen === "tools") renderToolsScreen(); })
+      .observe(app, { attributes: true, attributeFilter: ["data-screen"] });
+    if (app.dataset.screen === "tools") renderToolsScreen();
   }
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", initToolsObserver);
-  } else {
-    initToolsObserver();
-  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initToolsObserver);
+  else initToolsObserver();
 })();

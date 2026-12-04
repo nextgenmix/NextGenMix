@@ -80,6 +80,14 @@ NG.MixerBridge = {
   getTrafficLog() {
     return this._trafficLog.slice();
   },
+  clearTrafficLog() {
+    this._trafficLog.length = 0;
+  },
+  pingNow() {
+    const drv = this.getDriver();
+    const cmd = drv && drv.handshakeCmd ? drv.handshakeCmd() : { address: '/xinfo', args: [] };
+    this._sendRaw(cmd.address, cmd.args || []);
+  },
 
   getDriver() {
     return NG.Drivers ? NG.Drivers.get(this.driverId) : null;
@@ -236,6 +244,27 @@ NG.MixerBridge = {
       this.mixerInfo = { ip: this.host, name: 'XR18 (Demo)', model: 'XR18', firmware: 'Demo' };
       this._emitStatus();
       return { ok: true, mode: 'demo', info: this.mixerInfo };
+    }
+
+    // Gerçek Android UDP bağlantısında lisans kontrolü (DEMO mod her zaman açık!)
+    if (NG.License) {
+      if (!NG.License.ready && typeof NG.License.refresh === 'function') {
+        await NG.License.refresh();
+      }
+      if (!NG.License.isValidFor(this.driverId)) {
+        this.connected = false;
+        this.health = 'ERROR';
+        this.healthMsg = `LİSANS GEREKLİ (${NG.License.deviceCode}) · Setup → LİSANS`;
+        this._emitStatus();
+        if (typeof NG.showToast === 'function') {
+          NG.showToast('🔑 Canlı XR18 bağlantısı için lisans kodu girin (Setup → LİSANS)');
+        }
+        if (NG.S && NG.S.settings) {
+          NG.S.settings.activeTab = 'license';
+          if (typeof NG.setScreen === 'function') NG.setScreen('setup');
+        }
+        return { ok: false, error: this.healthMsg, licenseRequired: true };
+      }
     }
 
     // Henüz sürücüsü yazılmamış mikser seçildiyse kullanıcıyı net bilgilendir
@@ -521,7 +550,7 @@ NG.MixerBridge = {
     this._emit('sent', { address, args, demo: this.mode === 'demo' });
   },
 
-  /* ---------------- Kiosk / Yetki Denetimi (Python KioskPolicy ile uyumlu) ---------------- */
+  /* ---------------- Kiosk / Yetki Denetimi (settings.js NG.Access ile tam uyumlu) ---------------- */
   _canSendAddress(address) {
     // Sistem / bağlantı paketlerine her zaman izin ver
     if (!address || address === '/xinfo' || address === '/xremote' || address.startsWith('/meters')) return true;
@@ -530,37 +559,53 @@ NG.MixerBridge = {
     const user = acc.users.find(u => u.id === acc.activeUserId);
     if (!user || user.id === 'u-foh' || user.level === 'ADMIN') return true;
     const perms = user.perms || {};
+    const screens = user.screens || {};
+
+    // AUX IN (/rtn/aux/...) ayrı giriş kanalıdır (17), FX Return değildir!
+    const isAuxIn = address.startsWith('/rtn/aux/');
+    if (isAuxIn) {
+      if (Array.isArray(user.allowedChannels) && !user.allowedChannels.includes(17)) return false;
+      if ((address.includes('/eq/') || address.includes('/dyn/')) && (perms.dspEdit === false || perms.eqDyn === false)) return false;
+      if (address.includes('/config/rtnsw') && screens.routing === false) return false;
+      return true;
+    }
 
     if (address.startsWith('/headamp/') || address.includes('/preamp/')) {
-      if (perms.preamp === false) return false;
+      if (perms.dspEdit === false || perms.gainPhantom === false) return false;
     }
-    if (address.includes('/eq/') || address.includes('/dyn/') || address.includes('/gate/')) {
-      if (perms.processing === false) return false;
+    if (address.includes('/eq/') || address.includes('/dyn/') || address.includes('/gate/') || address.includes('/automix/')) {
+      if (perms.dspEdit === false || perms.eqDyn === false) return false;
     }
     if (address.startsWith('/fx/') || address.startsWith('/rtn/') || address.startsWith('/fxsend/')) {
-      if (perms.fx === false) return false;
+      if (screens.fx === false && perms.mixRail === false && perms.layers === false) return false;
     }
     if (address.startsWith('/routing/') || address.includes('/config/insrc')) {
-      if (perms.routing === false) return false;
+      if (screens.routing === false && screens.tools === false) return false;
     }
     if (address.startsWith('/-snap/')) {
-      if (perms.scenes === false) return false;
+      if (screens.scenes === false) return false;
+    }
+    if (address.startsWith('/config/audio/')) {
+      if (screens.setup === false) return false;
     }
     if (address.startsWith('/lr/')) {
-      if (perms.mainLr === false) return false;
+      if (perms.masterFader === false) return false;
+    }
+    if (address.startsWith('/bus/')) {
+      if (perms.mixRail === false && perms.layers === false) return false;
     }
     const chM = address.match(/^\/ch\/(\d{2})\//);
-    if (chM && Array.isArray(user.allowedChannels)) {
+    if (chM) {
       const chNum = +chM[1];
-      if (!user.allowedChannels.includes(chNum)) return false;
+      if (Array.isArray(user.allowedChannels) && !user.allowedChannels.includes(chNum)) return false;
     }
     return true;
   },
 
   send(address, args = [], opts = {}) {
     if (!address) return;
-    if (!this._canSendAddress(address)) {
-      this._emit('blocked', { address, reason: 'Kiosk / Yetki kilidi aktif' });
+    if (!opts.bypassKiosk && !this._canSendAddress(address)) {
+      this._emit('blocked', { address, reason: 'Yetki / Kiosk kilidi aktif' });
       return;
     }
     this._localTouchTs[address] = performance.now();
@@ -597,13 +642,40 @@ NG.MixerBridge = {
   setStripFader(kind, idx0, db) {
     const drv = this.getDriver();
     if (!drv) return;
+    const capped = (NG.Access && typeof NG.Access.clampFaderDb === 'function')
+      ? NG.Access.clampFaderDb(db)
+      : db;
     const key = `fdr:${kind}:${idx0}`;
-    this._execCmd(drv.cmdFader(kind, idx0, db), { throttleKey: key });
+    this._execCmd(drv.cmdFader(kind, idx0, capped), { throttleKey: key });
   },
   setStripMute(kind, idx0, muted) {
     const drv = this.getDriver();
     if (!drv) return;
     this._execCmd(drv.cmdMute(kind, idx0, muted));
+  },
+  /** Güvenli Konser Bitişi Makrosu: Yalnızca sahne kanallarını (CH01..16 + FX RET) MUTE eder, AUX IN'i açık bırakır */
+  runSafeStageEndMute() {
+    const canRun = !NG.Access || NG.Access.isAdmin() || (NG.Access.getUser()?.perms?.stageEndMacro !== false);
+    if (!canRun) return false;
+    const drv = this.getDriver();
+    if (NG.S && Array.isArray(NG.S.ch)) {
+      for (let i = 0; i < Math.min(16, NG.S.ch.length); i++) {
+        NG.S.ch[i].mute = true;
+        if (drv) this._execCmd(drv.cmdMute('ch', i, true), { bypassKiosk: true });
+      }
+      if (NG.S.ch[16]) {
+        NG.S.ch[16].mute = false;
+        if (drv) this._execCmd(drv.cmdMute('ch', 16, false), { bypassKiosk: true });
+      }
+    }
+    if (NG.G && Array.isArray(NG.G.fxMute)) {
+      for (let f = 0; f < 4; f++) {
+        NG.G.fxMute[f] = true;
+        if (drv) this._execCmd(drv.cmdMute('fx', f, true), { bypassKiosk: true });
+      }
+    }
+    if (typeof NG.renderAll === 'function') NG.renderAll();
+    return true;
   },
   setStripPan(kind, idx0, pan100) {
     const drv = this.getDriver();
@@ -670,7 +742,7 @@ NG.MixerBridge = {
   setChannelColor(kind, idx0, c){ const d = this.getDriver(); if (d) this._execCmd(d.cmdChannelColor(kind, idx0, c)); },
   setMainAssign(chIdx0, on, kind = 'ch') { const d = this.getDriver(); if (d && d.cmdMainAssign) this._execCmd(d.cmdMainAssign(kind, chIdx0, on)); },
   setChannelLink(chIdx0, on)    { const d = this.getDriver(); if (d && d.cmdChannelLink) this._execCmd(d.cmdChannelLink(chIdx0, on)); },
-  setChannelInsert(chIdx0, on, slot, kind = 'ch') { const d = this.getDriver(); if (d && d.cmdChannelInsert) this._execCmd(d.cmdChannelInsert(kind, chIdx0, on, slot)); },
+  setChannelInsert(chIdx0, on, slot, kind = 'ch', side = 0) { const d = this.getDriver(); if (d && d.cmdChannelInsert) this._execCmd(d.cmdChannelInsert(kind, chIdx0, on, slot, side)); },
   setEqOn(chIdx0, on, kind = 'ch') { const d = this.getDriver(); if (d) this._execCmd(d.cmdEqOn(kind, chIdx0, on)); },
   setEqBand(chIdx0, bIdx0, p, immediate, kind = 'ch') {
     const d = this.getDriver();
@@ -787,6 +859,7 @@ NG.MixerBridge = {
 
   /* ---------------- Phase 3: FX Rack, Routing, Snapshots, Oscillator, System ---------------- */
   setFxType(slotIdx0, typeId)       { const d = this.getDriver(); if (d && d.cmdFxType) this._execCmd(d.cmdFxType(slotIdx0, typeId)); },
+  setFxInsertMode(slotIdx0, isIns)  { const d = this.getDriver(); if (d && d.cmdFxInsertMode) this._execCmd(d.cmdFxInsertMode(slotIdx0, !!isIns)); },
   setFxParam(slotIdx0, parIdx, norm){ const d = this.getDriver(); if (d && d.cmdFxParam) this._execCmd(d.cmdFxParam(slotIdx0, parIdx, norm), { throttleKey: `fxp:${slotIdx0}:${parIdx}` }); },
   setAllChannelsInputSource(isUsb)  {
     for (let i = 0; i < 16; i++) this.setInputSource(i, isUsb);
@@ -795,9 +868,19 @@ NG.MixerBridge = {
   setUsbSendTap(usbCh1To18, tapIdx) { const d = this.getDriver(); if (d && d.cmdUsbSendTap) this._execCmd(d.cmdUsbSendTap(usbCh1To18, tapIdx)); },
   setAuxOutTap(aux1To6, tapName)    { const d = this.getDriver(); if (d && d.cmdAuxOutTap) this._execCmd(d.cmdAuxOutTap(aux1To6, tapName)); },
   setOscillator(params)             { const d = this.getDriver(); if (d && d.cmdOscillator) this._execCmd(d.cmdOscillator(params)); },
-  setAfsLrEq(on, filters)           { const d = this.getDriver(); if (d && d.cmdLrEq) this._execCmd(d.cmdLrEq(on, filters)); },
+  setAfsLrEq(on, filters, kind = 'main', idx0 = 0) { const d = this.getDriver(); if (d && d.cmdLrEq) this._execCmd(d.cmdLrEq(on, filters, kind, idx0)); },
   loadHardwareSnapshot(slot1To64)   { const d = this.getDriver(); if (d && d.cmdSnapshotLoad) this._execCmd(d.cmdSnapshotLoad(slot1To64)); },
   saveHardwareSnapshot(slot, name)  { const d = this.getDriver(); if (d && d.cmdSnapshotSave) this._execCmd(d.cmdSnapshotSave(slot, name)); },
+  async queryHardwareSnapshots() {
+    if (!this.connected || this.mode !== 'udp') return;
+    const d = this.getDriver();
+    if (!d || !d.cmdSnapshotNameQueries) return;
+    const list = d.cmdSnapshotNameQueries();
+    for (let i = 0; i < list.length; i++) {
+      this._sendRaw(list[i], []);
+      if (i % 12 === 11) await new Promise(r => setTimeout(r, 10));
+    }
+  },
   setSampleRate(srStr)              { const d = this.getDriver(); if (d && d.cmdSampleRate) this._execCmd(d.cmdSampleRate(srStr)); }
 };
 

@@ -1,6 +1,6 @@
 # GEMINI.md — NextGen Mix Proje & Geliştirme Rehberi
 
-Bu dosya, **NextGen Mix** projesinde farklı bir bilgisayar veya yeni bir oturumda çalışırken projenin mimarisini, gerçek Behringer XR18 donanım/OSC kurallarını, kullanıcı tercihlerini ve kaldığımız aşamayı hızla devralmak için hazırlanmıştır.
+Bu dosya, **NextGen Mix** projesinde farklı bir bilgisayar veya yeni bir oturumda çalışırken projenin mimarisini, gerçek Behringer XR18 donanım/OSC kurallarını, kullanıcı tercihlerini, lisans sistemini ve kaldığımız aşamayı hızla devralmak için hazırlanmıştır.
 
 ---
 
@@ -8,19 +8,25 @@ Bu dosya, **NextGen Mix** projesinde farklı bir bilgisayar veya yeni bir oturum
 
 - **Amaç**: Behringer XR18 (ileride X32/M32, Wing, Flow8, Allen & Heath Qu-24/dLive) dijital mikserler için profesyonel, yüksek performanslı, dokunmatik Android (Capacitor 6 + WebView) tablet kontrol uygulaması.
 - **Doğrudan Haberleşme**: Masaüstü aracı (Python vb.) yoktur. Android tablet aynı Wi-Fi üzerinden doğrudan UDP OSC port `10024` ile XR18'e bağlanır:
-  `[ Android APK (MainActivity.java -> NativeUdp) ] <--UDP OSC:10024--> [ Behringer XR18 ]`
+  `[ Android APK (MainActivity.java -> NativeUdp + NativeLicense) ] <--UDP OSC:10024--> [ Behringer XR18 ]`
 - **Masaüstü Geliştirme Modu**: Tarayıcıda açıldığında `NativeUdp` olmadığı için uygulama otomatik **DEMO** modda çalışır.
 - **Ana Dosyalar**:
   - `www/index.html` & `www/style.css`: Ana dokunmatik düzen (`1280x800` tablet referanslı responsive arayüz, Qu-MixPad stili 2 sütunlu sağ dock `--right-dock: 164px`).
   - `www/modules/state.js`: Merkezi state (`NG.S`, `NG.G`, `NG.chCode`, `NG.isSofTarget`, `NG.getTargetCaps`, `NG.getDefaultName`, `NG.OUT_TAPS`, `NG.getFaderMeta`, `NG.saveCustomLayers`).
   - `www/modules/osc.js`: Saf binary OSC encode/decode ve sürücü kayıt defteri (`NG.Drivers`).
-  - `www/modules/drivers/xr18-driver.js`: Behringer XR18 / MR18 tam çift yönlü OSC sürücüsü, 4 segmentli gerçek fader eğrisi, 23 kaynaklı Gate/Comp Key Source (`0..22`), `mixLayerIds` ve binary metre/RTA/Automix çözücüsü.
-  - `www/modules/mixer-bridge.js`: Handshake (`/xinfo`), ağ tarama, Watchdog, 2 dalgalı sync, fader throttle, echo-guard ve kiosk yetki katmanı.
-  - `www/modules/processing.js`: Processing ekranı (`CH VIEW`, `PREAMP/CONFIG`, `PEQ`, `GATE`, `COMP`, `SENDS`, `AUTOMIX`, inline `DCA / MG` hızlı düzenleyici `#v-grpedit`), alt fader bankası, Qu-MixPad stili 2 sütunlu sağ dock (`#masterTop` Stereo L/R Metre + `#master` Fader + `#mixRail` 15 tuşlu dikey seçici) ve Copy/Paste/Reset penceresi (`#cprModal`).
-  - `www/modules/routing.js` & `www/modules/routing.css`: `I/O PATCH`, `CUSTOM LAYER` ve `DCA / MUTE GRP`.
-  - `www/modules/fx.js`, `scenes.js`, `tools.js`, `settings.js`: Sıradaki incelenecek ana sekmeler.
-  - `www/sw.js`: Service Worker önbellek sürümü (güncel: `ngmix-shell-v28`).
-  - `android/app/src/main/java/com/nextgenmix/controller/MainActivity.java`: Android `NativeUdp` eklentisi.
+  - `www/modules/drivers/xr18-driver.js`: Behringer XR18 / MR18 tam çift yönlü OSC sürücüsü, 4 segmentli gerçek fader eğrisi, 23 kaynaklı Gate/Comp Key Source (`0..22`), 6 bantlı Output PEQ (`cmdLrEq` + `cmdEqBand`), FX Rack (`/fx/1..4/type|insert|par`), 64-Snapshot (`/-snap/...`), Sample Rate (`/config/audio/sr`), `mixLayerIds` ve binary metre/RTA/Automix çözücüsü.
+  - `www/modules/license.js`: Çevrimdışı cihaz-kilitli **ECDSA P-256** lisans doğrulama katmanı (`NG.License`), Android `NativeLicense` / Web Crypto (`crypto.subtle`) uyumlu, saat geriye alma korumalı, opsiyonel uzaktan iptal listesi destekli.
+  - `www/modules/mixer-bridge.js`: Handshake (`/xinfo`), lisans kontrolü (gerçek UDP bağlantısında aktif, DEMO her zaman açık), ağ tarama, Watchdog, 2 dalgalı sync, fader throttle, echo-guard, Kiosk/Yetki OSC kilidi (`_canSendAddress`, `maxFaderDb` tavanı, `runSafeStageEndMute`) ve canlı TX/RX trafik günlüğü.
+  - `www/modules/processing.js`: Processing ekranı (`CH VIEW`, `PREAMP/CONFIG`, `PEQ`, `GATE`, `COMP`, `SENDS`, `AUTOMIX`, inline `DCA / MG` hızlı düzenleyici `#v-grpedit`, Kafe/Kiosk üst paneli `#v-kiosk`), alt fader bankası (kanal yetki filtresi + fader `MAX` tavan çizgisi + Hassas Fader & Çift-Tık 0 dB ayarları), Qu-MixPad stili sağ dock ve Copy/Paste/Reset penceresi (`#cprModal`).
+  - `www/modules/routing.js` & `routing.css`: `I/O PATCH`, `CUSTOM LAYER` ve `DCA / MUTE GRP`.
+  - `www/modules/fx.js` & `fx.css`: A&H CQ/SQ stili 40 gerçek XR18 efektli FX Rack, 23 canlı Canvas animasyon, 31 bant çizilebilir GEQ+RTA, Dual A/B Insert yönlendirme, koşullu Tap Tempo.
+  - `www/modules/scenes.js` & `scenes.css`: Evrensel yazılımsal Cue List (Crossfade, Auto-Follow, Undo, Show Süresi), Scenes, Recall Safe matrisi, 17 kanallı Channel Presets, JSON Export/Import ve XR18 64-Snapshot bankası.
+  - `www/modules/tools.js` & `tools.css`: 64 bant RTA + 6 bant gerçek XR18 AFS (LR / BUS 1–6), Sig Gen (XR18 OSC / Tablet / İkisi + Sweep), Tören / Kafe Safe Player (yerel dosya + ağ URL + çoklu kanal oto-susturma + çift dokunma korumalı 18-CH Virtual Soundcheck `USB ↔ Analog`), 1 kHz Loopback Hat Testi & Kablo Pin Rehberi.
+  - `www/modules/settings.js` & `settings.css`: `SYSTEM SETUP` (`48 / 44.1 kHz`, tablet ergonomisi, çift onaylı Factory Init), `NETWORK & OSC` (canlı UDP tarama + canlı TX/RX OSC monitörü), `SHOW & BACKUP` (gerçek yerel yedek + tam JSON), `USER ACCESS` (Admin/Senior/Junior + Kafe Kiosk politikası) ve `LİSANS` (Cihaz Kodu + çevrimdışı ECDSA aktivasyon).
+  - `www/sw.js`: Service Worker önbellek sürümü (güncel: `ngmix-shell-v40`).
+  - `android/app/src/main/java/com/nextgenmix/controller/MainActivity.java`: Android `NativeUdp` + `NativeLicense` (`ANDROID_ID` → `NGM-XXXX-XXXX`, Java `SHA256withECDSA` + `raw64ToDer`, `SharedPreferences`) eklentileri.
+  - `android/app/src/main/AndroidManifest.xml`: `sensorLandscape` yatay ekran kilidi + `usesCleartextTraffic="true"` yerel HTTP izni.
+  - `tools/license-gen/`: Yerel lisans üretici (`keygen.js`, `issue.js`, `lisans-uret.bat`). **`private.pem` ve `issued-licenses.json` `.gitignore` içindedir ve ASLA GitHub'a gönderilmez!**
 
 ---
 
@@ -30,79 +36,50 @@ Bu dosya, **NextGen Mix** projesinde farklı bir bilgisayar veya yeni bir oturum
 2. **Dil**: Kullanıcıyla kısa, anlaşılır **Türkçe** iletişim kur.
 3. **Telif / Marka Kuralı**: Uygulama genelinde (`www/` altında) **"Dugan"** veya **"Dan Dugan"** ibaresi kesinlikle kullanılmaz; bunun yerine **"AUTOMIX"** / **"GAIN SHARING"** kullanılır.
 4. **Canlı Sahne Güvenlik & Arayüz Kuralları**:
-   - **Copy / Paste / Reset (`#cprModal`)**: Yalnızca **`PEQ`**, **`GATE`** ve **`COMP`** görünümlerinde aktiftir (çift tıklama, sağ tıklama veya üst başlıktaki `⋮` butonu ile açılır). `CH VIEW`, `PREAMP`, `SENDS` ve `AUTOMIX` ekranlarında canlı sahne güvenliği nedeniyle kapalıdır.
-   - **Birleşik Kanal Mute**: Bir kanalın tüm çıkışlarda (LR, BUS 1–6, FX 1–4) tek ortak `MUTE` durumu vardır (`c.mute`, `/ch/XX/mix/on`). Fader seviyeleri bağımsızdır, ancak kanal mute etiketi her zaman `MUTE` olarak kalır (`SEND`/`OFF` kullanılmaz).
-   - **Olmayan Alanları Gizle**: Çıkış kanallarında (`LR`, `BUS 1–6`, `FX1–4 SEND`, `FX1–4 RET`) donanımda bulunmayan işlem blokları sol menüde ve içerikte gri/pasif yapılmaz, tamamen gizlenir (`display: none`). Çıkışlarda `CH VIEW` yoktur; `PREAMP` etiketi `CONFIG` olur.
-   - **Varsayılan İsimlendirme**: Ana çıkış adı sade **`LR`** olarak kullanılır. Kanal veya çıkış adı boş bırakılırsa otomatik varsayılanına döner (`CH01..16`, `AUX IN`, `BUS 1..6`, `FX1..4 RET`, `FX1..4 SEND`, `LR`). FX faderlarında efekt adı (`easyVERB` vb.) yazılmaz.
+   - **Copy / Paste / Reset (`#cprModal`)**: Yalnızca **`PEQ`**, **`GATE`** ve **`COMP`** görünümlerinde aktiftir.
+   - **Birleşik Kanal Mute**: Bir kanalın tüm çıkışlarda tek ortak `MUTE` durumu vardır (`c.mute`, `/ch/XX/mix/on`).
+   - **Olmayan veya Yetkisiz Alanları Gizle**: Çıkışlarda olmayan bloklar ve Kiosk/Junior kullanıcıya kapalı ekran/DSP/kanallar gri yapılmaz, tamamen gizlenir (`display: none`).
+   - **Varsayılan İsimlendirme**: Ana çıkış **`LR`**, boş bırakılan adlar otomatik varsayılanına döner (`CH01..16`, `AUX IN`, `BUS 1..6`, `FX1..4 RET`, `FX1..4 SEND`, `LR`).
+   - **Encoder / Buton Tasarımı**: Tavuk-kafa (chicken-head) knob kullanılmaz; fırçalanmış metal LED halkalı encoder tercih edilir.
+   - **Kırılmaz Admin Kilidi**: Ana Admin (`u-foh`, Master PIN `1985`) asla silinemez/düşürülemez; `USER ACCESS` düzenleme listesinde kullanıcıya tıklamak Admin oturumunu düşürmez.
 5. **Doğrulama & Eşitleme Disiplini**:
-   - JS sözdizimi kontrolü (Node yüklü makinelerde): `node --check www/modules/<dosya>.js`
-   - Android varlık eşitleme:
-     - Node/Capacitor olan makinelerde: `node node_modules/@capacitor/cli/bin/capacitor sync android`
-     - Node olmayan Windows makinelerinde: `Copy-Item -Path "www\*" -Destination "android\app\src\main\assets\public\" -Recurse -Force` + `www/sw.js` `CACHE` sürümünü artır.
-   - Her görsel değişiklikten sonra yerel sunucuda (`1280x800`) tarayıcı ile test edilip ekran görüntüsü kontrol edilir.
+   - JS sözdizimi kontrolü: `node --check www/modules/<dosya>.js`
+   - Android varlık eşitleme: `node node_modules/@capacitor/cli/bin/capacitor sync android` + `www/sw.js` `CACHE` sürümü artırılır.
+   - Görsel değişiklikler `http://localhost:4173` (`1280x800`) üzerinde canlı tarayıcı ve ekran görüntüsü ile doğrulanır.
 
 ---
 
 ## 3. Gerçek Behringer XR18 Donanım & OSC Kuralları
 
-- **Giriş Kanalları (17 Kanal)**:
-  - `0..15`: 16 mono Mic/Line kanal (`/ch/01` .. `/ch/16`, kaynak `/ch/XX/config/insrc`).
-  - `16`: Tek stereo **`AUX IN`** (`/rtn/aux`, fiziksel `LINE 17/18` ↔ `USB 17/18 ST` anahtarı `/rtn/aux/config/rtnsw`, mute grubu `/rtn/aux/grp/mute`, stereo metre `/meters/1` indeks 16 & 17 peak birleşimi). Ayrı CH17 ve CH18 yoktur.
-- **Resmi 4 Segmentli XR18 Fader Eğrisi**:
-  - `+10 dB = 1.0`, `0 dB = 0.75`, `-10 dB = 0.50`, `-20 dB = 0.375`, `-30 dB = 0.25`, `-60 dB = 0.0625`, `-∞ = 0.0`.
-- **Çıkış İşleme (Output DSP) & FX Mimarisi (Behringer / Midas Standardı)**:
-  - **`LR` & `BUS 1–6`**: 6 bantlı PEQ (`B1..B6`, HPF yok), Dynamics/Comp, FX Insert, Pan/Config (Gate ve Automix yok).
-  - **`FX1–4 SEND` (`/fxsend/1..4`)**: Efekt motoruna giriş gönderimi — EQ/Gate/Comp yoktur; `CONFIG` ekranında bağlı efekt bilgisi + `FX RACK` ve `FX RET` geçiş tuşları yer alır. Tüm katmanlarda ortak ana gönderim faderı olarak davranır (varsayılan `0.0 dB`).
-  - **`FX1–4 RET` (`/rtn/1..4`)**: Stereo efekt dönüşü — 4 bantlı PEQ, Pan, LR ataması ve `BUS 1–6` gönderimleri (`/rtn/X/mix/01..06/level|on|tap`) vardır; Gate/Comp/Automix ve Return→FX Send çapraz matrisi yoktur. Varsayılan olarak `-∞ dB` ve `MUTE` başlar; `BUS 1–6` seçiliyken Bus başına bağımsız FX Return seviyesi/mute ayarı yapılabilir.
-- **Gate & Comp Sidechain/Key Kaynakları**:
-  - Tam 23 XR18 kaynağı (`0=SELF`, `1..16=CH01..CH16`, `17..22=BUS 1..6`, `KEY_SRC_MAP` / `KEY_SRC_REV`).
-- **Sends (BUS 1–6 & FX 1–4)**:
-  - Bus tap noktaları: `IN/LC (0)`, `PRE-EQ (1)`, `POST-EQ (2)`, `PRE-FD (3)`, `POST-FD (4)`, `SUBGRP (5)`.
-  - FX tap noktaları: `IN/LC (0)`, `PRE-EQ (1)`, `POST-EQ (2)`, `PRE-FD (3)`, `POST-FD (4)`.
-  - Stereo Bus Link: `/config/buslink/1-2`, `3-4`, `5-6`; eşli bus pan: `/ch/XX/mix/01|03|05/pan` (`0.5` = Merkez).
-- **Automix (16-CH Gain Sharing)**:
-  - Tüm 16 mono kanal (`CH 1–16`) desteklenir (`8 + 8` banka görünümü).
-  - Grup X ve Y bağımsız aç/kapa: `/config/amixenable/X` ve `/config/amixenable/Y`.
-  - Kanal grubu: `/ch/XX/automix/group` (`0=OFF, 1=X, 2=Y`), ağırlık: `/ch/XX/automix/weight` (`-12 .. +12 dB`).
-  - Canlı 16 kanal kazanç paylaşım metresi: **`/meters/7`**. Mute edilen kanallar havuz hesaplamasından düşülür.
-- **I/O Routing Tap Noktaları**:
-  - `AUX OUT 1–6`: `/routing/aux/01..06/pos` (`IN/LC`, `PRE-EQ`, `POST-EQ`, `PRE-FD`, `POST-FD`, `POST-FD+M`). `MAIN OUT L/R` sabittir.
-  - `USB 1–18 Sends`: `/routing/usb/01..18/pos` (`USB 17/18` tek stereo `AUX IN` çifti olarak iki kanala birden yazar).
+- **Giriş Kanalları (17 Kanal)**: `0..15` mono Mic/Line (`/ch/01..16`), `16` tek stereo **`AUX IN`** (`/rtn/aux`, `LINE 17/18 ↔ USB 17/18 ST` `/rtn/aux/config/rtnsw`).
+- **4 Segmentli XR18 Fader Eğrisi**: `+10 dB = 1.0`, `0 dB = 0.75`, `-10 dB = 0.50`, `-20 dB = 0.375`, `-30 dB = 0.25`, `-60 dB = 0.0625`, `-∞ = 0.0`.
+- **Çıkış İşleme & FX**:
+  - `LR` & `BUS 1–6`: Tek sayfa sola hizalı `CONFIG`, 6 bantlı PEQ, Dynamics/Comp, 2×2 FX Insert (`A/B` destekli).
+  - `FX1–4 SEND`: Ayrı DSP ekranı yoktur; tıklayınca SOF + Master Fader güncellenir, çift tıkla FX Rack açılır.
+  - `FX1–4 RET`: 4 bantlı PEQ, Pan, LR ataması ve `BUS 1–6` gönderimleri; varsayılan `-∞ dB` & `MUTE`.
+- **Sample Rate**: Yalnızca **`48 kHz` / `44.1 kHz`** (`/config/audio/sr`).
+- **Gate & Comp Sidechain/Key**: Tam 23 XR18 kaynağı (`0=SELF`, `1..16=CH01..16`, `17..22=BUS 1..6`).
+- **Automix**: 16 mono kanal, bağımsız `X`/`Y` (`/config/amixenable/X|Y`), canlı `/meters/7`.
 
 ---
 
 ## 4. Tamamlanan Ekranlar & Mevcut Durum
 
-- [x] **Repo temizliği**: `.gitignore` eklendi, `node_modules/` git takibinden çıkarıldı.
-- [x] **Processing → `CH VIEW`, `PREAMP/CONFIG`, `PEQ`, `GATE`, `COMP`**:
-  - **PEQ**: Bağımsız bant sürükleme (`bandGainAt`), ayrık kesikli buz-mavisi HPF eğrisi, giriş/FX Ret için 4 bant ve `BUS 1–6`/`LR` için gerçek **6 bantlı PEQ** matrisi.
-  - **GATE**: 3 sütunlu tek ekran tasarım (5 XR18 modu `EXP2/3/4`, `GATE`, amber `DUCKER`, 23 kaynaklı `SIDECHAIN/KEY`, interaktif transfer eğrisi + GR metre, Preamp stili kompakt sürgüler + Reset).
-  - **COMP**: 3 sütunlu tek ekran tasarım (2. sayfa tek ekranda birleştirildi; `COMP/LIMIT`, `HARD/SOFT`, `PEAK/RMS`, `LIN/LOG`, 23 kaynaklı `SIDECHAIN/KEY`, gerçek Soft-Knee/Limiter transfer eğrisi + GR geçmiş grafiği + dikey GR metre + 7 kompakt sürgü + Reset).
-  - **Copy / Paste / Reset (`#cprModal`)**: `PEQ`, `GATE`, `COMP` üzerinde aktif.
-- [x] **Processing → `SENDS`**: 3 sütun kompakt düzen, 4 segmentli XR18 eğrisi, tap çarkı, Stereo Bus Link & Pan, birleşik kanal MUTE.
-- [x] **Processing → `AUTOMIX`**: 16 kanal (`CH 1–8` / `CH 9–16`), bağımsız `X` / `Y` anahtarları, `/meters/7` uyumlu 60fps metre, çift yönlü ağırlık kaydırıcısı.
-- [x] **Alt Fader Bankası, Sol Alt Menü (`#railBot`) & Şerit Anatomisi**:
-  - Dikey okunaklı kanal kodu (`.chid`), ortalanmış `12 dB` Comp `GR` çubuğu, kutu üstünde beyaz/kırmızı `G` harfi + aç-kapa Gate kutusu, sadece atanınca görünen siyah kutu içi bold olmayan beyaz/kırmızı `DCA` ve `MG` rozetleri.
-  - **`MIX`**: Yalnızca `BUS 1–6` ve `LR` (`xr18Driver.mixLayerIds` ile çoklu miksere hazır).
-  - **`FX`**: Önce 4 Return (`FX1..4 RET`, varsayılan `-∞` & `MUTE`, Bus SOF destekli), sonra 4 Send (`FX1..4 SEND`), tümü mor tema.
-  - **`MG`**: Fadersiz akıllı Mute Group kartları (`MUTE`, canlı üye etiketleri, `⚙ DÜZENLE` / `◀ PROCESSING'E DÖN`).
-  - **`DCAs`**: Çift alt buton (**`SPILL`** + **`⚙ DÜZ` / `◀ DÖN`**) ve üst DSP alanında açılan inline grup düzenleyici (`#v-grpedit`).
-- [x] **Qu-MixPad Stili 2 Sütunlu Sağ Dock (`--right-dock: 164px`)**:
-  - **İç Sağ Üst (`#masterTop`)**: Uzun segmentli LED **Stereo `L / R` Çıkış Metresi** (ortada `+6.. -48` dB cetveli, peak-hold çizgileri, kırmızı `PK` klip ışığı, `PAFL` aktifken otomatik PAFL kaynağını gösterir) + `PAFL` ve `SOF` düğmeleri.
-  - **İç Sağ Alt (`#master`)**: Seçili çıkışa göre renklenen sade Master Fader (`LR` mavi, `BUS` amber, `FX SND` mor, `FX RET` eflatun), tam boy dB cetveli ve Comp GR göstergesi.
-  - **En Sağ Dikey Şerit (`#mixRail`)**: Tam boy 15 dokunmatik buton (`LR`, `BUS 1..6`, `FX1..4 SND`, `FX1..4 RET`). FX butonlarına çift tıklama üst **FX Rack** ekranını açar; diğer sekmelerden `LR`'ye tıklama `Processing + INPUTS`'a döner.
-  - Tüm sekmeler (`Processing`, `Routing`, `FX`, `Scenes`, `Tools`, `Setup`) sağ dock ile çakışmasız hizalandı.
-- [x] **Routing (`I/O PATCH`, `CUSTOM LAYER`, `DCA / MUTE GRP`)**: Tek stereo `AUX IN (17/18)`, kalıcı `AUX OUT 1–6` tap noktaları, `CUSTOM LAYER` için sınırsız `＋ BLANK` ayırıcılar ve `localStorage` kalıcılığı.
+- [x] **Processing (`CH VIEW`, `PREAMP/CONFIG`, `PEQ`, `GATE`, `COMP`, `SENDS`, `AUTOMIX`) + Output `CONFIG` + Qu-MixPad Sağ Dock + Alt Fader Bankası (`INPUTS`/`MIX`/`FX`/`MG`/`DCAs`+`SPILL`/`CUSTOM 1–3`)**
+- [x] **Routing (`I/O PATCH`, `CUSTOM LAYER` + `BLANK`, `DCA / MUTE GRP`)**
+- [x] **FX Rack**: 40 gerçek XR18 efekti, 23 canlı 60fps Canvas animasyon, 31 bant çizilebilir GEQ+RTA, `SEND | INSERT` + Dual A/B Insert yönlendirme, belirgin gömülü `EFEKT SEÇ`, koşullu `TAP · BPM`.
+- [x] **Scenes & Universal Software Cue List**: Crossfade motoru, Auto-Follow geri sayım, Undo, Show süresi, Recall Safe toplu matris, 17 kanallı Channel Presets, JSON Export/Import, XR18 64-Snapshot bankası.
+- [x] **Tools**: 64 bant RTA + 6 bant XR18 AFS (LR / BUS 1–6), Sig Gen (XR18 OSC / Tablet / İkisi + Sweep), Tören/Kafe Safe Player (yerel + ağ URL, çift dokunma kilitli, çoklu kanal oto-susturma) + çift dokunma korumalı 18-CH Virtual Soundcheck (`USB ↔ Analog`), 1 kHz Loopback Hat Testi, `■ TEST / SES DURDUR`.
+- [x] **Setup / Access & Kafe Kiosk Sistemi**: Gerçek XR18 `48 / 44.1 kHz`, tablet ergonomisi (Keep Awake, Hassas Fader, Çift-Tık 0 dB, Tam Ekran), çift onaylı Factory Init, canlı UDP tarama + canlı TX/RX OSC Monitörü, gerçek yerel yedek + tam JSON Export/Import, çoklu kullanıcı Kiosk sistemi (ekran/DSP/kanal gizleme, `maxFaderDb` ses tavanı, çift onaylı `Konser Bitişi · AUX hariç sustur` makrosu).
+- [x] **Çevrimdışı Cihaz-Kilitli Lisans Sistemi & Android Beta Hazırlığı**: `MainActivity.java` `NativeLicense` (`ANDROID_ID` + ECDSA P-256), `modules/license.js`, `Setup → LİSANS`, `tools/license-gen/` yerel üretici, `sensorLandscape` + `usesCleartextTraffic`.
 
 ---
 
-## 5. Kaldığımız Yer & Sıradaki Adımlar
+## 5. Sıradaki Adımlar (Beta Test & Ürünleştirme)
 
-Bir sonraki oturumda **ana sekmeleri sırayla XR18 gerçek donanımı ve sahne UX'i açısından inceleyip iyileştirmeye** devam edeceğiz:
-
-1. **Sıradaki İlk Ekran → `FX` Rack (`www/modules/fx.js` & `fx.css`)**:
-   - Kullanıcıya önce mevcut `FX` ekranının analizi ve iyileştirme önerileri sunulacak, **onay alındıktan sonra** kodlanacak.
-   - XR18 4 FX slotu (`/fx/1..4/type`, `/fx/1..4/par/01..64`, `/fx/1..4/source/l|r`, `/rtn/1..4/...`, insert vs send routing) uyumu kontrol edilecek.
-2. **`Scenes` (`www/modules/scenes.js`)**: XR18 snapshot (`/-snap/...`), recall safe ve sahne yönetimi uyumu.
-3. **`Tools` (`www/modules/tools.js`)**: RTA, osilatör (`/config/osc/...`), feedback/ölçüm araçları.
-4. **`Setup / Access` (`www/modules/settings.js`)**: Ağ/OSC ayarları, kiosk/rol yetkileri, gerçek tablet testi ve APK derleme.
+1. **Gerçek Android Tablet & XR18 Canlı Beta Testi**:
+   - Android Studio'dan APK derle, tablete kur, `Setup → LİSANS` Cihaz Kodunu üreticiden imzala, kafedeki gerçek XR18'e bağlanıp tüm blokları canlı doğrula.
+2. **İnce Ayarlar & Release APK**:
+   - Canlı XR18 testinde çıkacak ufak firmware/ölçek detaylarını düzelt, `build.gradle` release imzalama (`.keystore` + `minifyEnabled true`) hazırla.
+3. **Yeni Mikser Sürücüleri**:
+   - `x32-driver.js` (Behringer X32 / M32), ardından `wing` / `qu24`.

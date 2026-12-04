@@ -160,10 +160,10 @@ NG.S = {
   rt: { tab: 'custom', layer: 'c1', filter: 'all' },
   fxSel: 0,
   fxRack: [
-    { id: 0, code: 'FX 1', name: 'easyVERB', sub: 'VOCAL HALL', color: '#c97aff', kind: 'reverb', active: true, mute: false, main: 2.4, p1: 28, p2: 6800, p3: 85, damp: 45, lc: 140, width: 100, mode: 'SEND', preset: 'WARM HALL' },
-    { id: 1, code: 'FX 2', name: 'echoVERB', sub: 'WARM PLATE', color: '#1ec8ff', kind: 'reverb', active: true, mute: false, main: 1.6, p1: 14, p2: 8200, p3: 75, damp: 30, lc: 180, width: 90, mode: 'SEND', preset: 'VOCAL PLATE' },
-    { id: 2, code: 'FX 3', name: 'beatDELAY', sub: 'STEREO 1/8D', color: '#2ee673', kind: 'delay', active: true, mute: false, main: 375, p1: 36, p2: 4500, p3: 70, damp: 50, lc: 220, width: 100, mode: 'SEND', preset: '1/8 DOTTED' },
-    { id: 3, code: 'FX 4', name: 'Double', sub: 'ADT DOUBLER', color: '#ff9f1c', kind: 'mod', active: false, mute: false, main: 42, p1: 18, p2: 9500, p3: 65, damp: 20, lc: 120, width: 115, mode: 'INSERT', preset: 'THICK VOCAL' }
+    { id: 0, code: 'FX 1', xrTypeId: 0,  name: 'HALL REVERB',  sub: 'VOCAL HALL',   color: '#c97aff', kind: 'reverb', dual: false, active: true,  mute: false, main: 2.4, p1: 28, p2: 6800, p3: 85, damp: 45, lc: 140, width: 100, mode: 'SEND',   preset: 'VOCAL HALL',  insertA: '',      insertB: '' },
+    { id: 1, code: 'FX 2', xrTypeId: 2,  name: 'RICH PLATE',   sub: 'WARM PLATE',   color: '#1ec8ff', kind: 'reverb', dual: false, active: true,  mute: false, main: 1.6, p1: 14, p2: 8200, p3: 75, damp: 30, lc: 180, width: 92,  mode: 'SEND',   preset: 'WARM PLATE',  insertA: '',      insertB: '' },
+    { id: 2, code: 'FX 3', xrTypeId: 10, name: 'STEREO DELAY', sub: '1/8 DOTTED',   color: '#2ee673', kind: 'delay',  dual: false, active: true,  mute: false, main: 375, p1: 36, p2: 4500, p3: 70, damp: 50, lc: 220, width: 100, mode: 'SEND',   preset: '1/8 DOTTED',  insertA: '',      insertB: '' },
+    { id: 3, code: 'FX 4', xrTypeId: 32, name: 'DUAL GEQ 31',  sub: '31-BAND A/B',  color: '#ff9f1c', kind: 'geq',    dual: true,  active: true,  mute: false, main: 0,   p1: 0,  p2: 12000,p3: 100,damp: 0,  lc: 20,  width: 100, mode: 'INSERT', preset: 'MONITOR CUT', insertA: 'bus:0', insertB: 'bus:1', geqSide: 'A', geqLink: false, geqRta: true }
   ],
   clip: null, mixer: 'xr18', safeMute: false,
   automix: { xOn: true, yOn: true, on: true, bank: 0 },
@@ -246,9 +246,6 @@ NG.getTargetCaps = function(t) {
   }
   if (tgt.kind === 'fx') {
     return { overview: false, preamp: true, peq: true, eqBands: 4, gate: false, comp: false, sends: true, sendsBus: true, sendsFx: false, automix: false, insert: false, isOutput: true };
-  }
-  if (tgt.kind === 'fxsend') {
-    return { overview: false, preamp: true, peq: false, eqBands: 0, gate: false, comp: false, sends: false, sendsBus: false, sendsFx: false, automix: false, insert: false, isOutput: true };
   }
   if (tgt.idx >= 16) {
     return { overview: true, preamp: true, peq: true, eqBands: 4, gate: false, comp: false, sends: true, sendsBus: true, sendsFx: true, automix: false, insert: false, isOutput: false };

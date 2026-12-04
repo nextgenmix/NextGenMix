@@ -1,20 +1,29 @@
 package com.nextgenmix.controller;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.net.wifi.WifiManager;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.util.Base64;
 import android.util.Log;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
+import java.io.ByteArrayOutputStream;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyFactory;
+import java.security.MessageDigest;
+import java.security.PublicKey;
+import java.security.Signature;
+import java.security.spec.X509EncodedKeySpec;
 import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.Set;
@@ -23,6 +32,13 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends BridgeActivity {
     private static final String TAG = "NextGenUdp";
+    private static final String LIC_PREFS = "ngmix_license_v1";
+    private static final String LIC_KEY_TOKEN = "token";
+    private static final String LIC_KEY_LAST_SEEN = "last_seen_ms";
+
+    // NextGen Mix ECDSA P-256 Public Key (SPKI DER Base64) — Gizli anahtar sadece geliştiricide!
+    private static final String PUBLIC_KEY_SPKI_B64 =
+            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb9eVqQhy7MTHAZ1IUQr6U7DNNGAHbfP4Z4dybcj9BlfnrdSfvDFzRbWtpJp2mvwo1IhOjFFHVaZXwC2LIb9dHA==";
 
     private volatile DatagramSocket udpSocket;
     private volatile boolean listening = false;
@@ -43,6 +59,7 @@ public class MainActivity extends BridgeActivity {
 
         WebView webView = getBridge().getWebView();
         webView.addJavascriptInterface(new UdpBridge(), "NativeUdp");
+        webView.addJavascriptInterface(new LicenseBridge(), "NativeLicense");
         startListener(webView);
     }
 
@@ -130,6 +147,109 @@ public class MainActivity extends BridgeActivity {
             Log.w(TAG, "Broadcast enumeration failed: " + e.getMessage());
         }
         return targets;
+    }
+
+    /** 64-byte IEEE P1363 (r || s) ECDSA imzasını tüm Android sürümlerinin tanıdığı ASN.1 DER biçimine çevirir */
+    private static byte[] raw64ToDer(byte[] rs) {
+        if (rs == null || rs.length != 64) return null;
+        byte[] r = encodeDerInt(rs, 0, 32);
+        byte[] s = encodeDerInt(rs, 32, 32);
+        ByteArrayOutputStream out = new ByteArrayOutputStream(2 + r.length + s.length);
+        out.write(0x30);
+        out.write(r.length + s.length);
+        out.write(r, 0, r.length);
+        out.write(s, 0, s.length);
+        return out.toByteArray();
+    }
+
+    private static byte[] encodeDerInt(byte[] src, int offset, int len) {
+        int start = offset;
+        int end = offset + len;
+        while (start < end - 1 && src[start] == 0) {
+            start++;
+        }
+        boolean padZero = (src[start] & 0x80) != 0;
+        int valLen = (end - start) + (padZero ? 1 : 0);
+        byte[] out = new byte[2 + valLen];
+        out[0] = 0x02;
+        out[1] = (byte) valLen;
+        int dst = 2;
+        if (padZero) out[dst++] = 0x00;
+        System.arraycopy(src, start, out, dst, end - start);
+        return out;
+    }
+
+    public class LicenseBridge {
+        @JavascriptInterface
+        public String getDeviceCode() {
+            try {
+                String aid = Settings.Secure.getString(getContentResolver(), Settings.Secure.ANDROID_ID);
+                if (aid == null || aid.isEmpty()) aid = "UNKNOWN_ANDROID";
+                MessageDigest md = MessageDigest.getInstance("SHA-256");
+                byte[] hash = md.digest(("NGM-HW-V1:" + aid).getBytes(StandardCharsets.UTF_8));
+                StringBuilder sb = new StringBuilder("NGM-");
+                for (int i = 0; i < 4; i++) {
+                    if (i == 2) sb.append('-');
+                    sb.append(String.format("%02X", hash[i] & 0xFF));
+                }
+                return sb.toString();
+            } catch (Exception e) {
+                Log.w(TAG, "getDeviceCode failed: " + e.getMessage());
+                return "NGM-0000-0000";
+            }
+        }
+
+        @JavascriptInterface
+        public boolean verifySignature(final String payloadB64, final String sigB64Url) {
+            try {
+                if (payloadB64 == null || sigB64Url == null) return false;
+                byte[] pubBytes = Base64.decode(PUBLIC_KEY_SPKI_B64, Base64.DEFAULT);
+                X509EncodedKeySpec spec = new X509EncodedKeySpec(pubBytes);
+                PublicKey pubKey = KeyFactory.getInstance("EC").generatePublic(spec);
+
+                byte[] rawSig = Base64.decode(sigB64Url, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+                byte[] derSig = raw64ToDer(rawSig);
+                if (derSig == null) return false;
+
+                Signature verifier = Signature.getInstance("SHA256withECDSA");
+                verifier.initVerify(pubKey);
+                verifier.update(payloadB64.getBytes(StandardCharsets.UTF_8));
+                return verifier.verify(derSig);
+            } catch (Exception e) {
+                Log.w(TAG, "License verify failed: " + e.getMessage());
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void saveLicense(final String token) {
+            SharedPreferences sp = getApplicationContext().getSharedPreferences(LIC_PREFS, Context.MODE_PRIVATE);
+            sp.edit().putString(LIC_KEY_TOKEN, token == null ? "" : token.trim()).apply();
+        }
+
+        @JavascriptInterface
+        public String loadLicense() {
+            SharedPreferences sp = getApplicationContext().getSharedPreferences(LIC_PREFS, Context.MODE_PRIVATE);
+            return sp.getString(LIC_KEY_TOKEN, "");
+        }
+
+        @JavascriptInterface
+        public void clearLicense() {
+            SharedPreferences sp = getApplicationContext().getSharedPreferences(LIC_PREFS, Context.MODE_PRIVATE);
+            sp.edit().remove(LIC_KEY_TOKEN).apply();
+        }
+
+        @JavascriptInterface
+        public long touchLastSeenEpoch() {
+            SharedPreferences sp = getApplicationContext().getSharedPreferences(LIC_PREFS, Context.MODE_PRIVATE);
+            long now = System.currentTimeMillis();
+            long prev = sp.getLong(LIC_KEY_LAST_SEEN, 0L);
+            long maxTs = Math.max(now, prev);
+            if (maxTs != prev) {
+                sp.edit().putLong(LIC_KEY_LAST_SEEN, maxTs).apply();
+            }
+            return maxTs;
+        }
     }
 
     public class UdpBridge {

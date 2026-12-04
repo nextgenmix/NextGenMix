@@ -1,137 +1,228 @@
 /* =========================================================
-   NEXTGEN MIX · modules/settings.js
-   - Admin (u-foh) PIN 1985 her zaman geçerli (Master PIN)
-   - Senior/Junior seçilse bile Access sekmesi ve USER ACCESS menüsü ASLA kaybolmaz
-   - Admin değilken USER ACCESS'e basınca otomatik PIN penceresi açılır
+   NEXTGEN MIX · modules/settings.js (v6 · Gerçek XR18 + Kiosk/Kafe Yetki Sistemi)
+   - Ana Admin (u-foh) PIN 1985 her zaman geçerlidir, asla silinemez/düşürülemez
+   - USER ACCESS düzenleyicisinde kullanıcı seçmek Admin oturumunu ASLA düşürmez
+   - Kapalı ekranlar, DSP blokları ve kanallar kullanıcıdan tamamen gizlenir
+   - Maksimum fader tavanı hem UI'da hem MixerBridge OSC çıkışında uygulanır
+   - Kafe / Kiosk paneli: Çift dokunma onaylı Konser Bitişi (AUX hariç sustur)
    ========================================================= */
 (function () {
   "use strict";
 
   const NG = (window.NG = window.NG || {});
   const S = (NG.S = NG.S || {});
-  const STORAGE_KEY = "ngmix_multiuser_v4";
+  const STORAGE_KEY = "ngmix_multiuser_v5";
+  const LEGACY_KEY = "ngmix_multiuser_v4";
+  const SYS_STORAGE_KEY = "ngmix_sysprefs_v1";
+  const BACKUPS_STORAGE_KEY = "ngmix_local_backups_v1";
+  const RECENT_IPS_KEY = "ngmix_recent_ips_v1";
   const MASTER_ADMIN_PIN = "1985";
 
   const $ = (id) => document.getElementById(id);
+  const esc = (str) => String(str == null ? "" : str)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-  const CONSOLE_MODELS = [
-    "BEHRINGER XR18",
-    "BEHRINGER X32",
-    "ALLEN & HEATH QU-24",
-    "MIDAS MR18",
-    "OFFLINE DEMO"
+  const ALL_17_CH = Array.from({ length: 17 }, (_, i) => i + 1);
+  const MAX_DB_CHOICES = [
+    { val: 10,  lbl: "+10 (LİMİTSİZ)" },
+    { val: 0,   lbl: "0 dB" },
+    { val: -5,  lbl: "-5 dB" },
+    { val: -10, lbl: "-10 dB" },
+    { val: -15, lbl: "-15 dB" }
   ];
 
-  const DEFAULT_USERS = [
-    {
-      id: "u-foh",
-      name: "Fuat (FOH Admin)",
-      level: "ADMIN",
-      pinRequired: true,
-      pin: MASTER_ADMIN_PIN,
-      perms: {
-        gainPhantom: true, routingPatch: true, eqDyn: true, fxRack: true,
-        systemNet: true, showSave: true, ceremonyLock: true, masterFader: true
+  const CONSOLE_PROFILES = [
+    { id: "xr18", label: "BEHRINGER XR18 / MR18", port: 10024, ready: true,  srList: ["48 kHz", "44.1 kHz"] },
+    { id: "x32",  label: "BEHRINGER X32 / M32",   port: 10023, ready: false, srList: ["48 kHz", "44.1 kHz"] },
+    { id: "qu24", label: "ALLEN & HEATH QU-24",   port: 51325, ready: false, srList: ["48 kHz"] },
+    { id: "wing", label: "BEHRINGER WING",        port: 2223,  ready: false, srList: ["48 kHz", "44.1 kHz"] },
+    { id: "demo", label: "OFFLINE DEMO (XR18)",   port: 10024, ready: true,  srList: ["48 kHz", "44.1 kHz"] }
+  ];
+
+  function mkDefaultUsers() {
+    return [
+      {
+        id: "u-foh",
+        name: "FOH Admin",
+        level: "ADMIN",
+        pinRequired: true,
+        pin: MASTER_ADMIN_PIN,
+        maxFaderDb: 10,
+        allowedChannels: [...ALL_17_CH],
+        screens: { routing: true, fx: true, scenes: true, tools: true, setup: true },
+        perms: {
+          dspEdit: true, gainPhantom: true, eqDyn: true, masterFader: true,
+          mixRail: true, layers: true, stageEndMacro: true, musicMuteMacro: true
+        }
       },
-      lockedChannels: []
-    },
-    {
-      id: "u-stage",
-      name: "Senior / Sahne Teknisyeni",
-      level: "SENIOR",
-      pinRequired: false,
-      pin: "2222",
-      perms: {
-        gainPhantom: true, routingPatch: false, eqDyn: true, fxRack: false,
-        systemNet: false, showSave: false, ceremonyLock: true, masterFader: false
+      {
+        id: "u-stage",
+        name: "Sahne Teknisyeni",
+        level: "SENIOR",
+        pinRequired: true,
+        pin: "2222",
+        maxFaderDb: 10,
+        allowedChannels: [...ALL_17_CH],
+        screens: { routing: false, fx: true, scenes: true, tools: true, setup: false },
+        perms: {
+          dspEdit: true, gainPhantom: true, eqDyn: true, masterFader: true,
+          mixRail: true, layers: true, stageEndMacro: true, musicMuteMacro: true
+        }
       },
-      lockedChannels: [1]
-    },
-    {
-      id: "u-cafe",
-      name: "Junior / Kafe Görevlisi",
-      level: "JUNIOR",
-      pinRequired: false,
-      pin: "1111",
-      perms: {
-        gainPhantom: false, routingPatch: false, eqDyn: false, fxRack: false,
-        systemNet: false, showSave: false, ceremonyLock: true, masterFader: true
-      },
-      lockedChannels: [1, 2, 3, 4]
+      {
+        id: "u-cafe",
+        name: "Kafe Görevlisi",
+        level: "JUNIOR",
+        pinRequired: true,
+        pin: "1111",
+        maxFaderDb: 0,
+        allowedChannels: [17], // Yalnızca AUX IN
+        screens: { routing: false, fx: false, scenes: false, tools: false, setup: false },
+        perms: {
+          dspEdit: false, gainPhantom: false, eqDyn: false, masterFader: true,
+          mixRail: false, layers: false, stageEndMacro: true, musicMuteMacro: true
+        }
+      }
+    ];
+  }
+
+  function normalizeUser(raw) {
+    const isPrimary = raw && raw.id === "u-foh";
+    const level = isPrimary ? "ADMIN" : (["ADMIN", "SENIOR", "JUNIOR"].includes(raw && raw.level) ? raw.level : "JUNIOR");
+    const isAdm = level === "ADMIN";
+    const isSen = level === "SENIOR";
+
+    const rawScreens = (raw && raw.screens) || {};
+    const rawPerms = (raw && raw.perms) || {};
+
+    // Eski v4 formatından otomatik göç (lockedChannels -> allowedChannels)
+    let allowedCh;
+    if (isAdm) {
+      allowedCh = [...ALL_17_CH];
+    } else if (Array.isArray(raw && raw.allowedChannels)) {
+      allowedCh = raw.allowedChannels.map(Number).filter((n) => n >= 1 && n <= 17);
+    } else if (Array.isArray(raw && raw.lockedChannels)) {
+      allowedCh = ALL_17_CH.filter((n) => !raw.lockedChannels.includes(n));
+    } else {
+      allowedCh = isSen ? [...ALL_17_CH] : [17];
     }
-  ];
+
+    const maxDb = isAdm ? 10 : (typeof (raw && raw.maxFaderDb) === "number" ? raw.maxFaderDb : (isSen ? 10 : 0));
+
+    return {
+      id: (raw && raw.id) || ("u-" + Date.now() + "-" + Math.floor(Math.random() * 999)),
+      name: String((raw && raw.name) || (isAdm ? "FOH Admin" : (isSen ? "Sahne Teknisyeni" : "Kafe Görevlisi"))).slice(0, 28),
+      level,
+      pinRequired: isAdm ? true : (raw && typeof raw.pinRequired === "boolean" ? raw.pinRequired : true),
+      pin: (raw && String(raw.pin || "").replace(/\D/g, "").slice(0, 6)) || (isAdm ? MASTER_ADMIN_PIN : (isSen ? "2222" : "1111")),
+      maxFaderDb: maxDb,
+      allowedChannels: Array.from(new Set(allowedCh)).sort((a, b) => a - b),
+      screens: {
+        routing: isAdm ? true : Boolean(rawScreens.routing ?? rawPerms.routingPatch ?? false),
+        fx:      isAdm ? true : Boolean(rawScreens.fx ?? rawPerms.fxRack ?? isSen),
+        scenes:  isAdm ? true : Boolean(rawScreens.scenes ?? rawPerms.showSave ?? isSen),
+        tools:   isAdm ? true : Boolean(rawScreens.tools ?? isSen),
+        setup:   isAdm ? true : Boolean(rawScreens.setup ?? rawPerms.systemNet ?? false)
+      },
+      perms: {
+        dspEdit:        isAdm ? true : Boolean(rawPerms.dspEdit ?? rawPerms.eqDyn ?? isSen),
+        gainPhantom:    isAdm ? true : Boolean(rawPerms.gainPhantom ?? isSen),
+        eqDyn:          isAdm ? true : Boolean(rawPerms.eqDyn ?? isSen),
+        masterFader:    isAdm ? true : Boolean(rawPerms.masterFader ?? true),
+        mixRail:        isAdm ? true : Boolean(rawPerms.mixRail ?? isSen),
+        layers:         isAdm ? true : Boolean(rawPerms.layers ?? isSen),
+        stageEndMacro:  isAdm ? true : Boolean(rawPerms.stageEndMacro ?? true),
+        musicMuteMacro: isAdm ? true : Boolean(rawPerms.musicMuteMacro ?? true)
+      }
+    };
+  }
 
   function normalizeUsers(rawUsers) {
-    const list = Array.isArray(rawUsers) && rawUsers.length
-      ? rawUsers
-      : DEFAULT_USERS.map((u) => ({ ...u, perms: { ...u.perms }, lockedChannels: [...u.lockedChannels] }));
-
-    let adminUser = list.find((u) => u.id === "u-foh") || list.find((u) => u.level === "ADMIN");
-    if (!adminUser) {
-      adminUser = { ...DEFAULT_USERS[0], perms: { ...DEFAULT_USERS[0].perms }, lockedChannels: [] };
-      list.unshift(adminUser);
+    const src = (Array.isArray(rawUsers) && rawUsers.length) ? rawUsers : mkDefaultUsers();
+    const list = src.map(normalizeUser);
+    let admin = list.find((u) => u.id === "u-foh");
+    if (!admin) {
+      admin = normalizeUser(mkDefaultUsers()[0]);
+      list.unshift(admin);
     }
-    adminUser.level = "ADMIN";
-    adminUser.pinRequired = true;
-    if (!adminUser.pin || String(adminUser.pin).length < 4) {
-      adminUser.pin = MASTER_ADMIN_PIN;
-    }
+    admin.level = "ADMIN";
+    admin.pinRequired = true;
+    if (!admin.pin || admin.pin.length < 4) admin.pin = MASTER_ADMIN_PIN;
     return list;
   }
 
-  function loadSaved() {
+  function loadJson(key) {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) return JSON.parse(raw);
-    } catch (_) {}
-    return null;
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) { return null; }
+  }
+  function saveJson(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch (_) {}
   }
 
-  function saveState(acc) {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        activeUserId: acc.activeUserId,
-        rememberSession: acc.rememberSession,
-        users: acc.users
-      }));
-    } catch (_) {}
+  function saveAccess(acc) {
+    saveJson(STORAGE_KEY, {
+      activeUserId: acc.rememberSession ? acc.activeUserId : "u-foh",
+      rememberSession: acc.rememberSession,
+      users: acc.users
+    });
+  }
+  function saveSysPrefs(sys) {
+    saveJson(SYS_STORAGE_KEY, {
+      consoleIndex: sys.consoleIndex,
+      sampleRate: sys.sampleRate,
+      keepAwake: sys.keepAwake,
+      fineFader: sys.fineFader,
+      dblTapZero: sys.dblTapZero
+    });
   }
 
   function checkUserPin(user, input) {
     if (!user) return false;
     const clean = String(input || "").trim();
+    if (!clean) return false;
     if (user.id === "u-foh" || user.level === "ADMIN") {
       return clean === MASTER_ADMIN_PIN || clean === String(user.pin || MASTER_ADMIN_PIN);
     }
     return clean === String(user.pin || "");
   }
 
-  const saved = loadSaved();
-  const normalizedUsers = normalizeUsers(saved && saved.users);
-  const initialActiveId = (saved && normalizedUsers.some((u) => u.id === saved.activeUserId))
-    ? saved.activeUserId
+  const savedAcc = loadJson(STORAGE_KEY) || loadJson(LEGACY_KEY);
+  const savedSys = loadJson(SYS_STORAGE_KEY) || {};
+  const savedBackups = loadJson(BACKUPS_STORAGE_KEY);
+  const savedRecentIps = loadJson(RECENT_IPS_KEY);
+
+  const normalizedUsers = normalizeUsers(savedAcc && savedAcc.users);
+  const initialActiveId = (savedAcc && savedAcc.rememberSession !== false && normalizedUsers.some((u) => u.id === savedAcc.activeUserId))
+    ? savedAcc.activeUserId
     : "u-foh";
+
+  const initConsoleIdx = (typeof savedSys.consoleIndex === "number" && CONSOLE_PROFILES[savedSys.consoleIndex]) ? savedSys.consoleIndex : 0;
 
   const ST = (S.settings = S.settings || {
     activeTab: "system",
     pendingTabAfterAuth: null,
+    resetArmedUntil: 0,
+    kioskEndArmedUntil: 0,
+    loadBackupArmIdx: -1,
+    loadBackupArmUntil: 0,
+    oscLogPaused: false,
     system: {
-      consoleIndex: 0,
-      consoleModel: "BEHRINGER XR18",
-      sampleRate: "48 kHz",
-      clockSource: "INTERNAL",
-      keepAwake: true,
-      fineFader: false,
-      ceremonyPodiumCh: 1,
-      panicMode: "MAIN + AUX",
-      firmware: "v1.22 · NG OS 1.0"
+      consoleIndex: initConsoleIdx,
+      consoleModel: CONSOLE_PROFILES[initConsoleIdx].label,
+      sampleRate: savedSys.sampleRate === "44.1 kHz" ? "44.1 kHz" : "48 kHz",
+      keepAwake: savedSys.keepAwake !== false,
+      fineFader: Boolean(savedSys.fineFader),
+      dblTapZero: savedSys.dblTapZero !== false,
+      firmware: "NG OS 1.0"
     },
     access: {
       modalOpen: false,
       activeUserId: initialActiveId,
       pendingUserId: null,
       selectedEditUserId: initialActiveId,
-      rememberSession: saved ? Boolean(saved.rememberSession) : true,
+      rememberSession: savedAcc ? (savedAcc.rememberSession !== false) : true,
       pinInput: "",
       pinError: false,
       newPinBuffer: "",
@@ -140,489 +231,945 @@
     network: {
       connected: true,
       scanning: false,
+      scanNote: "",
       activeField: "OCT4",
       ipOctets: ["192", "168", "1", "54"],
       port: "10024",
-      pcIp: "192.168.1.50:8765",
-      oscMode: "BI-DIR",
-      pingMs: 2,
-      devices: [
-        { id: "dev-1", name: "Behringer XR18 (Sahne Rack)", ip: "192.168.1.54", port: "10024", ping: "2 ms", connected: true },
-        { id: "dev-2", name: "Behringer X32 Compact (FOH)", ip: "192.168.1.60", port: "10023", ping: "3 ms", connected: false },
-        { id: "dev-3", name: "Allen & Heath Qu-24 (Konferans)", ip: "192.168.1.70", port: "51325", ping: "2 ms", connected: false }
-      ]
+      devices: [],
+      recentIps: Array.isArray(savedRecentIps) && savedRecentIps.length
+        ? savedRecentIps
+        : ["192.168.1.54", "192.168.0.1"]
     },
     show: {
-      currentName: "Bartin_Uni_Salonu",
-      lastSaved: "Bugun · 14:20",
-      autoBackup: true,
-      history: [
-        { name: "Bartin_Uni_Konferans_Default.json", date: "Bugun · 14:20", info: "16 Ch · 6 Aux · 4 FX · Tören Cue" },
-        { name: "Barukafe_Canli_Muzik_XR18.json", date: "Dun · 21:15", info: "Vokal + Gitar + Klavye + Monitör" },
-        { name: "Toren_Protokol_Safe_Setup.json", date: "28 Kas · 10:00", info: "Kürsü AutoMix + AFS 8-Bant Aktif" }
-      ]
+      currentName: "NextGen_Show",
+      lastSaved: "Henüz yedek alınmadı",
+      backups: Array.isArray(savedBackups) ? savedBackups : []
     }
   });
 
+  // Web WakeLock desteği (Android dışındaki tablet/tarayıcılarda da ekran açık kalır)
+  let wakeLockRef = null;
+  async function syncWakeLock(on) {
+    if (NG.MixerBridge && typeof NG.MixerBridge.setKeepScreenOn === "function") {
+      NG.MixerBridge.setKeepScreenOn(on);
+    }
+    try {
+      if (on && navigator.wakeLock && !wakeLockRef) {
+        wakeLockRef = await navigator.wakeLock.request("screen");
+        wakeLockRef.addEventListener("release", () => { wakeLockRef = null; });
+      } else if (!on && wakeLockRef) {
+        await wakeLockRef.release();
+        wakeLockRef = null;
+      }
+    } catch (_) {}
+  }
+
+  function toast(msg) {
+    if (typeof NG.showToast === "function") NG.showToast(msg);
+  }
+
+  /* =========================================================
+     0. MERKEZİ YETKİ & KİOSK API (NG.Access)
+     ========================================================= */
   function getActiveUser() {
     return ST.access.users.find((u) => u.id === ST.access.activeUserId) || ST.access.users[0];
   }
-
   function isAdmin() {
     const u = getActiveUser();
-    return Boolean(u && u.level === "ADMIN");
+    return Boolean(!u || u.id === "u-foh" || u.level === "ADMIN");
+  }
+  function canScreen(scr) {
+    if (isAdmin()) return true;
+    if (scr === "processing" || scr === "access") return true;
+    const u = getActiveUser();
+    const key = scr === "settings" ? "setup" : scr;
+    return Boolean(u && u.screens && u.screens[key] === true);
+  }
+  function canDsp() {
+    if (isAdmin()) return true;
+    const u = getActiveUser();
+    return Boolean(u && u.perms && u.perms.dspEdit !== false);
+  }
+  function canChannel(chIdx0) {
+    if (isAdmin()) return true;
+    const u = getActiveUser();
+    if (!u || !Array.isArray(u.allowedChannels)) return true;
+    return u.allowedChannels.includes((chIdx0 | 0) + 1);
+  }
+  function canMasterFader() {
+    if (isAdmin()) return true;
+    const u = getActiveUser();
+    return Boolean(u && u.perms && u.perms.masterFader !== false);
+  }
+  function canMixRail() {
+    if (isAdmin()) return true;
+    const u = getActiveUser();
+    return Boolean(u && u.perms && u.perms.mixRail === true);
+  }
+  function canLayers() {
+    if (isAdmin()) return true;
+    const u = getActiveUser();
+    return Boolean(u && u.perms && u.perms.layers === true);
+  }
+  function getMaxFaderDb() {
+    if (isAdmin()) return 10;
+    const u = getActiveUser();
+    return (u && typeof u.maxFaderDb === "number") ? u.maxFaderDb : 10;
+  }
+  function clampFaderDb(db) {
+    const cap = getMaxFaderDb();
+    if (cap >= 10) return db;
+    return Math.min(db, cap);
   }
 
   function updateTopAccessBadge() {
     const tabsHost = $("tabs");
     if (!tabsHost) return;
-
     let tabBtn = tabsHost.querySelector('.tab[data-screen="access"]');
     if (!tabBtn) {
       tabBtn = document.createElement("button");
-      tabBtn.className = "tab";
+      tabBtn.className = "tab amber";
       tabBtn.dataset.screen = "access";
       tabBtn.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/></svg><span>Access</span>`;
       tabsHost.appendChild(tabBtn);
     }
-
     tabBtn.style.setProperty("display", "flex", "important");
     tabBtn.style.setProperty("visibility", "visible", "important");
     tabBtn.style.setProperty("opacity", "1", "important");
 
     const span = tabBtn.querySelector("span") || tabBtn;
     const u = getActiveUser();
-    span.textContent = u ? `Access · ${u.level}` : "Access";
+    span.textContent = u ? (u.level === "ADMIN" ? "Access · ADMIN" : `${u.name.split(" ")[0]} · ${u.level}`) : "Access";
+  }
+
+  function applyDomPolicy() {
+    const app = $("app");
+    if (!app) return;
+
+    const adm = isAdmin();
+    const allowDsp = canDsp();
+    const allowMaster = canMasterFader();
+    const allowMixRail = canMixRail();
+    const allowLayers = canLayers();
+
+    app.classList.toggle("kiosk-nodsp", !allowDsp);
+    app.classList.toggle("kiosk-nomaster", !allowMaster);
+    app.classList.toggle("kiosk-nomixrail", !allowMixRail);
+    app.classList.toggle("kiosk-nolayers", !allowLayers);
+    app.classList.toggle("kiosk-restricted", !adm);
+
+    // Üst sekmeler: yetkisiz sekmeleri tamamen gizle (Processing & Access her zaman görünür)
+    const tabsHost = $("tabs");
+    if (tabsHost) {
+      tabsHost.querySelectorAll(".tab[data-screen]").forEach((btn) => {
+        const scr = btn.dataset.screen;
+        if (scr === "access" || scr === "processing") {
+          btn.style.removeProperty("display");
+          return;
+        }
+        const ok = canScreen(scr);
+        if (ok) btn.style.removeProperty("display");
+        else btn.style.setProperty("display", "none", "important");
+      });
+    }
+
+    // Aktif ekran artık yetkisizse Processing'e dön
+    if (S.screen && S.screen !== "processing" && S.screen !== "access" && !canScreen(S.screen)) {
+      if (typeof NG.setScreen === "function") NG.setScreen("processing");
+    }
+
+    // Katman kilidi varsa INPUTS'a sabitle
+    if (!allowLayers && S.layer !== "inputs") {
+      S.layer = "inputs";
+      if (NG.G) NG.G.dcaSpill = -1;
+      document.querySelectorAll("#railBot [data-layer]").forEach((b) => b.classList.toggle("on", b.dataset.layer === "inputs"));
+    }
+
+    // MixRail kapalıysa LR'ye sabitle
+    if (!allowMixRail && NG.G && NG.G.mTarget !== "main") {
+      NG.G.mTarget = "main";
+      NG.G.sendsFdr = false;
+    }
+
+    // DSP yetkisi kapalıysa Kiosk panelini aç; açıldıysa overview'a dön
+    if (!allowDsp && S.view !== "kiosk") {
+      if (typeof NG.setView === "function") NG.setView("kiosk");
+    } else if (allowDsp && S.view === "kiosk") {
+      if (typeof NG.setView === "function") NG.setView("overview");
+    }
+
+    // Görünür kanalları tazele
+    if (typeof NG.buildStrips === "function") NG.buildStrips();
+    if (typeof NG.renderAll === "function") NG.renderAll();
+    updateTopAccessBadge();
+    if (!allowDsp) renderKioskPanel();
   }
 
   /* =========================================================
-     1. SETUP EKRANI
+     1. KİOSK / KAFE SADE KONTROL PANELİ (#v-kiosk)
+     ========================================================= */
+  let kioskArmTimer = null;
+
+  function renderKioskPanel() {
+    const host = $("v-kiosk");
+    if (!host) return;
+    const u = getActiveUser();
+    const br = NG.MixerBridge;
+    const isLive = Boolean(br && br.connected && br.mode === "udp");
+    const isDemo = Boolean(!br || br.mode === "demo");
+    const maxDb = getMaxFaderDb();
+    const aux = S.ch && S.ch[16];
+    const auxMuted = Boolean(aux && aux.mute);
+    const auxDbTxt = aux ? (typeof NG.dbTxt === "function" ? NG.dbTxt(aux.db) : `${aux.db.toFixed(1)} dB`) : "0.0 dB";
+    const openStageCnt = Array.isArray(S.ch) ? S.ch.slice(0, 16).filter((c) => !c.mute).length : 0;
+    const endArmed = Date.now() < ST.kioskEndArmedUntil;
+
+    const showEndMacro = Boolean(u && u.perms && u.perms.stageEndMacro !== false);
+    const showMusicMacro = Boolean(u && u.perms && u.perms.musicMuteMacro !== false);
+    const showPlayerBtn = Boolean(u && u.screens && u.screens.tools === true);
+
+    host.innerHTML = `
+      <div class="kk-wrap">
+        <div class="kk-head">
+          <div class="kk-id">
+            <span class="kk-badge">${esc(u.level)} · GÜVENLİ MOD</span>
+            <b>${esc(u.name)}</b>
+          </div>
+          <div class="kk-pills">
+            <span class="kk-pill ${maxDb < 10 ? "am" : "cy"}">🔊 SES LİMİTİ: ${maxDb >= 10 ? "LİMİTSİZ" : (maxDb + " dB")}</span>
+            <span class="kk-pill ${isLive ? "ok" : "cy"}">${isLive ? "● XR18 CANLI" : (isDemo ? "◆ DEMO MODU" : "○ BAĞLI DEĞİL")}</span>
+            <button type="button" class="kk-sw-btn" data-kkact="switch-user">🔒 KULLANICI</button>
+          </div>
+        </div>
+
+        <div class="kk-grid">
+          ${showEndMacro ? `
+            <button type="button" class="kk-card ${endArmed ? "armed" : (openStageCnt === 0 ? "safe" : "amber")}" data-kkact="stage-end">
+              <div class="kk-ic">🎸</div>
+              <div class="kk-txt">
+                <b>${endArmed ? "⚠ TEKRAR DOKUN · ONAYLA" : "KONSER BİTİŞİ · SAHNEYİ SUSTUR"}</b>
+                <span>${endArmed
+                  ? "CH01–CH16 ve FX Return MUTE yapılacak, AUX IN (Müzik) açık kalacak!"
+                  : (openStageCnt === 0
+                    ? "✓ Tüm sahne kanalları susturuldu · Jaklar güvenle çıkarılabilir"
+                    : `${openStageCnt} sahne kanalı açık · AUX IN hariç hepsini tek dokunuşla sustur`)}</span>
+              </div>
+              <span class="kk-tag">${endArmed ? "ONAY BEKLİYOR" : (openStageCnt === 0 ? "GÜVENLİ" : "ÇİFT DOKUN")}</span>
+            </button>
+          ` : ""}
+
+          ${showMusicMacro ? `
+            <button type="button" class="kk-card ${auxMuted ? "red" : "green"}" data-kkact="music-mute">
+              <div class="kk-ic">${auxMuted ? "🔇" : "🎵"}</div>
+              <div class="kk-txt">
+                <b>${auxMuted ? "KAFE MÜZİĞİ SUSTURULDU (AÇ)" : "KAFE MÜZİĞİ AÇIK · AUX IN"}</b>
+                <span>Seviye: <b>${auxDbTxt}</b> · Dokunarak müziği sustur veya aç</span>
+              </div>
+              <span class="kk-tag">${auxMuted ? "MUTE" : "ÇALIYOR"}</span>
+            </button>
+          ` : ""}
+
+          ${showPlayerBtn ? `
+            <button type="button" class="kk-card cyan" data-kkact="open-player">
+              <div class="kk-ic">▶</div>
+              <div class="kk-txt">
+                <b>TABLET MÜZİK &amp; TÖREN ÇALAR</b>
+                <span>Tabletten doğrudan şarkı / marş listesi aç ve yönet</span>
+              </div>
+              <span class="kk-tag">AÇ ▸</span>
+            </button>
+          ` : ""}
+        </div>
+
+        <div class="kk-foot">
+          <span>🛡 Bu profilde EQ, Gain, Gate, Comp ve mikser kurulum ayarları kilitlidir. Aşağıdaki izinli fader ile güvenle ses ayarı yapabilirsiniz.</span>
+        </div>
+      </div>
+    `;
+
+    host.querySelectorAll("[data-kkact]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const act = btn.dataset.kkact;
+        if (act === "switch-user") {
+          NG.openAccessModal(false);
+        } else if (act === "stage-end") {
+          const now = Date.now();
+          if (now < ST.kioskEndArmedUntil) {
+            ST.kioskEndArmedUntil = 0;
+            clearTimeout(kioskArmTimer);
+            if (NG.MixerBridge && typeof NG.MixerBridge.runSafeStageEndMute === "function") {
+              NG.MixerBridge.runSafeStageEndMute();
+            }
+            toast("✓ Konser Bitişi: CH01–16 & FX susturuldu, AUX IN açık!");
+            renderKioskPanel();
+          } else {
+            ST.kioskEndArmedUntil = now + 3500;
+            clearTimeout(kioskArmTimer);
+            kioskArmTimer = setTimeout(() => {
+              ST.kioskEndArmedUntil = 0;
+              renderKioskPanel();
+            }, 3600);
+            renderKioskPanel();
+          }
+        } else if (act === "music-mute") {
+          if (S.ch && S.ch[16]) {
+            S.ch[16].mute = !S.ch[16].mute;
+            if (NG.MixerBridge) NG.MixerBridge.setStripMute("ch", 16, S.ch[16].mute);
+            if (typeof NG.renderAll === "function") NG.renderAll();
+            renderKioskPanel();
+          }
+        } else if (act === "open-player") {
+          if (S.tools) S.tools.activeTab = "ceremony";
+          if (typeof NG.setScreen === "function") NG.setScreen("tools");
+        }
+      });
+    });
+  }
+
+  NG.Access = {
+    getUser: getActiveUser,
+    isAdmin,
+    canScreen,
+    canDsp,
+    canChannel,
+    canMasterFader,
+    canMixRail,
+    canLayers,
+    getMaxFaderDb,
+    clampFaderDb,
+    applyDomPolicy,
+    renderKioskPanel
+  };
+
+  /* =========================================================
+     2. SETUP SOL MENÜ & SEKMELER
      ========================================================= */
   function syncLeftRails() {
     const topRail = $("stRailTop");
     const botRail = $("stRailBot");
     if (!topRail || !botRail) return;
 
-    const admin = isAdmin();
-    if (ST.activeTab === "users" && !admin) {
-      ST.activeTab = "system";
-    }
+    const adm = isAdmin();
+    if (ST.activeTab === "users" && !adm) ST.activeTab = "system";
 
-    // USER ACCESS butonu her zaman görünür; Admin değilse PIN doğrulaması ister
+    const br = NG.MixerBridge;
+    const isUdpOnline = Boolean(br && br.connected && br.mode === "udp");
+    const isDemo = Boolean(!br || br.mode === "demo");
+
     topRail.innerHTML = `
       <button class="rb ${ST.activeTab === "system" ? "st-tab-active" : ""}" data-sttab="system">SYSTEM<br>SETUP</button>
       <button class="rb ${ST.activeTab === "network" ? "st-tab-active" : ""}" data-sttab="network">NETWORK<br>&amp; OSC</button>
       <button class="rb ${ST.activeTab === "show" ? "st-tab-active" : ""}" data-sttab="show">SHOW &amp;<br>BACKUP</button>
-      <button class="rb ${ST.activeTab === "users" ? "st-tab-active" : ""}" data-sttab="users">${admin ? "USER<br>ACCESS" : "🔒 USER<br>ACCESS"}</button>
+      <button class="rb ${ST.activeTab === "users" ? "st-tab-active" : ""}" data-sttab="users">${adm ? "USER<br>ACCESS" : "🔒 USER<br>ACCESS"}</button>
+      <button class="rb ${ST.activeTab === "license" ? "st-tab-active" : ""}" data-sttab="license">🔑<br>LİSANS</button>
     `;
 
     botRail.innerHTML = `
-      <button class="rb ${ST.network.connected ? "green on" : "cyan"}" data-stact="net-toggle">${ST.network.connected ? "OSC<br>ONLINE" : "CONNECT<br>OSC"}</button>
-      <button class="rb ${ST.system.keepAwake ? "amber on" : ""}" data-stact="sys-awake">SCREEN<br>${ST.system.keepAwake ? "AWAKE" : "AUTO"}</button>
+      <button class="rb ${isUdpOnline ? "green on" : "cyan"}" data-stact="net-toggle">${isUdpOnline ? "XR18<br>CANLI" : (isDemo ? "DEMO<br>MODU" : "BAĞLAN<br>OSC")}</button>
+      <button class="rb ${ST.system.keepAwake ? "amber on" : ""}" data-stact="sys-awake">EKRAN<br>${ST.system.keepAwake ? "AÇIK" : "OTO"}</button>
       <button class="rb cyan" data-stact="show-export">EXPORT<br>JSON</button>
       <button class="rb red" data-stact="sys-sync-all">FORCE<br>SYNC</button>
     `;
   }
 
+  /* ----- TAB 1: SYSTEM SETUP (Gerçek XR18 & Tablet Ayarları) ----- */
   function renderSystemTab() {
     const sys = ST.system;
     const u = getActiveUser();
-    const total = CONSOLE_MODELS.length;
-    const cur = sys.consoleIndex;
+    const br = NG.MixerBridge;
+    const total = CONSOLE_PROFILES.length;
+    const cur = sys.consoleIndex % total;
     const prevIdx = (cur - 1 + total) % total;
     const nextIdx = (cur + 1) % total;
+    const prof = CONSOLE_PROFILES[cur];
+
+    const info = br && br.mixerInfo;
+    const hwModel = (info && info.model) ? info.model : (prof.ready ? "XR18" : prof.label);
+    const hwFw = (info && info.firmware) ? `v${info.firmware}` : (br && br.mode === "demo" ? "DEMO" : "—");
+    const usbCount = Array.isArray(S.ch) ? S.ch.filter((c) => c.src === "USB B").length : 0;
+    const resetArmed = Date.now() < ST.resetArmedUntil;
+    const isFs = Boolean(document.fullscreenElement);
 
     return `
       <div class="st-sys-wrap">
         <div class="st-sys-top">
           <div class="st-card b-cy">
             <div class="st-ch">
-              <div class="st-ctitle">CONSOLE HARDWARE &amp; CLOCKING</div>
-              <span style="font-family:var(--mono);font-size:8px;color:var(--cy);flex-shrink:0;">↕ KAYDIR</span>
+              <div class="st-ctitle">MİKSER DONANIMI &amp; XR18 SES SAATİ</div>
+              <span class="st-pill ${prof.ready ? "ok" : "am"}">${prof.ready ? "SÜRÜCÜ HAZIR" : "YAKINDA"}</span>
             </div>
 
             <div class="st-hw-grid">
-              <div class="qu-wheel-box" id="quConsoleWheel" title="Parmakla yukarı/aşağı kaydır">
+              <div class="qu-wheel-box" id="quConsoleWheel" title="Yukarı/aşağı kaydırarak mikser seçin">
                 <div class="qu-wheel-band"></div>
-                <div class="qu-wheel-item" data-wheel-step="-1">${CONSOLE_MODELS[prevIdx]}</div>
-                <div class="qu-wheel-item active">${CONSOLE_MODELS[cur]}</div>
-                <div class="qu-wheel-item" data-wheel-step="1">${CONSOLE_MODELS[nextIdx]}</div>
+                <div class="qu-wheel-item" data-wheel-step="-1">${CONSOLE_PROFILES[prevIdx].label}</div>
+                <div class="qu-wheel-item active">${prof.label}</div>
+                <div class="qu-wheel-item" data-wheel-step="1">${CONSOLE_PROFILES[nextIdx].label}</div>
               </div>
 
               <div class="st-sr-col">
-                <div style="font-size:8px;font-weight:800;color:var(--mu);">SAMPLE RATE</div>
-                <div class="st-sr-group">
-                  ${["44.1 kHz", "48 kHz", "96 kHz"].map((sr) => `
+                <div class="st-sublbl">XR18 SAMPLE RATE (/config/audio/sr)</div>
+                <div class="st-sr-group two">
+                  ${["48 kHz", "44.1 kHz"].map((sr) => `
                     <button class="st-sr-btn ${sys.sampleRate === sr ? "on" : ""}" data-stact="sys-sr-pick" data-val="${sr}">${sr}</button>
                   `).join("")}
                 </div>
-                <div style="font-size:8px;font-weight:800;color:var(--mu);margin-top:2px;">WORD CLOCK SOURCE</div>
-                <button class="st-clk-btn ${sys.clockSource === "EXTERNAL" ? "ext" : ""}" data-stact="sys-clock">
-                  CLOCK: ${sys.clockSource}
-                </button>
+                <div class="st-sublbl" style="margin-top:4px;">DONANIM DURUMU</div>
+                <div class="st-hw-mini">
+                  <span>MODEL: <b>${esc(hwModel)}</b></span>
+                  <span>FW: <b>${esc(hwFw)}</b></span>
+                </div>
+                <div class="st-hw-mini">
+                  <span>PORT: <b>UDP ${prof.port}</b></span>
+                  <span>GİRİŞ: <b>${usbCount >= 16 ? "18-CH USB" : (usbCount > 0 ? `${usbCount} USB` : "ANALOG")}</b></span>
+                </div>
               </div>
             </div>
 
-            <div class="st-sys-rows">
-              <div class="st-sys-row">
-                <span>TÖREN MODU OTOMATİK SUSTURMA KANALI (PODIUM MIC)</span>
-                <button class="on" data-stact="sys-podium">CH ${sys.ceremonyPodiumCh}</button>
-              </div>
-              <div class="st-sys-row">
-                <span>EKRAN UYKUSUNU ENGELLE (KEEP TABLET AWAKE)</span>
-                <button class="${sys.keepAwake ? "on" : ""}" data-stact="sys-awake">${sys.keepAwake ? "ACTIVE" : "OFF"}</button>
-              </div>
-              <div class="st-sys-row">
-                <span>HASSAS FADER MODU (FINE TOUCH RESOLUTION)</span>
-                <button class="${sys.fineFader ? "on" : ""}" data-stact="sys-fine">${sys.fineFader ? "FINE" : "NORMAL"}</button>
-              </div>
+            <div class="ng-meta-pair" style="margin-top:auto;">
+              <div class="ng-meta-cell ok"><span>MOTOR</span><b>NextGen OS 1.0</b></div>
+              <div class="ng-meta-cell"><span>AKTİF ROL</span><b>${esc(u.name)} (${u.level})</b></div>
             </div>
           </div>
 
           <div class="st-card">
             <div class="st-ch">
-              <div class="st-ctitle">SURFACE &amp; FAILSAFE BEHAVIOR</div>
+              <div class="st-ctitle">TABLET ERGONOMİSİ &amp; SAHNE GÜVENLİĞİ</div>
+              <button class="st-dev-btn am" data-stact="open-access">🔒 ROL DEĞİŞTİR</button>
             </div>
 
-            <div class="st-osc-modes">
-              ${["MAIN + AUX", "MAIN ONLY", "ALL + FX"].map((pm) => `
-                <button class="${sys.panicMode === pm ? "on" : ""}" data-stact="sys-panic" data-val="${pm}">${pm}</button>
-              `).join("")}
-            </div>
-
-            <div class="ng-meta-pair">
-              <div class="ng-meta-cell gr"><span>ENGINE</span><b>${sys.firmware}</b></div>
-              <div class="ng-meta-cell"><span>UI FPS</span><b>60 Hz TOUCH</b></div>
-              <div class="ng-meta-cell"><span>OPERATOR</span><b>${u.name}</b></div>
-              <div class="ng-meta-cell"><span>SESSION</span><b>${ST.access.rememberSession ? "SAVED" : "TEMP"}</b></div>
-            </div>
-
-            <div class="st-osc-log">
-              <div>Aktif Mikser: <b>${sys.consoleModel}</b> · ${sys.sampleRate} (${sys.clockSource})</div>
-              <div>Ceremony Safe aktif edildiğinde Ch ${sys.ceremonyPodiumCh} otomatik susturulur ve bağlantı kopmalarında oturum korunur.</div>
+            <div class="st-sys-rows">
+              <div class="st-sys-row">
+                <span>EKRANI AÇIK TUT (UYKU MODUNU ENGELLE)</span>
+                <button class="${sys.keepAwake ? "on" : ""}" data-stact="sys-awake">${sys.keepAwake ? "✓ AÇIK" : "KAPALI"}</button>
+              </div>
+              <div class="st-sys-row">
+                <span>HASSAS FADER MODU (İNCE DOKUNUŞ HASSASİYETİ)</span>
+                <button class="${sys.fineFader ? "on" : ""}" data-stact="sys-fine">${sys.fineFader ? "✓ HASSAS" : "NORMAL"}</button>
+              </div>
+              <div class="st-sys-row">
+                <span>ÇİFT TIKLA FADER → 0 dB SIFIRLAMA</span>
+                <button class="${sys.dblTapZero ? "on" : ""}" data-stact="sys-dblzero">${sys.dblTapZero ? "✓ AÇIK" : "KAPALI"}</button>
+              </div>
+              <div class="st-sys-row">
+                <span>TAM EKRAN MODU (TABLET KİOSK GÖRÜNÜMÜ)</span>
+                <button class="${isFs ? "on" : ""}" data-stact="sys-fullscreen">${isFs ? "✓ TAM EKRAN" : "AÇ"}</button>
+              </div>
+              <div class="st-sys-row">
+                <span>OTURUMU HATIRLA (YENİDEN AÇILINCA ROLÜ KORU)</span>
+                <button class="${ST.access.rememberSession ? "on" : ""}" data-stact="sys-remember">${ST.access.rememberSession ? "✓ KAYITLI" : "GEÇİCİ"}</button>
+              </div>
             </div>
           </div>
         </div>
 
         <div class="st-sys-bot">
-          <div class="st-act-card am">
-            <div>
-              <b>BACKUP CURRENT SHOW</b>
-              <small>Tüm mikser, EQ, DCA ve Cue listesini yedekle</small>
-            </div>
-            <button data-stact="show-export">EXPORT .JSON BACKUP</button>
-          </div>
-
           <div class="st-act-card cy">
             <div>
-              <b>RESTORE FROM FILE</b>
-              <small>Kayıtlı .json sahne dosyasını geri yükle</small>
+              <b>📡 TAM SENKRONİZASYON (FORCE SYNC)</b>
+              <small>XR18'deki tüm fader, EQ, Dynamics, FX ve Routing durumlarını iki dalgada tekrar çeker.</small>
             </div>
-            <button data-stact="show-import">LOAD .JSON SHOW</button>
+            <button data-stact="sys-sync-all">MİKSERDEN TÜM VERİYİ ÇEK</button>
+          </div>
+
+          <div class="st-act-card am">
+            <div>
+              <b>🎸 HIZLI KONSER BİTİŞİ (SAHNEYİ SUSTUR)</b>
+              <small>CH01–16 ve FX Return kanallarını MUTE yapar, AUX IN (kafe müziği) açık kalır.</small>
+            </div>
+            <button data-stact="sys-stage-end">AUX HARİÇ TÜM SAHNEYİ SUSTUR</button>
           </div>
 
           <div class="st-act-card rd">
             <div>
-              <b>INITIALIZE CONSOLE</b>
-              <small>Tüm kanalları ve yönlendirmeleri sıfırla</small>
+              <b>⚠ MİKSER SIFIRLAMA (FACTORY INIT)</b>
+              <small>${resetArmed ? "DİKKAT: 3 sn içinde tekrar dokunursanız tüm 16 kanal 0 dB / düz sıfırlanır!" : "Tüm kanalları 0 dB, Pan Merkez, HPF 100 Hz temel sahne ayarına çeker (çift onaylı)."}</small>
             </div>
-            <button data-stact="sys-reset">ZERO BOARD / RESET</button>
+            <button class="${resetArmed ? "armed" : ""}" data-stact="sys-reset">${resetArmed ? "⚠ TEKRAR DOKUN · ONAYLA" : "MİKSERİ SIFIRLA"}</button>
           </div>
         </div>
       </div>
     `;
   }
 
+  /* ----- TAB 2: NETWORK & OSC (Canlı MixerBridge + Gerçek TX/RX Log) ----- */
   function renderNetworkTab() {
     const net = ST.network;
-    const fullIp = net.ipOctets.join(".");
+    const br = NG.MixerBridge;
+    const isUdp = Boolean(br && br.mode === "udp");
+    const isOnline = Boolean(br && br.connected && br.mode === "udp");
+    const health = (br && br.health) || "DEMO";
+    const healthMsg = (br && br.healthMsg) || "DEMO MODU";
+    const syncSt = (br && br.syncState) || { active: false, done: 0, total: 0 };
+    const syncPct = syncSt.total > 0 ? Math.min(100, Math.round((syncSt.done / syncSt.total) * 100)) : 0;
+
+    const ipStr = net.ipOctets.join(".");
     const activeVal = net.activeField === "PORT"
-      ? net.port
-      : net.ipOctets[Number(net.activeField.replace("OCT", "")) - 1];
+      ? (net.port || "0")
+      : (net.ipOctets[Number(net.activeField.replace("OCT", "")) - 1] || "0");
+
+    const logs = (br && typeof br.getTrafficLog === "function") ? br.getTrafficLog().slice(-14).reverse() : [];
 
     return `
       <div class="st-net-wrap">
-        <div class="st-card b-gr">
-          <div class="st-ch" style="gap:8px;">
-            <div class="st-ctitle" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">DISCOVERED CONSOLES &amp; REMOTE BRIDGES</div>
-            <div style="display:flex;gap:5px;flex-shrink:0;margin-left:auto;">
-              <button class="st-dev-btn cy" style="padding:0 8px;" data-stact="net-scan">${net.scanning ? "SCAN..." : "SCAN"}</button>
-              <button class="st-dev-btn ${net.connected ? "gr" : "am"}" style="padding:0 8px;" data-stact="net-toggle">${net.connected ? "ONLINE" : "CONNECT"}</button>
+        <div class="st-card ${isOnline ? "b-gr" : "b-cy"}" style="flex:0 0 auto;">
+          <div class="st-ch">
+            <div class="st-ctitle">UDP OSC BAĞLANTISI · ${esc(healthMsg)}</div>
+            <div>
+              <span class="st-pill ${health === "OK" ? "ok" : (health === "WEAK" || health === "RECONNECTING" ? "am" : "cy")}">${esc(health)}</span>
+              <button class="st-dev-btn cy" data-stact="net-scan">${net.scanning ? "TARANIYOR..." : "⟳ AĞI TARA"}</button>
+              <button class="st-dev-btn ${isOnline ? "rd" : "ok"}" data-stact="net-toggle">${isOnline ? "KES" : (isUdp ? "BAĞLAN" : "DEMO")}</button>
             </div>
           </div>
 
+          ${syncSt.active ? `
+            <div class="st-syncbar">
+              <div class="st-syncfill" style="width:${syncPct}%"></div>
+              <span>SENKRONİZASYON: ${syncSt.done} / ${syncSt.total} (${syncPct}%)</span>
+            </div>
+          ` : ""}
+
           <div class="st-dev-list">
-            ${net.devices.map((d) => `
-              <div class="st-dev-row ${d.connected ? "conn" : ""}">
-                <span class="st-dot"></span>
-                <div class="st-dev-info">
-                  <b>${d.name}</b>
-                  <small>IP: ${d.ip} · PORT: ${d.port}</small>
+            ${net.devices.length ? net.devices.map((d) => {
+              const isCur = br && br.connected && br.host === d.ip && String(br.port) === String(d.port);
+              return `
+                <div class="st-dev-row ${isCur ? "conn" : ""}">
+                  <div class="st-dot"></div>
+                  <div class="st-dev-info">
+                    <b>${esc(d.name)}</b>
+                    <small>${esc(d.ip)} : ${esc(d.port)} ${d.simulated ? "· TARAYICI DEMO" : "· GERÇEK UDP"}</small>
+                  </div>
+                  <div class="st-dev-ping">${esc(d.ping || "CANLI")}</div>
+                  <button class="st-dev-btn ${isCur ? "ok" : "cy"}" data-stact="net-pick-dev" data-id="${esc(d.id)}">
+                    ${isCur ? "BAĞLI" : "BAĞLAN"}
+                  </button>
                 </div>
-                <span class="st-dev-ping">${d.connected ? d.ping : "IDLE"}</span>
-                <button class="st-dev-btn ${d.connected ? "gr" : "cy"}" data-stact="net-pick-dev" data-id="${d.id}">${d.connected ? "AKTİF" : "SEÇ"}</button>
+              `;
+            }).join("") : `
+              <div class="st-dev-empty">
+                <span>${net.scanNote || "Ağdaki XR18 mikseri otomatik bulmak için 'AĞI TARA' butonuna basın veya aşağıdan IP girin."}</span>
+                <div class="st-recent-chips">
+                  ${net.recentIps.map((rip) => `
+                    <button type="button" class="st-chip" data-stact="net-quick-ip" data-val="${esc(rip)}">${esc(rip)}</button>
+                  `).join("")}
+                </div>
               </div>
-            `).join("")}
+            `}
           </div>
         </div>
 
         <div class="st-net-bot">
-          <div class="st-card b-cy">
+          <div class="st-card">
             <div class="st-ch">
-              <div class="st-ctitle">IP / PORT KEYPAD</div>
-              <span style="font-family:var(--mono);font-size:8.5px;color:var(--cy);flex-shrink:0;">${fullIp}:${net.port}</span>
+              <div class="st-ctitle">MİKSER IP &amp; UDP PORT</div>
+              <span style="font-family:var(--mono);font-size:9px;color:var(--cy);font-weight:900;">${esc(ipStr)}:${esc(net.port)}</span>
             </div>
 
             <div class="st-ip-tabs">
               ${["OCT1", "OCT2", "OCT3", "OCT4", "PORT"].map((f) => `
-                <button class="${net.activeField === f ? "on" : ""}" data-stact="net-field" data-val="${f}">${f === "PORT" ? "PORT" : "IP " + f.replace("OCT", "")}</button>
+                <button class="${net.activeField === f ? "on" : ""}" data-stact="net-field" data-val="${f}">${f}</button>
               `).join("")}
             </div>
 
             <div class="st-numpad-disp">
-              <small>EDITING: ${net.activeField}</small>
-              <b>${activeVal || "0"}</b>
+              <small>${net.activeField === "PORT" ? "UDP PORT" : "IP " + net.activeField}</small>
+              <b>${esc(activeVal)}</b>
             </div>
 
             <div class="st-numpad">
               ${["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((n) => `
                 <button data-stact="num-digit" data-val="${n}">${n}</button>
               `).join("")}
-              <button class="clr" data-stact="num-clr">CLEAR</button>
+              <button class="clr" data-stact="num-clr">SİL</button>
               <button data-stact="num-digit" data-val="0">0</button>
-              <button class="ok" data-stact="num-apply">APPLY</button>
+              <button class="ok" data-stact="num-apply">BAĞLAN</button>
             </div>
           </div>
 
           <div class="st-card">
             <div class="st-ch">
-              <div class="st-ctitle">OSC SYNC &amp; REMOTE PC BRIDGE</div>
-            </div>
-
-            <div class="st-osc-modes">
-              ${[
-                { id: "BI-DIR", lbl: "2-WAY SYNC" },
-                { id: "PULL", lbl: "READ MIXER" },
-                { id: "PUSH", lbl: "WRITE MIXER" }
-              ].map((m) => `
-                <button class="${net.oscMode === m.id ? "on" : ""}" data-stact="net-oscmode" data-val="${m.id}">${m.lbl}</button>
-              `).join("")}
-            </div>
-
-            <div class="ng-meta-pair">
-              <div class="ng-meta-cell gr"><span>OSC LINK</span><b>${net.connected ? "ONLINE" : "OFFLINE"}</b></div>
-              <div class="ng-meta-cell"><span>LATENCY</span><b>${net.pingMs} ms</b></div>
-              <div class="ng-meta-cell"><span>PC BRIDGE</span><b>${net.pcIp}</b></div>
-              <div class="ng-meta-cell"><span>PROTOCOL</span><b>UDP / OSC</b></div>
-            </div>
-
-            <div class="st-osc-log">
+              <div class="st-ctitle">CANLI OSC TRAFİK MONİTÖRÜ (TX / RX)</div>
               <div>
-                <div>[TX] /xremote -> ${fullIp}:${net.port} (OK)</div>
-                <div>[RX] /ch/01/mix/fader 0.750 · /lr/mix/on 1</div>
+                <button class="st-dev-btn cy" data-stact="osc-ping">PING</button>
+                <button class="st-dev-btn ${ST.oscLogPaused ? "am" : ""}" data-stact="osc-pause">${ST.oscLogPaused ? "DEVAM" : "DURAKLAT"}</button>
+                <button class="st-dev-btn rd" data-stact="osc-clear">TEMİZLE</button>
               </div>
-              <div class="st-log-btns">
-                <button class="btn cyan" data-stact="sys-sync-all">PULL ALL PARAMS</button>
-                <button class="btn" data-stact="net-oct4">NEXT IP (.+1)</button>
-              </div>
+            </div>
+
+            <div class="st-osc-live">
+              ${logs.length ? logs.map((m) => {
+                const t = new Date(m.ts);
+                const ts = `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}:${String(t.getSeconds()).padStart(2, "0")}`;
+                const argTxt = (m.args || []).map((a) => {
+                  if (a && typeof a === "object" && "value" in a) {
+                    return typeof a.value === "number" ? (Number.isInteger(a.value) ? a.value : a.value.toFixed(2)) : String(a.value);
+                  }
+                  return typeof a === "number" ? (Number.isInteger(a) ? a : a.toFixed(2)) : String(a);
+                }).join(" ");
+                return `<div class="osc-line">
+                  <span class="osc-ts">${ts}</span>
+                  <span class="osc-dir ${m.dir === "TX" ? "tx" : "rx"}">${m.dir}</span>
+                  <span class="osc-addr">${esc(m.address)}</span>
+                  <span class="osc-arg">${esc(argTxt)}</span>
+                </div>`;
+              }).join("") : `<div class="osc-empty">Henüz OSC paketi yok. Bir fader oynatın veya PING butonuna basın.</div>`}
             </div>
           </div>
         </div>
       </div>
     `;
+  }
+
+  /* ----- TAB 3: SHOW & BACKUP (Gerçek Yerel Yedek + Tam JSON Export/Import) ----- */
+  function buildFullShowPayload() {
+    return {
+      format: "nextgenmix-show-v2",
+      exportedAt: new Date().toISOString(),
+      showName: ST.show.currentName,
+      mixer: {
+        ch: S.ch,
+        custom: S.custom,
+        G: NG.G,
+        fx: S.fx,
+        rt: S.rt,
+        scenes: S.scenes,
+        accessUsers: ST.access.users
+      }
+    };
+  }
+
+  function applyFullShowPayload(payload) {
+    if (!payload || typeof payload !== "object") return false;
+    const m = payload.mixer || payload;
+    if (Array.isArray(m.ch)) S.ch = m.ch;
+    if (m.custom && typeof m.custom === "object") S.custom = m.custom;
+    if (m.G && typeof m.G === "object" && NG.G) Object.assign(NG.G, m.G);
+    if (m.fx && typeof m.fx === "object") S.fx = m.fx;
+    if (m.rt && typeof m.rt === "object") S.rt = m.rt;
+    if (m.scenes && typeof m.scenes === "object") S.scenes = m.scenes;
+    if (Array.isArray(m.accessUsers) && isAdmin()) {
+      ST.access.users = normalizeUsers(m.accessUsers);
+      saveAccess(ST.access);
+    }
+    if (payload.showName) ST.show.currentName = String(payload.showName).slice(0, 40);
+    if (typeof NG.saveCustomLayers === "function") NG.saveCustomLayers();
+    if (typeof NG.buildStrips === "function") NG.buildStrips();
+    if (typeof NG.renderAll === "function") NG.renderAll();
+    applyDomPolicy();
+    return true;
   }
 
   function renderShowTab() {
     const sh = ST.show;
+    const scCnt = (S.scenes && Array.isArray(S.scenes.scenes)) ? S.scenes.scenes.length : 0;
+    const cueCnt = (S.scenes && Array.isArray(S.scenes.cues)) ? S.scenes.cues.length : 0;
+    const now = Date.now();
+
     return `
-      <div class="st-sys-wrap">
-        <div class="st-card b-cy" style="flex:1;">
+      <div class="st-net-wrap">
+        <div class="st-card b-cy" style="flex:0 0 auto;">
           <div class="st-ch">
-            <div class="st-ctitle">SHOW FILE MANAGER &amp; SNAPSHOT ARCHIVE</div>
-            <span style="font-family:var(--mono);font-size:8.5px;color:var(--cy);flex-shrink:0;">SAVED: ${sh.lastSaved}</span>
+            <div class="st-ctitle">TAM SHOW YEDEKLEME</div>
+            <span class="st-pill ok">${ST.access.users.length} KULLANICI · ${scCnt} SAHNE · ${cueCnt} CUE</span>
           </div>
 
-          <div class="ng-meta-pair">
-            <div class="ng-meta-cell gr"><span>ACTIVE SHOW</span><b>${sh.currentName}</b></div>
-            <div class="ng-meta-cell"><span>AUTO SNAPSHOT</span><b>${sh.autoBackup ? "ENABLED (5m)" : "MANUAL"}</b></div>
+          <div class="st-show-name-row">
+            <label for="stShowNameIn">SHOW ADI</label>
+            <input id="stShowNameIn" class="st-text-in" type="text" maxlength="40" value="${esc(sh.currentName)}" placeholder="Örn: Universite_Kafe_XR18">
+            <span class="st-show-last">${esc(sh.lastSaved)}</span>
           </div>
 
-          <div class="st-dev-list" style="margin-top:4px;">
-            ${sh.history.map((item, i) => `
-              <div class="st-dev-row">
-                <span class="st-dot" style="background:var(--cy);"></span>
-                <div class="st-dev-info">
-                  <b>${item.name}</b>
-                  <small>${item.info}</small>
+          <div class="st-show-acts">
+            <button class="st-big-act ok" data-stact="show-snap">💾 YEREL YEDEK KAYDET</button>
+            <button class="st-big-act cy" data-stact="show-export">⬇ DIŞA AKTAR (.JSON)</button>
+            <button class="st-big-act am" data-stact="show-import">⬆ SHOW YÜKLE (.JSON)</button>
+          </div>
+          <input type="file" id="stImportFile" accept=".json,application/json" style="display:none;">
+        </div>
+
+        <div class="st-card" style="flex:1;min-height:0;">
+          <div class="st-ch">
+            <div class="st-ctitle">TABLETTE KAYITLI YEREL YEDEKLER (${sh.backups.length})</div>
+            <span style="font-size:8px;color:var(--mu);">Yüklemek için çift dokunma onaylıdır</span>
+          </div>
+
+          <div class="st-dev-list" style="flex:1;min-height:0;">
+            ${sh.backups.length ? sh.backups.map((b, i) => {
+              const armed = (ST.loadBackupArmIdx === i && now < ST.loadBackupArmUntil);
+              return `
+                <div class="st-dev-row">
+                  <div class="st-dot" style="background:var(--cy);"></div>
+                  <div class="st-dev-info">
+                    <b>${esc(b.name)}</b>
+                    <small>${esc(b.date)} · ${esc(b.info || "Tam Show Yedeği")}</small>
+                  </div>
+                  <button class="st-dev-btn ${armed ? "am" : "cy"}" data-stact="show-load-item" data-idx="${i}">
+                    ${armed ? "⚠ TEKRAR DOKUN" : "YÜKLE"}
+                  </button>
+                  <button class="st-dev-btn rd" data-stact="show-del-item" data-idx="${i}">✕</button>
                 </div>
-                <span class="st-dev-ping">${item.date}</span>
-                <button class="st-dev-btn cy" data-stact="show-load-item" data-idx="${i}">RECALL</button>
+              `;
+            }).join("") : `
+              <div class="st-dev-empty">
+                <span>Henüz yerel yedek kaydedilmedi. Yukarıdaki <b>"BU TABLETE YEDEK KAYDET"</b> veya <b>"DIŞA AKTAR (.JSON)"</b> butonlarıyla tüm mikser kurulumunuzu güvenle yedekleyebilirsiniz.</span>
               </div>
-            `).join("")}
-          </div>
-
-          <div class="st-sys-bot" style="margin-top:auto;">
-            <div class="st-act-card cy">
-              <div>
-                <b>DOWNLOAD SHOW (.JSON)</b>
-                <small>Cihaza tam sahne yedeği indir</small>
-              </div>
-              <button data-stact="show-export">EXPORT SHOW FILE</button>
-            </div>
-            <div class="st-act-card am">
-              <div>
-                <b>IMPORT SHOW (.JSON)</b>
-                <small>Bilgisayar veya tabletten sahne yükle</small>
-              </div>
-              <button data-stact="show-import">IMPORT SHOW FILE</button>
-            </div>
-            <div class="st-act-card rd">
-              <div>
-                <b>QUICK SNAPSHOT</b>
-                <small>Anlık durumu tarayıcı hafızasına mühürle</small>
-              </div>
-              <button data-stact="show-snap">SAVE SNAPSHOT NOW</button>
-            </div>
+            `}
           </div>
         </div>
       </div>
     `;
   }
 
-  /* =========================================================
-     ADMIN USER ACCESS SEKMESİ
-     ========================================================= */
+  /* ----- TAB 4: USER ACCESS (ADMIN KİOSK & ÇOKLU KULLANICI YÖNETİMİ) ----- */
   function renderUsersTab() {
     const acc = ST.access;
     const editUser = acc.users.find((u) => u.id === acc.selectedEditUserId) || acc.users[0];
-    const isTargetAdmin = editUser.level === "ADMIN";
+    const isEditPrimaryAdmin = editUser.id === "u-foh";
+    const isEditAdmin = editUser.level === "ADMIN";
+    const activeU = getActiveUser();
 
-    const permItems = [
-      { key: "gainPhantom", lbl: "PREAMP / +48V" },
-      { key: "routingPatch", lbl: "IO PATCHING" },
-      { key: "eqDyn", lbl: "EQ & COMP" },
-      { key: "fxRack", lbl: "FX RACK" },
-      { key: "systemNet", lbl: "NETWORK / IP" },
-      { key: "showSave", lbl: "SHOW SAVE" },
-      { key: "ceremonyLock", lbl: "TÖREN KİLİDİ" },
-      { key: "masterFader", lbl: "MAIN LR FADER" }
+    const screenDefs = [
+      ["routing", "Routing"],
+      ["fx",      "FX Rack"],
+      ["scenes",  "Scenes"],
+      ["tools",   "Tools"],
+      ["setup",   "Setup"]
+    ];
+
+    const permDefs = [
+      ["dspEdit",        "DSP / EQ"],
+      ["gainPhantom",    "Gain / +48V"],
+      ["masterFader",    "Master LR"],
+      ["mixRail",        "BUS / FX Şerit"],
+      ["layers",         "Katmanlar"],
+      ["stageEndMacro",  "🎸 Konser Bit."],
+      ["musicMuteMacro", "🔇 Müzik Mute"]
     ];
 
     return `
-      <div class="st-net-wrap">
-        <div class="st-card b-am">
+      <div class="usr-layout">
+        <!-- SOL SÜTUN: KULLANICI LİSTESİ (Tıklamak sadece düzenler, Admin düşmez!) -->
+        <div class="st-card b-cy usr-col-left">
           <div class="st-ch">
-            <div class="st-ctitle">OPERATOR PROFILES &amp; PIN POLICY (ADMIN ONLY)</div>
-            <button class="st-dev-btn cy" data-stact="usr-add">+ YENİ HESAP</button>
+            <div class="st-ctitle">PROFİLLER (${acc.users.length})</div>
+            <span class="st-pill ok">ADMIN</span>
           </div>
 
-          <div class="st-dev-list">
+          <div class="st-dev-list" style="flex:1;min-height:0;">
             ${acc.users.map((u) => {
-              const isSelected = u.id === editUser.id;
-              const req = u.level === "ADMIN" ? true : Boolean(u.pinRequired);
+              const sel = u.id === editUser.id;
+              const isAct = u.id === activeU.id;
+              const chSummary = u.level === "ADMIN"
+                ? "Tüm Ekran & 17 Kanal"
+                : `${u.allowedChannels.length === 1 && u.allowedChannels[0] === 17 ? "Sadece AUX IN" : (u.allowedChannels.length + " Kanal")} · Max ${u.maxFaderDb >= 10 ? "+10" : u.maxFaderDb}dB`;
               return `
-                <div class="st-dev-row ${isSelected ? "conn" : ""}">
-                  <span class="st-dot"></span>
+                <div class="st-dev-row ${sel ? "conn" : ""}" data-stact="usr-select" data-id="${esc(u.id)}" style="cursor:pointer;">
+                  <div class="st-dot" style="${u.level === "ADMIN" ? "background:var(--am);box-shadow:0 0 6px var(--am);" : ""}"></div>
                   <div class="st-dev-info">
-                    <b>${u.name} (${u.level})</b>
-                    <small>${req ? `Şifre Zorunlu (PIN: ${u.pin}${u.id === "u-foh" ? " · Master: 1985" : ""})` : "Şifresiz Direkt Giriş (Admin Alanı Hariç)"}</small>
+                    <b>${esc(u.name)} ${isAct ? "★" : ""}</b>
+                    <small>${u.level} · ${u.pinRequired ? "PIN" : "PİN'SİZ"} · ${chSummary}</small>
                   </div>
-                  <span class="st-dev-ping">${req ? "🔒 PIN: " + u.pin : "ŞİFRESİZ"}</span>
-                  <button class="st-dev-btn ${isSelected ? "gr" : "cy"}" data-stact="usr-select" data-id="${u.id}">
-                    ${isSelected ? "SEÇİLİ" : "AYARLA"}
-                  </button>
                 </div>
               `;
             }).join("")}
           </div>
+
+          <div class="usr-add-row">
+            <button class="st-dev-btn ok" data-stact="usr-add" data-val="JUNIOR">+ JUNIOR</button>
+            <button class="st-dev-btn cy" data-stact="usr-add" data-val="SENIOR">+ SENIOR</button>
+          </div>
+          ${editUser.id !== activeU.id ? `
+            <button class="st-big-act am" style="height:30px;font-size:8.5px;" data-stact="usr-impersonate" data-id="${esc(editUser.id)}">
+              🔒 BU MODA GEÇ (TESLİM ET)
+            </button>
+          ` : `
+            <div class="usr-safe-note">🛡 Admin listeye tıklasa bile yetkisi düşmez. Rol değiştirmek için üstten <b>Access</b> kullanın.</div>
+          `}
         </div>
 
-        <div class="st-net-bot">
-          <div class="st-card b-cy">
-            <div class="st-ch">
-              <div class="st-ctitle">PIN AYARI: ${editUser.name.toUpperCase()}</div>
-              ${!isTargetAdmin ? `
-                <button class="st-dev-btn ${editUser.pinRequired ? "am" : "cy"}" data-stact="usr-toggle-pinreq">
-                  ${editUser.pinRequired ? "🔒 PIN ZORUNLU" : "🔓 ŞİFRESİZ"}
-                </button>
-              ` : `<span class="st-dev-ping">MASTER: 1985</span>`}
-            </div>
-
-            <div class="st-osc-modes">
-              ${["ADMIN", "SENIOR", "JUNIOR"].map((lvl) => `
-                <button class="${editUser.level === lvl ? "on" : ""}" data-stact="usr-level" data-val="${lvl}">${lvl}</button>
-              `).join("")}
-            </div>
-
-            <div class="st-numpad-disp">
-              <small>${isTargetAdmin || editUser.pinRequired ? "4 HANELİ YENİ PIN" : "PIN PASİF (İSTERSEN BELİRLE)"}</small>
-              <b>${acc.newPinBuffer || editUser.pin}</b>
-            </div>
-
-            <div class="st-numpad">
-              ${["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((n) => `
-                <button data-stact="usr-pin-digit" data-val="${n}">${n}</button>
-              `).join("")}
-              <button class="clr" data-stact="usr-pin-clr">SİL</button>
-              <button data-stact="usr-pin-digit" data-val="0">0</button>
-              <button class="ok" data-stact="usr-pin-save">KAYDET</button>
+        <!-- SAĞ SÜTUN: SEÇİLİ PROFİL AYARLARI -->
+        <div class="st-card usr-col-right">
+          <div class="st-ch">
+            <div class="st-ctitle">${esc(editUser.name)}</div>
+            <div>
+              ${isEditPrimaryAdmin ? `<span class="st-pill am">ANA ADMIN</span>` : `
+                ${["JUNIOR", "SENIOR", "ADMIN"].map((lv) => `
+                  <button class="st-dev-btn ${editUser.level === lv ? "am" : ""}" data-stact="usr-level" data-val="${lv}">${lv}</button>
+                `).join("")}
+                <button class="st-dev-btn rd" data-stact="usr-delete" title="Kullanıcıyı Sil">SİL</button>
+              `}
             </div>
           </div>
 
-          <div class="st-card">
-            <div class="st-ch">
-              <div class="st-ctitle">YETKİLER &amp; KİLİTLİ KANALLAR (${editUser.name})</div>
+          <!-- İSİM & PIN SATIRI -->
+          <div class="usr-id-row">
+            <input id="usrNameIn" class="st-text-in" type="text" maxlength="24" value="${esc(editUser.name)}" placeholder="Kullanıcı adı">
+            <input id="usrPinIn" class="st-pin-in" type="text" inputmode="numeric" maxlength="6" value="${esc(editUser.pin)}" placeholder="PIN">
+            <button class="st-dev-btn ok" data-stact="usr-save-meta">KAYDET</button>
+            <button class="st-dev-btn ${editUser.pinRequired ? "am" : "cy"}" data-stact="usr-toggle-pinreq" ${isEditAdmin ? "disabled" : ""}>
+              ${editUser.pinRequired ? "🔒 PIN" : "🔓 AÇIK"}
+            </button>
+          </div>
+
+          ${isEditAdmin ? `
+            <div class="usr-admin-banner">
+              <b>👑 TAM YETKİLİ ADMIN PROFİLİ</b>
+              <span>Bu profil tüm ekranlara, DSP bloklarına, 17 kanala ve +10 dB tam fader aralığına erişir. Master PIN <b>1985</b> acil geri dönüş için her zaman geçerlidir.</span>
+            </div>
+          ` : `
+            <!-- MAKSİMUM SES TAVANI -->
+            <div class="usr-sec">
+              <div class="usr-sec-h"><span>MAKSİMUM SES TAVANI (FADER LİMİTİ)</span><b style="color:var(--am);">${editUser.maxFaderDb >= 10 ? "+10 dB (LİMİTSİZ)" : editUser.maxFaderDb + " dB"}</b></div>
+              <div class="usr-cap-row">
+                ${MAX_DB_CHOICES.map((c) => `
+                  <button class="usr-cap-btn ${editUser.maxFaderDb === c.val ? "on" : ""}" data-stact="usr-maxdb" data-val="${c.val}">${c.lbl}</button>
+                `).join("")}
+              </div>
             </div>
 
-            <div class="usr-perms">
-              ${permItems.map((p) => `
-                <button class="usr-pbtn ${editUser.perms[p.key] ? "open" : "locked"}" data-stact="usr-perm" data-key="${p.key}">
-                  ${editUser.perms[p.key] ? "✓ " : "🔒 "}${p.lbl}
-                </button>
-              `).join("")}
+            <!-- GÖRÜNÜR ÜST SEKMELER -->
+            <div class="usr-sec">
+              <div class="usr-sec-h"><span>GÖRÜNÜR ÜST SEKMELER (KAPALI OLAN EKRANDAN GİZLENİR)</span></div>
+              <div class="usr-scr-row">
+                ${screenDefs.map(([k, lbl]) => {
+                  const on = Boolean(editUser.screens && editUser.screens[k]);
+                  return `<button class="usr-pbtn ${on ? "open" : "locked"}" data-stact="usr-screen" data-key="${k}">${on ? "✓" : "✕"} ${lbl}</button>`;
+                }).join("")}
+              </div>
             </div>
 
-            <div style="font-size:8px;font-weight:800;color:var(--mu);margin-top:2px;">
-              KİLİTLİ KANALLAR (YEŞİL = BU PROFİL DOKUNAMAZ)
+            <!-- İŞLEME & KONTROL İZİNLERİ -->
+            <div class="usr-sec">
+              <div class="usr-sec-h"><span>DSP, ÇIKIŞ &amp; KAFE MAKRO İZİNLERİ</span></div>
+              <div class="usr-perms">
+                ${permDefs.map(([k, lbl]) => {
+                  const on = Boolean(editUser.perms && editUser.perms[k]);
+                  return `<button class="usr-pbtn ${on ? "open" : "locked"}" data-stact="usr-perm" data-key="${k}">${on ? "✓" : "✕"} ${lbl}</button>`;
+                }).join("")}
+              </div>
             </div>
-            <div class="usr-chgrid">
-              ${Array.from({ length: 16 }, (_, i) => i + 1).map((ch) => {
-                const isLk = editUser.lockedChannels.includes(ch);
-                return `<button class="usr-ch ${isLk ? "on" : ""}" data-stact="usr-ch" data-ch="${ch}">CH ${ch}</button>`;
-              }).join("")}
+
+            <!-- GÖRÜNÜR KANALLAR (1..16 + AUX IN) -->
+            <div class="usr-sec">
+              <div class="usr-sec-h">
+                <span>GÖRÜNÜR KANALLAR (YALNIZCA YEŞİL OLANLAR ALTTA GÖRÜNÜR)</span>
+                <div class="usr-ch-quick">
+                  <button data-stact="usr-ch-preset" data-val="aux">SADECE AUX IN</button>
+                  <button data-stact="usr-ch-preset" data-val="all">TÜMÜ (17)</button>
+                  <button data-stact="usr-ch-preset" data-val="none">TEMİZLE</button>
+                </div>
+              </div>
+              <div class="usr-chgrid">
+                ${Array.from({ length: 16 }, (_, i) => i + 1).map((n) => {
+                  const ok = editUser.allowedChannels.includes(n);
+                  return `<button class="usr-ch ${ok ? "on" : ""}" data-stact="usr-ch" data-ch="${n}">${String(n).padStart(2, "0")}</button>`;
+                }).join("")}
+                <button class="usr-ch aux ${editUser.allowedChannels.includes(17) ? "on" : ""}" data-stact="usr-ch" data-ch="17">AUX IN</button>
+              </div>
             </div>
+          `}
+        </div>
+      </div>
+    `;
+  }
+
+  /* ----- TAB 5: LİSANS (Çevrimdışı Cihaz-Kilitli ECDSA P-256) ----- */
+  function renderLicenseTab() {
+    const lic = NG.License ? NG.License.getSummary() : {
+      deviceCode: "NGM-0000-0000", isAndroidNative: false, status: "UNLICENSED", reason: "Lisans modülü yüklenmedi", info: null
+    };
+    const isOk = lic.status === "VALID" && lic.info;
+    const isWarn = lic.status === "UNLICENSED";
+    const pillCls = isOk ? "ok" : (isWarn ? "am" : "cy");
+    const pillTxt = isOk
+      ? `✓ LİSANSLI · ${lic.info.tier}`
+      : (lic.status === "EXPIRED" ? "✕ SÜRESİ DOLDU"
+        : (lic.status === "REVOKED" ? "✕ İPTAL EDİLDİ"
+          : (lic.status === "WRONG_DEVICE" ? "✕ FARKLI CİHAZ" : "DEMO MODU")));
+    const expTxt = isOk
+      ? (lic.info.expiry === "LIFETIME" ? "SÜRESİZ (ÖMÜR BOYU)" : `${lic.info.expiry} (${lic.info.daysLeft} gün kaldı)`)
+      : "—";
+
+    return `
+      <div class="st-net-wrap">
+        <div class="st-card ${isOk ? "b-gr" : "b-am"}" style="flex:0 0 auto;">
+          <div class="st-ch">
+            <div class="st-ctitle">CİHAZ KİMLİĞİ &amp; LİSANS DURUMU (${lic.isAndroidNative ? "ANDROID DONANIM" : "TARAYICI ÖNİZLEME"})</div>
+            <span class="st-pill ${pillCls}">${esc(pillTxt)}</span>
+          </div>
+
+          <div class="lic-dev-box">
+            <div class="lic-dev-left">
+              <small>BU TABLETİN BENZERSİZ CİHAZ KODU (GELİŞTİRİCİYE GÖNDERİN)</small>
+              <b id="stLicDevCode">${esc(lic.deviceCode)}</b>
+            </div>
+            <button class="st-big-act cy" style="height:38px;padding:0 16px;" data-stact="lic-copy-dev">📋 CİHAZ KODUNU KOPYALA</button>
+          </div>
+
+          <div class="ng-meta-pair">
+            <div class="ng-meta-cell ${isOk ? "ok" : ""}"><span>DURUM</span><b>${esc(lic.reason)}</b></div>
+            <div class="ng-meta-cell"><span>KULLANICI / MEKAN</span><b>${isOk ? esc(lic.info.name) : "—"}</b></div>
+            <div class="ng-meta-cell"><span>PAKET / ID</span><b>${isOk ? esc(lic.info.tier + " · " + lic.info.id) : "DEMO"}</b></div>
+            <div class="ng-meta-cell"><span>GEÇERLİLİK</span><b>${esc(expTxt)}</b></div>
+          </div>
+        </div>
+
+        <div class="st-card b-cy" style="flex:1;min-height:0;">
+          <div class="st-ch">
+            <div class="st-ctitle">LİSANS KODU AKTİVASYONU (ÇEVRİMDIŞI ECDSA P-256 DOĞRULAMA)</div>
+            ${isOk && isAdmin() ? `<button class="st-dev-btn rd" data-stact="lic-clear">LİSANSI KALDIR</button>` : ""}
+          </div>
+
+          <textarea id="stLicInput" class="lic-ta" rows="3" placeholder="Size verilen NGM1-... lisans kodunu buraya yapıştırın...">${esc(ST.licDraft || "")}</textarea>
+
+          <div class="lic-act-row">
+            <button class="st-big-act ok" data-stact="lic-activate">✓ LİSANSI DOĞRULA &amp; AKTİVE ET</button>
+            <button class="st-big-act cy" data-stact="lic-paste">📋 PANODAN YAPIŞTIR</button>
+          </div>
+
+          ${ST.licFeedback ? `<div class="lic-fb ${ST.licFeedbackOk ? "ok" : "err"}">${esc(ST.licFeedback)}</div>` : ""}
+
+          <div class="lic-guide">
+            <b>Nasıl Çalışır?</b>
+            <span>1) Yukarıdaki <b>Cihaz Kodunu</b> kopyalayıp geliştiriciye iletin. 2) Bu tablete özel üretilen <b>NGM1-...</b> kodunu yapıştırıp aktive edin. 3) Doğrulama tamamen çevrimdışıdır; sahnede internet olmadan XR18'e bağlanabilirsiniz.</span>
           </div>
         </div>
       </div>
     `;
+  }
+
+  function ensureSettingsScaffold(host) {
+    if (!host) return;
+    if (!host.querySelector("#stCenter")) {
+      host.innerHTML = `
+        <aside id="stRailTop" class="rail st-rail-top"></aside>
+        <aside id="stRailBot" class="rail st-rail-bot"></aside>
+        <section id="stCenter" class="st-center"></section>
+      `;
+    }
   }
 
   function renderSettingsScreen() {
     const host = $("settingsScreen");
     if (!host) return;
 
-    const tab = ST.activeTab;
-    let bodyHtml = "";
-    if (tab === "network") bodyHtml = renderNetworkTab();
-    else if (tab === "show") bodyHtml = renderShowTab();
-    else if (tab === "users" && isAdmin()) bodyHtml = renderUsersTab();
-    else bodyHtml = renderSystemTab();
-
-    host.innerHTML = `
-      <aside class="st-rail-top rail" id="stRailTop"></aside>
-      <aside class="st-rail-bot rail" id="stRailBot"></aside>
-      <div class="st-center" id="stCenter">
-        ${bodyHtml}
-      </div>
-      <input type="file" id="stImportFile" accept=".json,application/json" hidden>
-    `;
-
+    ensureSettingsScaffold(host);
     syncLeftRails();
+    const center = $("stCenter");
+    if (!center) return;
+
+    if (ST.activeTab === "system") center.innerHTML = renderSystemTab();
+    else if (ST.activeTab === "network") center.innerHTML = renderNetworkTab();
+    else if (ST.activeTab === "show") center.innerHTML = renderShowTab();
+    else if (ST.activeTab === "users") center.innerHTML = renderUsersTab();
+    else if (ST.activeTab === "license") center.innerHTML = renderLicenseTab();
+
     bindSettingsEvents();
+    updateTopAccessBadge();
   }
 
   /* =========================================================
-     2. ÜST MENÜ ACCESS MODALI
+     3. ACCESS MODAL (ÜST MENÜDEN HER ZAMAN ULAŞILABİLİR)
      ========================================================= */
   function ensureAccessModal() {
     let modal = $("accessModal");
@@ -635,25 +1182,27 @@
     return modal;
   }
 
-  function completeRoleSwitch(user, closeModalAfter) {
+  function completeRoleSwitch(targetUser, closeModal = true) {
     const acc = ST.access;
-    acc.activeUserId = user.id;
-    acc.selectedEditUserId = user.id;
+    acc.activeUserId = targetUser.id;
+    acc.selectedEditUserId = targetUser.id;
     acc.pendingUserId = null;
     acc.pinInput = "";
     acc.pinError = false;
-    saveState(acc);
-    updateTopAccessBadge();
+    saveAccess(acc);
 
-    if (user.level === "ADMIN" && ST.pendingTabAfterAuth === "users") {
+    if (ST.pendingTabAfterAuth === "users" && targetUser.level === "ADMIN") {
       ST.activeTab = "users";
       ST.pendingTabAfterAuth = null;
+      if (closeModal) acc.modalOpen = false;
+      if (typeof NG.setScreen === "function") NG.setScreen("setup");
+    } else {
+      ST.pendingTabAfterAuth = null;
+      if (closeModal) acc.modalOpen = false;
     }
 
-    if (closeModalAfter) {
-      acc.modalOpen = false;
-    }
-
+    applyDomPolicy();
+    toast(`🔒 Aktif Kullanıcı: ${targetUser.name} (${targetUser.level})`);
     if (S.screen === "setup" || S.screen === "settings") {
       renderSettingsScreen();
     }
@@ -662,40 +1211,49 @@
   function renderAccessModal() {
     const modal = ensureAccessModal();
     const acc = ST.access;
-
     if (!acc.modalOpen) {
       modal.classList.add("hidden");
       return;
     }
     modal.classList.remove("hidden");
 
-    const pendingUser = acc.users.find((u) => u.id === acc.pendingUserId);
+    const activeUser = getActiveUser();
+    const pendingUser = acc.users.find((u) => u.id === acc.pendingUserId) || null;
+    const dots = acc.pinInput ? "•".repeat(acc.pinInput.length) : "••••";
 
     modal.innerHTML = `
       <div class="pin-win">
         <div class="pin-head">
-          <b>OPERATOR ACCESS &amp; ROLE</b>
-          <span style="font-family:var(--mono);font-size:8.5px;color:var(--cy);">AKTİF: ${getActiveUser().level}</span>
+          <b>🛡 KULLANICI &amp; YETKİ GİRİŞİ</b>
+          <span style="font-family:var(--mono);font-size:8.5px;color:var(--gr);font-weight:900;">AKTİF: ${esc(activeUser.level)}</span>
         </div>
 
         <div class="pin-role-list">
           ${acc.users.map((u) => {
             const isAct = u.id === acc.activeUserId;
-            const isPend = u.id === acc.pendingUserId;
+            const isPend = pendingUser && pendingUser.id === u.id;
             const reqPin = u.level === "ADMIN" ? true : Boolean(u.pinRequired);
+            const chInfo = u.level === "ADMIN" ? "Tam Yetki"
+              : (u.allowedChannels.length === 1 && u.allowedChannels[0] === 17 ? "Sadece AUX IN" : `${u.allowedChannels.length} Kanal`);
             return `
-              <button class="pin-role-btn ${isAct ? "active" : ""} ${isPend ? "pending" : ""} ${reqPin ? "req-pin" : ""}" data-accact="pick-role" data-id="${u.id}">
-                <span>${u.name}</span>
-                <span class="badge">${isAct ? "✓ AKTİF" : (reqPin ? "🔒 PIN GEREKLİ" : "ŞİFRESİZ GEÇ")}</span>
+              <button class="pin-role-btn ${isAct ? "active" : ""} ${isPend ? "pending" : ""} ${reqPin ? "req-pin" : ""}"
+                data-accact="pick-role" data-id="${esc(u.id)}">
+                <span class="pin-r-left">
+                  <b>${esc(u.name)}</b>
+                  <small>${u.level} · ${chInfo}</small>
+                </span>
+                <span class="badge">${isAct ? "✓ AKTİF" : (reqPin ? "🔒 PIN" : "TEK TIK")}</span>
               </button>
             `;
           }).join("")}
         </div>
 
         ${pendingUser ? `
-          <div class="st-numpad-disp" style="${acc.pinError ? "border-color:var(--rd);" : "border-color:var(--am);"}">
-            <small>${pendingUser.name.toUpperCase()} PIN</small>
-            <b>${acc.pinInput.length ? "•".repeat(acc.pinInput.length) : (acc.pinError ? "HATALI PIN!" : "4 HANELİ PIN")}</b>
+          <div class="st-numpad-disp" style="border-color:${acc.pinError ? "var(--rd)" : "var(--am)"};">
+            <small style="color:${acc.pinError ? "var(--rd)" : "var(--am)"};">
+              ${acc.pinError ? "HATALI PIN! TEKRAR DENEYİN" : `${esc(pendingUser.name)} PIN`}
+            </small>
+            <b style="color:${acc.pinError ? "var(--rd)" : "var(--am)"};">${dots}</b>
           </div>
 
           <div class="st-numpad">
@@ -713,7 +1271,7 @@
           <span class="st">${acc.rememberSession ? "✓ AÇIK" : "KAPALI"}</span>
         </div>
 
-        <button class="pin-ok-btn" data-accact="done">TAMAM</button>
+        <button class="pin-ok-btn" data-accact="done">KAPAT</button>
       </div>
     `;
 
@@ -736,12 +1294,16 @@
         if (act === "pick-role") {
           const target = acc.users.find((u) => u.id === btn.dataset.id);
           if (!target) return;
+          if (target.id === acc.activeUserId && !ST.pendingTabAfterAuth) {
+            acc.modalOpen = false;
+            renderAccessModal();
+            return;
+          }
           const reqPin = target.level === "ADMIN" ? true : Boolean(target.pinRequired);
           acc.pinInput = "";
           acc.pinError = false;
-
           if (!reqPin) {
-            completeRoleSwitch(target, false);
+            completeRoleSwitch(target, true);
           } else {
             acc.pendingUserId = target.id;
           }
@@ -763,16 +1325,13 @@
           }
         } else if (act === "toggle-remember") {
           acc.rememberSession = !acc.rememberSession;
-          saveState(acc);
+          saveAccess(acc);
         } else if (act === "done") {
           acc.modalOpen = false;
           acc.pendingUserId = null;
           acc.pinInput = "";
           acc.pinError = false;
           ST.pendingTabAfterAuth = null;
-          if (S.screen === "setup" || S.screen === "settings") {
-            renderSettingsScreen();
-          }
         }
 
         renderAccessModal();
@@ -790,14 +1349,26 @@
   };
 
   /* =========================================================
-     3. OLAY BAĞLANTILARI
+     4. OLAY BAĞLANTILARI
      ========================================================= */
   function stepConsoleWheel(dir) {
-    const total = CONSOLE_MODELS.length;
+    const total = CONSOLE_PROFILES.length;
     ST.system.consoleIndex = (ST.system.consoleIndex + dir + total) % total;
-    ST.system.consoleModel = CONSOLE_MODELS[ST.system.consoleIndex];
+    const p = CONSOLE_PROFILES[ST.system.consoleIndex];
+    ST.system.consoleModel = p.label;
+    ST.network.port = String(p.port);
+    if (NG.MixerBridge) NG.MixerBridge.driverId = p.id;
+    saveSysPrefs(ST.system);
     renderSettingsScreen();
   }
+
+  function rememberIp(ip) {
+    if (!/^\d+\.\d+\.\d+\.\d+$/.test(ip)) return;
+    ST.network.recentIps = [ip, ...ST.network.recentIps.filter((x) => x !== ip)].slice(0, 5);
+    saveJson(RECENT_IPS_KEY, ST.network.recentIps);
+  }
+
+  let resetArmTimer = null;
 
   function handleSetupAction(el) {
     const act = el.dataset.stact;
@@ -810,81 +1381,78 @@
     const editUser = acc.users.find((u) => u.id === acc.selectedEditUserId) || acc.users[0];
 
     switch (act) {
+      case "open-access":
+        NG.openAccessModal(false);
+        return;
+
       case "net-toggle": {
         const ip = net.ipOctets.join(".");
         const port = parseInt(net.port, 10) || 10024;
+        rememberIp(ip);
         if (NG.MixerBridge) {
           if (NG.MixerBridge.connected && NG.MixerBridge.mode === "udp") {
             NG.MixerBridge.disconnect("Kullanıcı bağlantıyı kesti");
-            net.connected = false;
           } else {
-            NG.MixerBridge.connect(ip, port, S.mixer === "demo" ? "xr18" : (S.mixer || "xr18")).then(() => {
-              renderSettingsScreen();
-            });
+            const drvId = CONSOLE_PROFILES[sys.consoleIndex]?.id || "xr18";
+            NG.MixerBridge.connect(ip, port, drvId).then(() => renderSettingsScreen());
           }
-        } else {
-          net.connected = !net.connected;
         }
         break;
       }
+
       case "net-scan":
         net.scanning = true;
+        net.scanNote = "Ağda /xinfo taraması yapılıyor...";
         renderSettingsScreen();
         if (NG.MixerBridge && typeof NG.MixerBridge.discover === "function") {
           NG.MixerBridge.discover(1500).then((found) => {
-            if (Array.isArray(found) && found.length > 0) {
-              found.forEach((f, idx) => {
-                const existing = net.devices.find((d) => d.ip === f.ip);
-                if (existing) {
-                  existing.name = `${f.name || f.model}${f.firmware ? " (FW " + f.firmware + ")" : ""}`;
-                  existing.port = String(f.port || 10024);
-                } else {
-                  net.devices.unshift({
-                    id: "dev-found-" + idx + "-" + f.ip,
-                    name: `${f.name || f.model}${f.firmware ? " (FW " + f.firmware + ")" : ""}`,
-                    ip: f.ip,
-                    port: String(f.port || 10024),
-                    ping: "CANLI",
-                    connected: false
-                  });
-                }
-              });
-            }
             net.scanning = false;
+            if (Array.isArray(found) && found.length > 0) {
+              net.devices = found.map((f, idx) => ({
+                id: "dev-" + idx + "-" + f.ip,
+                name: `${f.name || f.model}${f.firmware ? " (FW " + f.firmware + ")" : ""}`,
+                ip: f.ip,
+                port: String(f.port || 10024),
+                ping: f.simulated ? "DEMO" : "CANLI",
+                simulated: Boolean(f.simulated)
+              }));
+              net.scanNote = `${found.length} cihaz bulundu.`;
+            } else {
+              net.devices = [];
+              net.scanNote = "Ağda yanıt veren mikser bulunamadı (aynı Wi-Fi ve UDP 10024 kontrol edin).";
+            }
             renderSettingsScreen();
           });
         } else {
-          setTimeout(() => {
-            net.scanning = false;
-            renderSettingsScreen();
-          }, 450);
+          net.scanning = false;
         }
         return;
+
       case "net-pick-dev": {
-        const id = el.dataset.id;
-        net.devices.forEach((d) => {
-          d.connected = d.id === id;
-          if (d.connected) {
-            net.ipOctets = d.ip.split(".");
-            net.port = d.port;
-            if (NG.MixerBridge) {
-              NG.MixerBridge.connect(d.ip, parseInt(d.port, 10) || 10024, "xr18").then(() => renderSettingsScreen());
-            } else {
-              net.connected = true;
-            }
+        const dev = net.devices.find((d) => d.id === el.dataset.id);
+        if (dev) {
+          net.ipOctets = dev.ip.split(".");
+          net.port = String(dev.port);
+          rememberIp(dev.ip);
+          if (NG.MixerBridge) {
+            NG.MixerBridge.connect(dev.ip, parseInt(dev.port, 10) || 10024, "xr18").then(() => renderSettingsScreen());
           }
-        });
+        }
         break;
       }
+
+      case "net-quick-ip":
+        if (val && /^\d+\.\d+\.\d+\.\d+$/.test(val)) {
+          net.ipOctets = val.split(".");
+          toast(`IP seçildi: ${val}`);
+        }
+        break;
+
       case "net-field":
         net.activeField = val;
         break;
-      case "net-oct4": {
-        const cur = Number(net.ipOctets[3] || 54);
-        net.ipOctets[3] = String(cur >= 254 ? 1 : cur + 1);
-        break;
-      }
-      case "num-digit": {
+
+      case "num-digit":
         if (net.activeField === "PORT") {
           net.port = (net.port + val).slice(-5);
         } else {
@@ -893,175 +1461,368 @@
           net.ipOctets[idx] = String(Math.min(255, next));
         }
         break;
-      }
+
       case "num-clr":
         if (net.activeField === "PORT") net.port = "";
         else net.ipOctets[Number(net.activeField.replace("OCT", "")) - 1] = "0";
         break;
+
       case "num-apply": {
         const ip = net.ipOctets.join(".");
         const port = parseInt(net.port, 10) || 10024;
+        rememberIp(ip);
         if (NG.MixerBridge) {
-          NG.MixerBridge.connect(ip, port, "xr18").then(() => renderSettingsScreen());
-        } else {
-          net.connected = true;
+          NG.MixerBridge.connect(ip, port, CONSOLE_PROFILES[sys.consoleIndex]?.id || "xr18").then(() => renderSettingsScreen());
         }
         break;
       }
-      case "net-oscmode":
-        net.oscMode = val;
+
+      case "osc-ping":
+        if (NG.MixerBridge && typeof NG.MixerBridge.pingNow === "function") NG.MixerBridge.pingNow();
         break;
+
+      case "osc-pause":
+        ST.oscLogPaused = !ST.oscLogPaused;
+        break;
+
+      case "osc-clear":
+        if (NG.MixerBridge && typeof NG.MixerBridge.clearTrafficLog === "function") NG.MixerBridge.clearTrafficLog();
+        break;
+
       case "sys-sr-pick":
         sys.sampleRate = val;
+        saveSysPrefs(sys);
         if (NG.MixerBridge && typeof NG.MixerBridge.setSampleRate === "function") {
           NG.MixerBridge.setSampleRate(val);
         }
+        toast(`Sample Rate: ${val}`);
         break;
-      case "sys-clock":
-        sys.clockSource = sys.clockSource === "INTERNAL" ? "EXTERNAL" : "INTERNAL";
-        break;
-      case "sys-podium":
-        sys.ceremonyPodiumCh = sys.ceremonyPodiumCh >= 16 ? 1 : sys.ceremonyPodiumCh + 1;
-        if (S.tools && S.tools.player) S.tools.player.podiumCh = sys.ceremonyPodiumCh;
-        break;
+
       case "sys-awake":
         sys.keepAwake = !sys.keepAwake;
-        if (NG.MixerBridge && typeof NG.MixerBridge.setKeepScreenOn === "function") {
-          NG.MixerBridge.setKeepScreenOn(sys.keepAwake);
-        }
+        saveSysPrefs(sys);
+        syncWakeLock(sys.keepAwake);
         break;
+
       case "sys-fine":
         sys.fineFader = !sys.fineFader;
+        saveSysPrefs(sys);
+        toast(sys.fineFader ? "Hassas Fader Modu AÇIK" : "Normal Fader Modu");
         break;
-      case "sys-panic":
-        sys.panicMode = val;
+
+      case "sys-dblzero":
+        sys.dblTapZero = !sys.dblTapZero;
+        saveSysPrefs(sys);
         break;
+
+      case "sys-fullscreen":
+        try {
+          if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+            document.documentElement.requestFullscreen().then(() => renderSettingsScreen()).catch(() => {});
+          } else if (document.fullscreenElement && document.exitFullscreen) {
+            document.exitFullscreen().then(() => renderSettingsScreen()).catch(() => {});
+          }
+        } catch (_) {}
+        return;
+
+      case "sys-remember":
+        acc.rememberSession = !acc.rememberSession;
+        saveAccess(acc);
+        break;
+
       case "sys-sync-all":
         if (NG.MixerBridge && typeof NG.MixerBridge.requestFullSync === "function") {
           NG.MixerBridge.requestFullSync();
-        } else if (typeof NG.sendOsc === "function") {
-          NG.sendOsc("/xremote");
+          toast("📡 Tam senkronizasyon başlatıldı");
         }
         break;
-      case "sys-reset":
+
+      case "sys-stage-end":
+        if (NG.MixerBridge && typeof NG.MixerBridge.runSafeStageEndMute === "function") {
+          NG.MixerBridge.runSafeStageEndMute();
+          toast("✓ Konser Bitişi: CH01–16 & FX susturuldu, AUX IN açık!");
+        }
+        break;
+
+      case "sys-reset": {
+        const now = Date.now();
+        if (now >= ST.resetArmedUntil) {
+          ST.resetArmedUntil = now + 3500;
+          clearTimeout(resetArmTimer);
+          resetArmTimer = setTimeout(() => {
+            ST.resetArmedUntil = 0;
+            if (S.screen === "setup" && ST.activeTab === "system") renderSettingsScreen();
+          }, 3600);
+          break;
+        }
+        ST.resetArmedUntil = 0;
+        clearTimeout(resetArmTimer);
         if (Array.isArray(S.ch)) {
           S.ch.forEach((ch, idx) => {
-            ch.db = 0;
-            ch.mute = false;
-            ch.pan = 0;
-            ch.gain = 20;
-            ch.lc = true;
-            ch.lcFreq = 100;
+            ch.db = 0; ch.mute = false; ch.pan = 0; ch.gain = 18; ch.lc = idx < 16; ch.lcFreq = 100;
             if (NG.MixerBridge) {
               NG.MixerBridge.setStripFader("ch", idx, 0);
               NG.MixerBridge.setStripMute("ch", idx, false);
               NG.MixerBridge.setPan(idx, 0);
-              NG.MixerBridge.setHpfOn(idx, true);
-              NG.MixerBridge.setHpfFreq(idx, 100);
+              if (idx < 16) {
+                NG.MixerBridge.setHpfOn(idx, true);
+                NG.MixerBridge.setHpfFreq(idx, 100);
+              }
             }
           });
         }
-        if (NG.G) {
-          NG.G.mdb = 0;
-          NG.G.mmute = false;
-        }
+        if (NG.G) { NG.G.mdb = 0; NG.G.mmute = false; }
         if (typeof NG.buildStrips === "function") NG.buildStrips();
         if (typeof NG.renderAll === "function") NG.renderAll();
+        toast("✓ Mikser temel sahne ayarına sıfırlandı");
         break;
+      }
+
+      /* --- SHOW & BACKUP --- */
       case "show-export": {
-        const blob = new Blob([JSON.stringify(S, null, 2)], { type: "application/json" });
+        const payload = buildFullShowPayload();
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `${ST.show.currentName}_${Date.now()}.json`;
+        const safeName = (ST.show.currentName || "NextGen_Show").replace(/[^a-zA-Z0-9_-]/g, "_");
+        a.download = `${safeName}.json`;
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
+        ST.show.lastSaved = "Az önce JSON indirildi";
+        toast("⬇ Tam Show JSON indirildi");
         break;
       }
+
       case "show-import": {
         const inp = $("stImportFile");
         if (inp) inp.click();
         return;
       }
-      case "show-snap":
-        ST.show.lastSaved = "Şimdi (Snapshot)";
-        try { localStorage.setItem("ngmix_show_snap", JSON.stringify(S)); } catch (_) {}
+
+      case "show-snap": {
+        const nowD = new Date();
+        const dt = `${nowD.toLocaleDateString("tr-TR")} ${nowD.toTimeString().slice(0, 5)}`;
+        const scCnt = (S.scenes && Array.isArray(S.scenes.scenes)) ? S.scenes.scenes.length : 0;
+        const payload = buildFullShowPayload();
+        ST.show.backups.unshift({
+          name: ST.show.currentName || "NextGen_Show",
+          date: dt,
+          info: `17 Kanal · 4 FX · ${scCnt} Sahne · ${ST.access.users.length} Kullanıcı`,
+          data: payload
+        });
+        ST.show.backups = ST.show.backups.slice(0, 12);
+        ST.show.lastSaved = `Kaydedildi · ${dt}`;
+        saveJson(BACKUPS_STORAGE_KEY, ST.show.backups);
+        toast("💾 Yerel yedek tablete kaydedildi");
         break;
+      }
+
       case "show-load-item": {
         const idx = Number(el.dataset.idx || 0);
-        const item = ST.show.history[idx];
-        if (item) {
-          ST.show.currentName = item.name.replace(".json", "");
-          ST.show.lastSaved = "Az önce yüklendi";
+        const item = ST.show.backups[idx];
+        if (!item || !item.data) break;
+        const now = Date.now();
+        if (ST.loadBackupArmIdx !== idx || now >= ST.loadBackupArmUntil) {
+          ST.loadBackupArmIdx = idx;
+          ST.loadBackupArmUntil = now + 3500;
+          break;
+        }
+        ST.loadBackupArmIdx = -1;
+        ST.loadBackupArmUntil = 0;
+        if (applyFullShowPayload(item.data)) {
+          ST.show.lastSaved = `Yüklendi: ${item.name}`;
+          toast(`✓ Yedek yüklendi: ${item.name}`);
         }
         break;
       }
-      /* --- ADMIN USER ACCESS İŞLEMLERİ --- */
-      case "usr-select":
-        acc.selectedEditUserId = el.dataset.id;
-        acc.newPinBuffer = "";
-        break;
-      case "usr-add": {
-        const num = acc.users.length + 1;
-        const newId = "u-" + Date.now();
-        acc.users.push({
-          id: newId,
-          name: `Teknisyen ${num}`,
-          level: "JUNIOR",
-          pinRequired: false,
-          pin: String(3000 + num),
-          perms: {
-            gainPhantom: false, routingPatch: false, eqDyn: false, fxRack: false,
-            systemNet: false, showSave: false, ceremonyLock: true, masterFader: true
-          },
-          lockedChannels: [1, 2]
-        });
-        acc.selectedEditUserId = newId;
-        acc.newPinBuffer = "";
-        saveState(acc);
+
+      case "show-del-item": {
+        const idx = Number(el.dataset.idx || 0);
+        ST.show.backups.splice(idx, 1);
+        saveJson(BACKUPS_STORAGE_KEY, ST.show.backups);
         break;
       }
+
+      /* --- ADMIN USER ACCESS İŞLEMLERİ --- */
+      case "usr-select":
+        // ÖNEMLİ: Yalnızca düzenleme için seçer — Admin'in kendi oturumunu ASLA değiştirmez!
+        acc.selectedEditUserId = el.dataset.id;
+        break;
+
+      case "usr-impersonate": {
+        const target = acc.users.find((u) => u.id === el.dataset.id);
+        if (target) {
+          completeRoleSwitch(target, true);
+        }
+        return;
+      }
+
+      case "usr-add": {
+        const isSen = val === "SENIOR";
+        const num = acc.users.length + 1;
+        const newId = "u-" + Date.now();
+        const newUser = normalizeUser({
+          id: newId,
+          name: isSen ? `Sahne Teknisyeni ${num}` : `Kafe Görevlisi ${num}`,
+          level: isSen ? "SENIOR" : "JUNIOR",
+          pinRequired: true,
+          pin: String(isSen ? (2200 + num) : (1100 + num)).slice(0, 4),
+          maxFaderDb: isSen ? 10 : 0,
+          allowedChannels: isSen ? [...ALL_17_CH] : [17],
+          screens: isSen
+            ? { routing: false, fx: true, scenes: true, tools: true, setup: false }
+            : { routing: false, fx: false, scenes: false, tools: false, setup: false },
+          perms: isSen
+            ? { dspEdit: true, gainPhantom: true, eqDyn: true, masterFader: true, mixRail: true, layers: true, stageEndMacro: true, musicMuteMacro: true }
+            : { dspEdit: false, gainPhantom: false, eqDyn: false, masterFader: true, mixRail: false, layers: false, stageEndMacro: true, musicMuteMacro: true }
+        });
+        acc.users.push(newUser);
+        acc.selectedEditUserId = newId;
+        saveAccess(acc);
+        toast(`+ Yeni profil eklendi: ${newUser.name}`);
+        break;
+      }
+
+      case "usr-delete":
+        if (editUser.id !== "u-foh") {
+          const delName = editUser.name;
+          acc.users = acc.users.filter((u) => u.id !== editUser.id);
+          if (acc.activeUserId === editUser.id) acc.activeUserId = "u-foh";
+          acc.selectedEditUserId = "u-foh";
+          saveAccess(acc);
+          toast(`✕ Profil silindi: ${delName}`);
+        }
+        break;
+
+      case "usr-save-meta": {
+        const nmIn = $("usrNameIn");
+        const pnIn = $("usrPinIn");
+        if (nmIn && nmIn.value.trim()) editUser.name = nmIn.value.trim().slice(0, 24);
+        if (pnIn) {
+          const cleanPin = pnIn.value.replace(/\D/g, "").slice(0, 6);
+          if (cleanPin.length >= 4) editUser.pin = cleanPin;
+        }
+        saveAccess(acc);
+        updateTopAccessBadge();
+        toast(`✓ Profil kaydedildi: ${editUser.name}`);
+        break;
+      }
+
       case "usr-toggle-pinreq":
         if (editUser.level !== "ADMIN") {
           editUser.pinRequired = !editUser.pinRequired;
-          saveState(acc);
+          saveAccess(acc);
         }
         break;
+
       case "usr-level":
-        editUser.level = val;
-        if (val === "ADMIN") editUser.pinRequired = true;
-        saveState(acc);
-        break;
-      case "usr-pin-digit":
-        if (acc.newPinBuffer.length < 4) acc.newPinBuffer += val;
-        break;
-      case "usr-pin-clr":
-        acc.newPinBuffer = "";
-        break;
-      case "usr-pin-save":
-        if (acc.newPinBuffer.length === 4) {
-          editUser.pin = acc.newPinBuffer;
-          editUser.pinRequired = true;
-          acc.newPinBuffer = "";
-          saveState(acc);
+        if (editUser.id !== "u-foh") {
+          editUser.level = val;
+          if (val === "ADMIN") {
+            editUser.pinRequired = true;
+            editUser.allowedChannels = [...ALL_17_CH];
+            editUser.maxFaderDb = 10;
+          }
+          saveAccess(acc);
         }
         break;
+
+      case "usr-maxdb":
+        if (editUser.level !== "ADMIN") {
+          editUser.maxFaderDb = Number(val);
+          saveAccess(acc);
+        }
+        break;
+
+      case "usr-screen": {
+        const k = el.dataset.key;
+        if (editUser.level !== "ADMIN" && editUser.screens) {
+          editUser.screens[k] = !editUser.screens[k];
+          saveAccess(acc);
+        }
+        break;
+      }
+
       case "usr-perm": {
         const k = el.dataset.key;
-        editUser.perms[k] = !editUser.perms[k];
-        saveState(acc);
-        break;
-      }
-      case "usr-ch": {
-        const ch = Number(el.dataset.ch);
-        if (editUser.lockedChannels.includes(ch)) {
-          editUser.lockedChannels = editUser.lockedChannels.filter((c) => c !== ch);
-        } else {
-          editUser.lockedChannels.push(ch);
+        if (editUser.level !== "ADMIN" && editUser.perms) {
+          editUser.perms[k] = !editUser.perms[k];
+          if (k === "dspEdit") editUser.perms.eqDyn = editUser.perms.dspEdit;
+          saveAccess(acc);
         }
-        saveState(acc);
         break;
       }
+
+      case "usr-ch": {
+        if (editUser.level === "ADMIN") break;
+        const ch = Number(el.dataset.ch);
+        if (editUser.allowedChannels.includes(ch)) {
+          editUser.allowedChannels = editUser.allowedChannels.filter((c) => c !== ch);
+        } else {
+          editUser.allowedChannels.push(ch);
+          editUser.allowedChannels.sort((a, b) => a - b);
+        }
+        saveAccess(acc);
+        break;
+      }
+
+      case "usr-ch-preset":
+        if (editUser.level === "ADMIN") break;
+        if (val === "aux") editUser.allowedChannels = [17];
+        else if (val === "all") editUser.allowedChannels = [...ALL_17_CH];
+        else if (val === "none") editUser.allowedChannels = [];
+        saveAccess(acc);
+        break;
+
+      /* --- LİSANS İŞLEMLERİ --- */
+      case "lic-copy-dev": {
+        const code = NG.License ? NG.License.deviceCode : "";
+        if (code && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(code).catch(() => {});
+        }
+        toast(`📋 Cihaz Kodu kopyalandı: ${code}`);
+        return;
+      }
+
+      case "lic-paste": {
+        if (navigator.clipboard && navigator.clipboard.readText) {
+          navigator.clipboard.readText().then((txt) => {
+            ST.licDraft = String(txt || "").trim();
+            renderSettingsScreen();
+          }).catch(() => toast("Panodan okuma izni verilmedi; elle yapıştırın"));
+        }
+        return;
+      }
+
+      case "lic-activate": {
+        const ta = $("stLicInput");
+        const raw = ta ? ta.value.trim() : (ST.licDraft || "");
+        ST.licDraft = raw;
+        if (NG.License) {
+          NG.License.activate(raw).then((res) => {
+            ST.licFeedbackOk = Boolean(res.ok);
+            ST.licFeedback = res.ok
+              ? `✓ Lisans aktif! (${res.info.name} · ${res.info.tier} · ${res.info.expiry})`
+              : `✕ ${res.reason}`;
+            if (res.ok) {
+              ST.licDraft = "";
+              toast("✓ Lisans doğrulandı ve aktive edildi!");
+            }
+            renderSettingsScreen();
+          });
+        }
+        return;
+      }
+
+      case "lic-clear":
+        if (isAdmin() && NG.License) {
+          NG.License.clear();
+          ST.licFeedbackOk = false;
+          ST.licFeedback = "Lisans kaldırıldı. Uygulama DEMO moduna döndü.";
+          toast("Lisans kaldırıldı");
+        }
+        break;
     }
 
     renderSettingsScreen();
@@ -1088,6 +1849,20 @@
       el.addEventListener("click", () => handleSetupAction(el));
     });
 
+    const showNameIn = $("stShowNameIn");
+    if (showNameIn) {
+      showNameIn.addEventListener("input", () => {
+        ST.show.currentName = showNameIn.value.slice(0, 40);
+      });
+    }
+
+    const licIn = $("stLicInput");
+    if (licIn) {
+      licIn.addEventListener("input", () => {
+        ST.licDraft = licIn.value;
+      });
+    }
+
     const wheel = $("quConsoleWheel");
     if (wheel) {
       let startY = null;
@@ -1108,11 +1883,8 @@
         e.preventDefault();
         stepConsoleWheel(e.deltaY > 0 ? 1 : -1);
       }, { passive: false });
-
       wheel.querySelectorAll("[data-wheel-step]").forEach((item) => {
-        item.addEventListener("click", () => {
-          stepConsoleWheel(Number(item.dataset.wheelStep));
-        });
+        item.addEventListener("click", () => stepConsoleWheel(Number(item.dataset.wheelStep)));
       });
     }
 
@@ -1125,11 +1897,14 @@
         reader.onload = () => {
           try {
             const parsed = JSON.parse(String(reader.result || "{}"));
-            Object.assign(S, parsed);
-            if (typeof NG.buildStrips === "function") NG.buildStrips();
-            if (typeof NG.renderAll === "function") NG.renderAll();
-            renderSettingsScreen();
-          } catch (_) {}
+            if (applyFullShowPayload(parsed)) {
+              ST.show.lastSaved = `İçe aktarıldı: ${file.name}`;
+              toast(`✓ Show yüklendi: ${file.name}`);
+              renderSettingsScreen();
+            }
+          } catch (_) {
+            toast("⚠ Geçersiz Show JSON dosyası");
+          }
         };
         reader.readAsText(file);
       });
@@ -1139,7 +1914,38 @@
   NG.renderSettings = renderSettingsScreen;
 
   function initSetupAndAccess() {
-    updateTopAccessBadge();
+    // MixerBridge olaylarını dinle (canlı bağlantı, bloke uyarısı, canlı OSC monitörü)
+    if (NG.MixerBridge && typeof NG.MixerBridge.on === "function") {
+      let lastLogRender = 0;
+      NG.MixerBridge.on((ev) => {
+        if (ev === "blocked") {
+          toast("🔒 Yetki Kilidi: Bu işlem aktif profilde kapalı");
+          return;
+        }
+        if (ev === "status") {
+          if (S.screen === "setup" || S.screen === "settings") renderSettingsScreen();
+          if (S.view === "kiosk") renderKioskPanel();
+          return;
+        }
+        if ((ev === "sent" || ev === "message") && !ST.oscLogPaused) {
+          const now = Date.now();
+          if ((S.screen === "setup" || S.screen === "settings") && ST.activeTab === "network" && (now - lastLogRender) > 250) {
+            lastLogRender = now;
+            renderSettingsScreen();
+          }
+        }
+      });
+    }
+
+    syncWakeLock(ST.system.keepAwake);
+
+    if (NG.License && typeof NG.License.on === "function") {
+      NG.License.on(() => {
+        if ((S.screen === "setup" || S.screen === "settings") && ST.activeTab === "license") {
+          renderSettingsScreen();
+        }
+      });
+    }
 
     document.addEventListener("click", (e) => {
       const accessTab = e.target.closest('#tabs .tab[data-screen="access"]');
@@ -1151,41 +1957,36 @@
       }
     }, true);
 
-    const tabsHost = $("tabs");
-    if (tabsHost) {
-      const tabObs = new MutationObserver(() => {
-        const btn = tabsHost.querySelector('.tab[data-screen="access"]');
-        if (!btn || btn.style.display === "none") {
-          updateTopAccessBadge();
-        }
-      });
-      tabObs.observe(tabsHost, { childList: true, subtree: true, attributes: true });
-    }
-
     const app = $("app");
     if (!app) return;
 
-    if (app.dataset.screen === "access") {
-      app.dataset.screen = "setup";
-    }
+    if (app.dataset.screen === "access") app.dataset.screen = "setup";
 
     const obs = new MutationObserver(() => {
       const scr = app.dataset.screen;
       if (scr === "access") {
-        app.dataset.screen = "setup";
+        app.dataset.screen = "processing";
         NG.openAccessModal(false);
         return;
       }
       if (scr === "setup" || scr === "settings") {
+        if (!canScreen("setup")) {
+          if (typeof NG.setScreen === "function") NG.setScreen("processing");
+          return;
+        }
         renderSettingsScreen();
       }
       updateTopAccessBadge();
     });
     obs.observe(app, { attributes: true, attributeFilter: ["data-screen"] });
 
-    if (app.dataset.screen === "setup" || app.dataset.screen === "settings") {
-      renderSettingsScreen();
-    }
+    // Başlangıçta yetki politikasını DOM'a uygula
+    setTimeout(() => {
+      applyDomPolicy();
+      if (app.dataset.screen === "setup" || app.dataset.screen === "settings") {
+        renderSettingsScreen();
+      }
+    }, 30);
   }
 
   if (document.readyState === "loading") {

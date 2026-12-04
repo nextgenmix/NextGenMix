@@ -1,20 +1,126 @@
 /* =========================================================
    NEXTGEN MIX · modules/scenes.js
-   Scenes, Cue Flow, Recall Filter ve Channel Presets Modülü
+   Evrensel Cue List (Crossfade + Auto-Follow), Scenes,
+   Recall Filter, Channel Presets & XR18 64-Snapshot Modülü
    ========================================================= */
 (() => {
 'use strict';
 const NG = window.NG;
-const { $, $$, clamp, S, G, cur, chCode, mkCh } = NG;
+const { $, $$, clamp, S, G, chCode } = NG;
 
+const STORAGE_KEY = 'ngmix_scenes_v1';
 const RF_COLS = ['Processing', 'Mute', 'Level', 'Main On', 'Pan', 'Routing', 'Name & Colour'];
 const RF_ROWS = ['Inputs 1–8', 'Inputs 9–16', 'Aux 17/18', 'Mixes / Aux', 'FX Units', 'DCAs', 'Mute Groups'];
 
-function makeSnapshot() {
-  return {
-    ch: JSON.parse(JSON.stringify(S.ch)),
-    g: JSON.parse(JSON.stringify(G))
-  };
+const CUE_TYPES = [
+  { id: 'song',   lbl: '🎵 ŞARKI',    col: '#1ec8ff' },
+  { id: 'act',    lbl: '🎭 PERDE',    col: '#c97aff' },
+  { id: 'speech', lbl: '🎤 KONUŞMA',  col: '#2ee673' },
+  { id: 'media',  lbl: '🎬 VİDEO/FON',col: '#ffb830' },
+  { id: 'final',  lbl: '⭐ FİNAL',    col: '#ff6b74' }
+];
+
+const DEFAULT_PRESETS = [
+  {
+    id: 'P01', name: 'Kürsü & Konuşmacı (Net Vokal)', cat: 'Vokal & Konuşma', locked: true, time: 'Fabrika',
+    note: '110 Hz HPF, 260 Hz kutu uğultusu -4.5 dB temizlik, 3.2 kHz artikülasyon +3.5 dB ve dengeli 3:1 kompresyon.',
+    data: {
+      lc: true, lcFreq: 110,
+      gate: { on: true, mode: 'GATE', thr: -44, range: 20, att: 8, hold: 180, rel: 360 },
+      eq: { on: true, bands: [
+        { n: '1·LF', on: true, f: 120, g: -2.5, q: 1.2 },
+        { n: '2·LM', on: true, f: 260, g: -4.5, q: 2.8 },
+        { n: '3·HM', on: true, f: 3200, g: 3.5, q: 1.8 },
+        { n: '4·HF', on: true, f: 8500, g: 1.5, q: 0.9 }
+      ]},
+      comp: { on: true, thr: -18, ratio: 3.0, makeup: 3.0, att: 18, rel: 140, knee: 'SOFT', mode: 'COMP' }
+    }
+  },
+  {
+    id: 'P02', name: 'Solist Vokal (Canlı Sahne)', cat: 'Vokal & Konuşma', locked: true, time: 'Fabrika',
+    note: '100 Hz HPF, 320 Hz çamur temizliği, 4.5 kHz varlık ve 10 kHz hava parlaklığı + sıcak 3.5:1 vokal kompresörü.',
+    data: {
+      lc: true, lcFreq: 100,
+      gate: { on: false, mode: 'EXP2', thr: -48, range: 14, att: 6, hold: 120, rel: 280 },
+      eq: { on: true, bands: [
+        { n: '1·LF', on: true, f: 140, g: -1.5, q: 1.1 },
+        { n: '2·LM', on: true, f: 320, g: -3.5, q: 2.4 },
+        { n: '3·HM', on: true, f: 4500, g: 3.0, q: 1.6 },
+        { n: '4·HF', on: true, f: 10500, g: 2.5, q: 0.8 }
+      ]},
+      comp: { on: true, thr: -16, ratio: 3.5, makeup: 3.5, att: 12, rel: 120, knee: 'SOFT', mode: 'COMP' }
+    }
+  },
+  {
+    id: 'P03', name: 'Kick Drum / Cajon Punch', cat: 'Davul & Perküsyon', locked: true, time: 'Fabrika',
+    note: '40 Hz alt koruma, 65 Hz derin vurgu +4.5 dB, 340 Hz karton temizliği -6 dB, 3.8 kHz tokmak atağı ve hızlı Gate.',
+    data: {
+      lc: true, lcFreq: 40,
+      gate: { on: true, mode: 'GATE', thr: -36, range: 30, att: 2, hold: 65, rel: 180 },
+      eq: { on: true, bands: [
+        { n: '1·LF', on: true, f: 65, g: 4.5, q: 1.4 },
+        { n: '2·LM', on: true, f: 340, g: -6.0, q: 2.6 },
+        { n: '3·HM', on: true, f: 3800, g: 3.5, q: 1.9 },
+        { n: '4·HF', on: true, f: 9000, g: -1.5, q: 0.9 }
+      ]},
+      comp: { on: true, thr: -14, ratio: 4.2, makeup: 3.0, att: 22, rel: 110, knee: 'HARD', mode: 'COMP' }
+    }
+  },
+  {
+    id: 'P04', name: 'Bağlama & Akustik Gitar', cat: 'Gitar & Enstrüman', locked: true, time: 'Fabrika',
+    note: '95 Hz HPF, 240 Hz gövde kontrolü, 2.8 kHz mızrap netliği ve 8.5 kHz tel ışıltısı.',
+    data: {
+      lc: true, lcFreq: 95,
+      gate: { on: false, mode: 'GATE', thr: -50, range: 16, att: 10, hold: 160, rel: 350 },
+      eq: { on: true, bands: [
+        { n: '1·LF', on: true, f: 130, g: -1.5, q: 1.2 },
+        { n: '2·LM', on: true, f: 240, g: -3.2, q: 2.2 },
+        { n: '3·HM', on: true, f: 2800, g: 2.8, q: 1.7 },
+        { n: '4·HF', on: true, f: 8500, g: 2.2, q: 0.9 }
+      ]},
+      comp: { on: true, thr: -20, ratio: 2.8, makeup: 2.0, att: 16, rel: 150, knee: 'SOFT', mode: 'COMP' }
+    }
+  },
+  {
+    id: 'P05', name: 'Piyano & Klavye (Dengeli)', cat: 'Tuşlu & Synth', locked: true, time: 'Fabrika',
+    note: '65 Hz alt temizlik, 420 Hz hafif sadeleştirme ve geniş stereo sıcaklık için 6 kHz parlaklık.',
+    data: {
+      lc: true, lcFreq: 65,
+      gate: { on: false, mode: 'GATE', thr: -55, range: 12, att: 12, hold: 200, rel: 400 },
+      eq: { on: true, bands: [
+        { n: '1·LF', on: true, f: 95, g: 1.2, q: 1.0 },
+        { n: '2·LM', on: true, f: 420, g: -2.2, q: 1.8 },
+        { n: '3·HM', on: true, f: 2600, g: 1.8, q: 1.5 },
+        { n: '4·HF', on: true, f: 6800, g: 2.0, q: 0.8 }
+      ]},
+      comp: { on: true, thr: -19, ratio: 2.4, makeup: 1.5, att: 24, rel: 190, knee: 'SOFT', mode: 'COMP' }
+    }
+  },
+  {
+    id: 'P06', name: 'Bas Gitar (Tight Low-End)', cat: 'Bas & Alt Frekans', locked: true, time: 'Fabrika',
+    note: '38 Hz sub temizliği, 85 Hz dolgun bas +3.5 dB, 250 Hz boşaltma, 1.4 kHz parmak/pena tanımı ve sıkı 4:1 kompresyon.',
+    data: {
+      lc: true, lcFreq: 38,
+      gate: { on: false, mode: 'GATE', thr: -46, range: 20, att: 6, hold: 140, rel: 300 },
+      eq: { on: true, bands: [
+        { n: '1·LF', on: true, f: 85, g: 3.5, q: 1.3 },
+        { n: '2·LM', on: true, f: 250, g: -3.5, q: 2.0 },
+        { n: '3·HM', on: true, f: 1400, g: 2.5, q: 1.6 },
+        { n: '4·HF', on: true, f: 5000, g: -2.0, q: 0.9 }
+      ]},
+      comp: { on: true, thr: -16, ratio: 4.0, makeup: 3.5, att: 14, rel: 130, knee: 'HARD', mode: 'COMP' }
+    }
+  }
+];
+
+/* Canlı motor durumları (Crossfade, Auto-Follow, Show Kronometresi) */
+let fadeRafId = 0;
+let followTimerId = 0;
+let livePhase = null; // { kind: 'fade'|'follow', label: '', startTs, durMs, nextCueIdx }
+let showTimer = { running: false, elapsedMs: 0, startTs: 0, intervalId: 0 };
+
+function deepClone(obj) {
+  return JSON.parse(JSON.stringify(obj));
 }
 
 function nowTimeStr() {
@@ -25,51 +131,171 @@ function nowTimeStr() {
          String(d.getMinutes()).padStart(2, '0');
 }
 
-function ensureScenesState() {
-  if (S.scState) return;
-  const baseSnap = makeSnapshot();
-  S.scState = {
-    tab: 'scenes',      // 'scenes' | 'filter' | 'presets' | 'show'
-    subTab: 'scenes',   // 'scenes' | 'cue'
-    selIdx: 0,
-    loadedIdx: -1,
-    search: '',
-    undoSnap: null,
-    list: [
-      { id: '001', name: 'Walk In & Fon Müziği', locked: true,  fade: 2.0, follow: 0.0, midi: 'Off', time: '23.11 10:25', note: 'Salon giriş müziği açık, kürsü mikrofonları kapalı.', snap: baseSnap },
-      { id: '002', name: 'Açılış & Protokol Konuşması', locked: false, fade: 1.5, follow: 0.0, midi: 'PC 02', time: '23.11 10:25', note: 'Kürsü 1 ve Telsiz 1 aktif, fon müziği -28 dB.', snap: baseSnap },
-      { id: '003', name: 'Sunum & Video Gösterimi', locked: false, fade: 1.0, follow: 0.0, midi: 'PC 03', time: '23.11 10:25', note: 'PC L/R ve AUX IN açık, salon mikrofonları mute.', snap: baseSnap },
-      { id: '004', name: 'Sahne 004 · Canlı Performans', locked: false, fade: 1.5, follow: 0.0, midi: 'Off', time: '23.11 12:41', note: 'Bağlama, gitar, piyano ve vokal efektleri devrede.', snap: baseSnap }
-    ],
-    // Recall Filter: true = KIRMIZI (SAFE / KORUNUR)
-    rf: {
-      'Inputs 1–8':  [false, true,  true,  false, false, false, false],
-      'Inputs 9–16': [false, true,  true,  false, false, false, false],
-      'Aux 17/18':   [false, true,  true,  false, false, false, false],
-      'Mixes / Aux': [false, false, false, false, false, false, false],
-      'FX Units':    [false, false, false, false, false, false, false],
-      'DCAs':        [false, false, false, false, false, false, false],
-      'Mute Groups': [false, false, false, false, false, false, false]
-    },
-    presetSel: 0,
-    presetBlocks: { pre: true, gate: true, peq: true, comp: true, sends: false },
-    presets: [
-      { id: 'P01', name: 'Kürsü & Konuşmacı (Net Vokal)', cat: 'Vokal & Konuşma', locked: true,  time: '23.11 10:25', note: '100 Hz Low-Cut, 280 Hz kutu rezonansı temizliği, 3.2 kHz artikülasyon ve yumuşak 3:1 kompresyon.', data: { lc: true, lcFreq: 100, gateOn: true, eqOn: true, compOn: true, ratio: 3.0, thr: -18 } },
-      { id: 'P02', name: 'Kick Drum / Cajon Punch',       cat: 'Davul & Perküsyon', locked: true,  time: '23.11 10:25', note: '60 Hz alt vurgu, 350 Hz çamur temizliği ve hızlı gate.', data: { lc: true, lcFreq: 45, gateOn: true, eqOn: true, compOn: true, ratio: 4.0, thr: -16 } },
-      { id: 'P03', name: 'Akustik Gitar & Bağlama',       cat: 'Gitar & Enstrüman', locked: false, time: '23.11 10:25', note: '95 Hz HPF, parlak tel tınısı ve dengeli dinamik kontrol.', data: { lc: true, lcFreq: 95, gateOn: false, eqOn: true, compOn: true, ratio: 2.8, thr: -20 } }
-    ]
+function fmtShowClock(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const hh = String(Math.floor(s / 3600)).padStart(2, '0');
+  const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+}
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+}
+
+/* ---------------- Tam Kapsamlı Snapshot (Kanal + Bus + LR + FX Rack + Automix + G) ---------------- */
+function makeSnapshot() {
+  return {
+    v: 2,
+    ch: deepClone(S.ch),
+    buses: deepClone(S.buses || []),
+    mainLr: deepClone(S.mainLr || null),
+    fxRets: deepClone(S.fxRets || []),
+    fxRack: deepClone(S.fxRack || []),
+    automix: deepClone(S.automix || { xOn: true, yOn: true, on: true, bank: 0 }),
+    g: deepClone(G)
   };
 }
 
-function applySceneSnapshot(sc) {
-  if (!sc || !sc.snap) return;
-  S.scState.undoSnap = makeSnapshot();
+function saveScenesLocal() {
+  if (!S.scState) return;
+  try {
+    const st = S.scState;
+    const payload = {
+      v: 2,
+      list: st.list,
+      cues: st.cues,
+      rf: st.rf,
+      presets: st.presets
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+  } catch (e) { /* depolama kotası aşımı */ }
+}
 
-  const rf = S.scState.rf;
+function ensureScenesState() {
+  if (S.scState) return;
+  const baseSnap = makeSnapshot();
+
+  // Farklı gerçekçi demo sahneleri (Fade / Cue testinde gözle görülür hareket!)
+  const snapWalkIn = deepClone(baseSnap);
+  snapWalkIn.ch.forEach((c, i) => { c.mute = i < 16; c.db = i >= 16 ? -6 : -100; });
+
+  const snapSpeech = deepClone(baseSnap);
+  snapSpeech.ch.forEach((c, i) => { c.mute = (i > 1 && i < 16); c.db = i <= 1 ? 0 : (i >= 16 ? -24 : -40); });
+
+  const snapVideo = deepClone(baseSnap);
+  snapVideo.ch.forEach((c, i) => { c.mute = (i !== 6 && i !== 7 && i !== 16); c.db = (i === 6 || i === 7 || i === 16) ? 0 : -100; });
+
+  const snapLive = deepClone(baseSnap);
+  snapLive.ch.forEach((c, i) => { c.mute = false; c.db = i < 6 ? -2 : (i < 12 ? -4 : -12); });
+
+  const defList = [
+    { id: '001', name: 'Walk In & Fon Müziği',        locked: true,  fade: 2.0, follow: 0.0, midi: 'PC 01', time: nowTimeStr(), note: 'Salon giriş müziği (AUX IN) açık, sahne mikrofonları sessiz.', snap: snapWalkIn },
+    { id: '002', name: 'Açılış & Protokol Konuşması', locked: false, fade: 1.5, follow: 0.0, midi: 'PC 02', time: nowTimeStr(), note: 'Kürsü 1 ve Telsiz 1 aktif, fon müziği -24 dB arka planda.', snap: snapSpeech },
+    { id: '003', name: 'Sunum & Video Gösterimi',     locked: false, fade: 1.0, follow: 0.0, midi: 'PC 03', time: nowTimeStr(), note: 'PC L/R ve AUX IN 0 dB açık, salon mikrofonları mute.', snap: snapVideo },
+    { id: '004', name: 'Canlı Performans & Orkestra', locked: false, fade: 2.0, follow: 0.0, midi: 'PC 04', time: nowTimeStr(), note: 'Vokal, bağlama, gitar, piyano ve FX 1–3 efektleri devrede.', snap: snapLive }
+  ];
+
+  const defCues = [
+    { id: 'Q01', name: 'Salon Kapı Açılış · Fon',    type: 'media',  sceneId: '001', fade: 2.0, follow: 0.0, note: 'Konuklar yerleşirken yumuşak giriş müziği.' },
+    { id: 'Q02', name: 'Sunucu Anons & Hoş Geldiniz', type: 'speech', sceneId: '002', fade: 1.5, follow: 0.0, note: 'Işıklar kısılır, Kürsü 1 ve Telsiz 1 açılır.' },
+    { id: 'Q03', name: 'Tanıtım Filmi (VTR)',         type: 'media',  sceneId: '003', fade: 1.0, follow: 0.0, note: 'Reji işaretiyle PC L/R videosu başlar.' },
+    { id: 'Q04', name: '1. Perde · Canlı Konser',     type: 'song',   sceneId: '004', fade: 2.0, follow: 0.0, note: 'Orkestra girişi — tüm vokal ve enstrümanlar aktif.' },
+    { id: 'Q05', name: 'Final & Kapanış Müziği',      type: 'final',  sceneId: '001', fade: 3.0, follow: 0.0, note: 'Alkış sonrası 3 saniyede yumuşak çıkış fonu.' }
+  ];
+
+  const defRf = {
+    'Inputs 1–8':  [false, false, false, false, false, false, false],
+    'Inputs 9–16': [false, false, false, false, false, false, false],
+    'Aux 17/18':   [false, false, false, false, false, false, false],
+    'Mixes / Aux': [false, false, false, false, false, false, false],
+    'FX Units':    [false, false, false, false, false, false, false],
+    'DCAs':        [false, false, false, false, false, false, false],
+    'Mute Groups': [false, false, false, false, false, false, false]
+  };
+
+  let loaded = null;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) loaded = JSON.parse(raw);
+  } catch (e) { loaded = null; }
+
+  S.scState = {
+    tab: 'cue',           // 'cue' | 'scenes' | 'filter' | 'presets' | 'show'
+    selIdx: 0,
+    loadedIdx: -1,
+    cueSelIdx: 0,
+    cueActiveIdx: -1,
+    cueNextIdx: 0,
+    search: '',
+    undoSnap: null,
+    list: (loaded && Array.isArray(loaded.list) && loaded.list.length) ? loaded.list : defList,
+    cues: (loaded && Array.isArray(loaded.cues) && loaded.cues.length) ? loaded.cues : defCues,
+    rf: (loaded && loaded.rf) ? loaded.rf : defRf,
+    presetSel: 0,
+    targetCh: clamp(S.sel || 0, 0, S.ch.length - 1),
+    presetBlocks: { pre: true, gate: true, peq: true, comp: true, sends: false },
+    presets: (loaded && Array.isArray(loaded.presets) && loaded.presets.length) ? loaded.presets : deepClone(DEFAULT_PRESETS),
+    hwSnapSlot: 1,
+    hwSnapBank: 0,
+    hwSnapName: 'Sahne_01'
+  };
+
+  if (!S.hwSnapState) {
+    S.hwSnapState = {
+      index: 1,
+      names: Array.from({ length: 64 }, (_, i) => i < 4 ? defList[i].name.slice(0, 16) : '')
+    };
+  }
+}
+
+/* ---------------- Canlı Crossfade & Auto-Follow Motoru ---------------- */
+function cancelLiveTimers() {
+  if (fadeRafId) { cancelAnimationFrame(fadeRafId); fadeRafId = 0; }
+  if (followTimerId) { clearInterval(followTimerId); followTimerId = 0; }
+  livePhase = null;
+  updateLiveProgBar();
+}
+
+function updateLiveProgBar() {
+  const bar = $('#scLiveProg');
+  if (!bar) return;
+  if (!livePhase) {
+    bar.classList.add('hidden');
+    return;
+  }
+  bar.classList.remove('hidden');
+  bar.classList.toggle('is-follow', livePhase.kind === 'follow');
+  const elapsed = Math.max(0, performance.now() - livePhase.startTs);
+  const ratio = clamp(elapsed / Math.max(1, livePhase.durMs), 0, 1);
+  const fill = $('#scLiveProgFill');
+  const txt = $('#scLiveProgTxt');
+  if (fill) fill.style.width = ((livePhase.kind === 'follow' ? (1 - ratio) : ratio) * 100).toFixed(1) + '%';
+  if (txt) {
+    const remSec = Math.max(0, (livePhase.durMs - elapsed) / 1000).toFixed(1);
+    const elSec = Math.min(livePhase.durMs / 1000, elapsed / 1000).toFixed(1);
+    txt.textContent = livePhase.kind === 'follow'
+      ? `AUTO-FOLLOW: ${remSec}s → ${livePhase.label}`
+      : `CROSSFADE: ${elSec}s / ${(livePhase.durMs / 1000).toFixed(1)}s · ${livePhase.label}`;
+  }
+}
+
+function applySceneSnapshot(sc, overrideFadeSec, onDone) {
+  if (!sc || !sc.snap) return;
+  cancelLiveTimers();
+
+  const st = S.scState;
+  st.undoSnap = makeSnapshot();
+
+  const rf = st.rf;
   const br = NG.MixerBridge;
   const isSafe = (rowName, colIdx) => !!(rf[rowName] && rf[rowName][colIdx]);
+  const fadeSec = Math.max(0, Number(overrideFadeSec !== undefined ? overrideFadeSec : (sc.fade || 0)));
+  const fadeTargets = []; // { apply(db), send(db), from, to }
 
-  sc.snap.ch.forEach((srcCh, i) => {
+  // 1) 17 Giriş Kanalı (CH01–16 + AUX IN)
+  const snapChs = sc.snap.ch || [];
+  snapChs.forEach((srcCh, i) => {
     const dst = S.ch[i];
     if (!dst) return;
     const rowName = i < 8 ? 'Inputs 1–8' : (i < 16 ? 'Inputs 9–16' : 'Aux 17/18');
@@ -77,28 +303,41 @@ function applySceneSnapshot(sc) {
     if (!isSafe(rowName, 0)) { // Processing
       dst.gain = srcCh.gain; dst.trim = srcCh.trim; dst.v48 = srcCh.v48; dst.phase = srcCh.phase;
       dst.lc = srcCh.lc; dst.lcFreq = srcCh.lcFreq;
-      dst.gate = JSON.parse(JSON.stringify(srcCh.gate));
-      dst.comp = JSON.parse(JSON.stringify(srcCh.comp));
-      dst.eq = JSON.parse(JSON.stringify(srcCh.eq));
+      dst.gate = deepClone(srcCh.gate);
+      dst.comp = deepClone(srcCh.comp);
+      dst.eq = deepClone(srcCh.eq);
       if (br) br.pushFullChannel(i, dst, { pre: true, gate: true, peq: true, comp: true });
     }
-    if (!isSafe(rowName, 1)) {
-      dst.mute = srcCh.mute; // Mute
+    if (!isSafe(rowName, 1)) { // Mute
+      dst.mute = !!srcCh.mute;
       if (br) br.setStripMute('ch', i, dst.mute);
     }
-    if (!isSafe(rowName, 2)) {
-      dst.db = srcCh.db;     // Level
-      if (br) br.setStripFader('ch', i, dst.db);
+    if (!isSafe(rowName, 2)) { // Level (Crossfade destekli!)
+      const fromDb = dst.db, toDb = srcCh.db;
+      if (fadeSec > 0.05 && Math.abs(fromDb - toDb) > 0.2) {
+        fadeTargets.push({
+          from: fromDb, to: toDb,
+          apply: v => { dst.db = v; },
+          send: v => { if (br) br.setStripFader('ch', i, v); }
+        });
+      } else {
+        dst.db = toDb;
+        if (br) br.setStripFader('ch', i, dst.db);
+      }
     }
-    if (!isSafe(rowName, 4)) {
-      dst.pan = srcCh.pan;   // Pan
+    if (!isSafe(rowName, 3)) { // Main On (LR Assign)
+      dst.lrAssign = srcCh.lrAssign !== false;
+      if (br) br.setMainAssign(i, dst.lrAssign, 'ch');
+    }
+    if (!isSafe(rowName, 4)) { // Pan
+      dst.pan = srcCh.pan;
       if (br) br.setPan(i, dst.pan);
     }
-    if (!isSafe(rowName, 5)) {                      // Routing
+    if (!isSafe(rowName, 5)) { // Routing (Source, Sends, DCA/MG)
       dst.src = srcCh.src;
-      dst.sends = JSON.parse(JSON.stringify(srcCh.sends));
-      dst.dca = [...srcCh.dca];
-      dst.mg = [...srcCh.mg];
+      dst.sends = deepClone(srcCh.sends);
+      dst.dca = [...(srcCh.dca || [0, 0, 0, 0])];
+      dst.mg = [...(srcCh.mg || [0, 0, 0, 0])];
       if (br) {
         br.setInputSource(i, dst.src === 'USB B');
         br.setChMuteGroups(i, dst.mg);
@@ -106,38 +345,198 @@ function applySceneSnapshot(sc) {
         dst.sends.fx.forEach((s, k) => { br.setSendLevel(i, 7 + k, s.db); br.setSendOn(i, 7 + k, s.on); });
       }
     }
-    if (!isSafe(rowName, 6)) {                      // Name & Colour
-      dst.name = srcCh.name;
-      dst.color = srcCh.color;
-      dst.icon = srcCh.icon;
-      if (br) {
-        br.setChannelName('ch', i, dst.name);
-        br.setChannelColor('ch', i, dst.color);
-      }
+    if (!isSafe(rowName, 6)) { // Name & Colour
+      dst.name = srcCh.name; dst.color = srcCh.color; dst.icon = srcCh.icon;
+      if (br) { br.setChannelName('ch', i, dst.name); br.setChannelColor('ch', i, dst.color); }
     }
   });
 
-  if (!isSafe('Mixes / Aux', 2)) {
-    G.busDb = [...sc.snap.g.busDb];
-    if (br) G.busDb.forEach((db, k) => br.setStripFader('bus', k, db));
-  }
-  if (!isSafe('Mixes / Aux', 1)) {
-    G.busMute = [...sc.snap.g.busMute];
-    if (br) G.busMute.forEach((m, k) => br.setStripMute('bus', k, m));
-  }
-  if (!isSafe('FX Units', 2)) {
-    G.fxDb = [...sc.snap.g.fxDb];
-    if (br) G.fxDb.forEach((db, k) => br.setStripFader('fx', k, db));
-  }
-  if (!isSafe('FX Units', 1)) {
-    G.fxMute = [...sc.snap.g.fxMute];
-    if (br) G.fxMute.forEach((m, k) => br.setStripMute('fx', k, m));
+  // 2) Mixes / Aux (BUS 1–6 + MAIN LR)
+  if (sc.snap.g) {
+    const sg = sc.snap.g;
+    if (!isSafe('Mixes / Aux', 1)) {
+      if (Array.isArray(sg.busMute)) { G.busMute = [...sg.busMute]; if (br) G.busMute.forEach((m, k) => br.setStripMute('bus', k, m)); }
+      G.mmute = !!sg.mmute; if (br) br.setLrMute(G.mmute);
+    }
+    if (!isSafe('Mixes / Aux', 2)) {
+      if (Array.isArray(sg.busDb)) {
+        sg.busDb.forEach((toDb, k) => {
+          const fromDb = G.busDb[k];
+          if (fadeSec > 0.05 && Math.abs(fromDb - toDb) > 0.2) {
+            fadeTargets.push({ from: fromDb, to: toDb, apply: v => { G.busDb[k] = v; }, send: v => { if (br) br.setStripFader('bus', k, v); } });
+          } else { G.busDb[k] = toDb; if (br) br.setStripFader('bus', k, toDb); }
+        });
+      }
+      if (typeof sg.mdb === 'number') {
+        const fromDb = G.mdb, toDb = sg.mdb;
+        if (fadeSec > 0.05 && Math.abs(fromDb - toDb) > 0.2) {
+          fadeTargets.push({ from: fromDb, to: toDb, apply: v => { G.mdb = v; }, send: v => { if (br) br.setLrDb(v); } });
+        } else { G.mdb = toDb; if (br) br.setLrDb(toDb); }
+      }
+    }
+    if (!isSafe('Mixes / Aux', 0) && Array.isArray(sc.snap.buses)) {
+      sc.snap.buses.forEach((sb, bi) => {
+        if (!S.buses[bi]) return;
+        S.buses[bi].eq = deepClone(sb.eq);
+        S.buses[bi].comp = deepClone(sb.comp);
+        S.buses[bi].pan = sb.pan;
+      });
+      if (sc.snap.mainLr && S.mainLr) {
+        S.mainLr.eq = deepClone(sc.snap.mainLr.eq);
+        S.mainLr.comp = deepClone(sc.snap.mainLr.comp);
+      }
+    }
+
+    // 3) FX Units (FX 1–4 Return/Send Fader + FX Rack)
+    if (!isSafe('FX Units', 1)) {
+      if (Array.isArray(sg.fxMute)) { G.fxMute = [...sg.fxMute]; if (br) G.fxMute.forEach((m, k) => br.setStripMute('fx', k, m)); }
+      if (Array.isArray(sg.fxSendMute)) { G.fxSendMute = [...sg.fxSendMute]; if (br) G.fxSendMute.forEach((m, k) => br.setStripMute('fxsend', k, m)); }
+    }
+    if (!isSafe('FX Units', 2)) {
+      if (Array.isArray(sg.fxDb)) {
+        sg.fxDb.forEach((toDb, k) => {
+          const fromDb = G.fxDb[k];
+          if (fadeSec > 0.05 && Math.abs(fromDb - toDb) > 0.2) {
+            fadeTargets.push({ from: fromDb, to: toDb, apply: v => { G.fxDb[k] = v; }, send: v => { if (br) br.setStripFader('fx', k, v); } });
+          } else { G.fxDb[k] = toDb; if (br) br.setStripFader('fx', k, toDb); }
+        });
+      }
+      if (Array.isArray(sg.fxSendDb)) {
+        sg.fxSendDb.forEach((toDb, k) => { G.fxSendDb[k] = toDb; if (br) br.setStripFader('fxsend', k, toDb); });
+      }
+    }
+    if (!isSafe('FX Units', 0) && Array.isArray(sc.snap.fxRack) && sc.snap.fxRack.length === 4) {
+      S.fxRack = deepClone(sc.snap.fxRack);
+      if (br) {
+        S.fxRack.forEach((fx, k) => {
+          if (fx.xrTypeId !== undefined) br.setFxType(k, fx.xrTypeId);
+          br.setFxInsertMode(k, fx.mode === 'INSERT');
+        });
+      }
+    }
+
+    // 4) DCAs & Mute Groups
+    if (!isSafe('DCAs', 1) && Array.isArray(sg.dcaMute)) G.dcaMute = [...sg.dcaMute];
+    if (!isSafe('DCAs', 2) && Array.isArray(sg.dcaDb)) G.dcaDb = [...sg.dcaDb];
+    if (!isSafe('Mute Groups', 1) && Array.isArray(sg.mgMute)) {
+      G.mgMute = [...sg.mgMute];
+      if (br) G.mgMute.forEach((m, k) => br.setMuteGroup(k, m));
+    }
   }
 
   if (NG.buildStrips) NG.buildStrips();
   if (NG.renderAll) NG.renderAll();
+
+  // Crossfade gerekiyorsa zamanlı pürüzsüz fader akışını başlat
+  if (fadeSec > 0.05 && fadeTargets.length > 0) {
+    const startTs = performance.now();
+    const durMs = fadeSec * 1000;
+    let lastOscTs = 0;
+    livePhase = { kind: 'fade', label: sc.name, startTs, durMs };
+    updateLiveProgBar();
+
+    const stepFade = (now) => {
+      const elapsed = now - startTs;
+      const u = clamp(elapsed / durMs, 0, 1);
+      // Cubic ease-in-out
+      const ease = u < 0.5 ? (4 * u * u * u) : (1 - Math.pow(-2 * u + 2, 3) / 2);
+      const sendOscNow = (u >= 1) || ((now - lastOscTs) >= 48);
+      if (sendOscNow) lastOscTs = now;
+
+      for (let i = 0; i < fadeTargets.length; i++) {
+        const ft = fadeTargets[i];
+        const fFrom = Math.max(-70, ft.from);
+        const fTo = Math.max(-70, ft.to);
+        let curDb = fFrom + (fTo - fFrom) * ease;
+        if (u >= 1) curDb = ft.to;
+        else if (curDb <= -68 && ft.to <= -90) curDb = -100;
+        else curDb = Math.round(curDb * 10) / 10;
+        ft.apply(curDb);
+        if (sendOscNow) ft.send(curDb);
+      }
+
+      if (NG.renderAll) NG.renderAll();
+      updateLiveProgBar();
+
+      if (u < 1) {
+        fadeRafId = requestAnimationFrame(stepFade);
+      } else {
+        fadeRafId = 0;
+        livePhase = null;
+        updateLiveProgBar();
+        if (onDone) onDone();
+      }
+    };
+    fadeRafId = requestAnimationFrame(stepFade);
+  } else {
+    if (onDone) onDone();
+  }
 }
 
+function triggerCueByIndex(cueIdx) {
+  const st = S.scState;
+  const cue = st.cues[cueIdx];
+  if (!cue) return;
+  const sc = st.list.find(s => s.id === cue.sceneId) || st.list[0];
+  if (!sc) return;
+
+  st.cueActiveIdx = cueIdx;
+  st.cueSelIdx = cueIdx;
+  st.cueNextIdx = (cueIdx + 1 < st.cues.length) ? (cueIdx + 1) : cueIdx;
+  st.loadedIdx = st.list.indexOf(sc);
+
+  const nextIdx = (cueIdx + 1 < st.cues.length) ? (cueIdx + 1) : -1;
+  const followSec = Number(cue.follow || 0);
+
+  applySceneSnapshot(sc, cue.fade, () => {
+    if (followSec > 0.05 && nextIdx >= 0) {
+      const nextCue = st.cues[nextIdx];
+      const startTs = performance.now();
+      const durMs = followSec * 1000;
+      livePhase = { kind: 'follow', label: `${nextCue.id} · ${nextCue.name}`, startTs, durMs, nextCueIdx: nextIdx };
+      updateLiveProgBar();
+      followTimerId = setInterval(() => {
+        if (!livePhase || livePhase.kind !== 'follow') { clearInterval(followTimerId); followTimerId = 0; return; }
+        updateLiveProgBar();
+        if (performance.now() - startTs >= durMs) {
+          clearInterval(followTimerId);
+          followTimerId = 0;
+          livePhase = null;
+          triggerCueByIndex(nextIdx);
+        }
+      }, 60);
+    }
+  });
+  NG.renderScenes();
+}
+
+function restoreUndoSnap() {
+  const st = S.scState;
+  if (!st || !st.undoSnap) return;
+  cancelLiveTimers();
+  const u = st.undoSnap;
+  if (Array.isArray(u.ch)) S.ch = deepClone(u.ch);
+  if (Array.isArray(u.buses)) S.buses = deepClone(u.buses);
+  if (u.mainLr) S.mainLr = deepClone(u.mainLr);
+  if (Array.isArray(u.fxRets)) S.fxRets = deepClone(u.fxRets);
+  if (Array.isArray(u.fxRack)) S.fxRack = deepClone(u.fxRack);
+  if (u.g) Object.assign(G, deepClone(u.g));
+  st.undoSnap = null;
+  if (NG.MixerBridge) {
+    S.ch.forEach((c, i) => {
+      NG.MixerBridge.setStripFader('ch', i, c.db);
+      NG.MixerBridge.setStripMute('ch', i, c.mute);
+    });
+    G.busDb.forEach((db, k) => NG.MixerBridge.setStripFader('bus', k, db));
+    NG.MixerBridge.setLrDb(G.mdb);
+    NG.MixerBridge.setLrMute(G.mmute);
+  }
+  if (NG.buildStrips) NG.buildStrips();
+  if (NG.renderAll) NG.renderAll();
+  NG.renderScenes();
+}
+
+/* ---------------- Ana Render ---------------- */
 NG.renderScenes = function() {
   ensureScenesState();
   const root = $('#scenesScreen');
@@ -145,114 +544,257 @@ NG.renderScenes = function() {
   const st = S.scState;
 
   let bodyHtml = '';
-  if (st.tab === 'scenes') bodyHtml = buildScenesMainHtml(st);
+  if (st.tab === 'cue') bodyHtml = buildCueListHtml(st);
+  else if (st.tab === 'scenes') bodyHtml = buildScenesMainHtml(st);
   else if (st.tab === 'filter') bodyHtml = buildRecallFilterHtml(st);
   else if (st.tab === 'presets') bodyHtml = buildPresetsHtml(st);
   else bodyHtml = buildShowStorageHtml(st);
 
   root.innerHTML = `
     <aside class="sc-left-rail">
-      <div class="sc-rail-title">SCENES MENÜ</div>
-      <button class="sc-nav-btn ${st.tab === 'scenes' ? 'on' : ''}" data-sctab="scenes">Scenes</button>
-      <button class="sc-nav-btn ${st.tab === 'filter' ? 'on' : ''}" data-sctab="filter">Recall Filter</button>
-      <button class="sc-nav-btn ${st.tab === 'presets' ? 'on' : ''}" data-sctab="presets">Channel Presets</button>
-      <button class="sc-nav-btn ${st.tab === 'show' ? 'on' : ''}" data-sctab="show">Kayıt / Show</button>
+      <div class="sc-rail-title">SCENES &amp; CUE</div>
+      <button type="button" class="sc-nav-btn ${st.tab === 'cue' ? 'on' : ''}" data-sctab="cue">🎭 Cue List</button>
+      <button type="button" class="sc-nav-btn ${st.tab === 'scenes' ? 'on' : ''}" data-sctab="scenes">🎬 Scenes</button>
+      <button type="button" class="sc-nav-btn ${st.tab === 'filter' ? 'on' : ''}" data-sctab="filter">🛡 Recall Safe</button>
+      <button type="button" class="sc-nav-btn ${st.tab === 'presets' ? 'on' : ''}" data-sctab="presets">🎚 Ch Presets</button>
+      <button type="button" class="sc-nav-btn ${st.tab === 'show' ? 'on' : ''}" data-sctab="show">💾 Show / XR18</button>
       <div class="grow"></div>
-      <button class="rb cyan o2" id="scBackProc">◀ PROC.<br>DÖN</button>
+      <button type="button" class="rb cyan o2" id="scBackProc">◀ PROC.<br>DÖN</button>
     </aside>
     <div class="sc-main">${bodyHtml}</div>
   `;
 
   wireScenesEvents(root, st);
+  updateLiveProgBar();
 };
 
-function buildScenesMainHtml(st) {
-  const q = st.search.toLowerCase();
-  const filtered = st.list.map((item, idx) => ({ item, idx }))
-    .filter(({ item }) => !q || item.name.toLowerCase().includes(q) || item.note.toLowerCase().includes(q) || item.id.includes(q));
-  const curSc = st.list[st.selIdx] || st.list[0];
+/* ---------------- 1) EVRENSEL CUE LIST (AVANTIS / dLIVE TİYATRO & KONSER AKIŞI) ---------------- */
+function getCueTypeMeta(typeId) {
+  return CUE_TYPES.find(t => t.id === typeId) || CUE_TYPES[0];
+}
 
+function buildCueListHtml(st) {
+  const actCue = st.cueActiveIdx >= 0 ? st.cues[st.cueActiveIdx] : null;
+  const nextCue = st.cues[st.cueNextIdx] || st.cues[0] || null;
+  const selCue = st.cues[st.cueSelIdx] || st.cues[0];
+  const selType = selCue ? getCueTypeMeta(selCue.type) : CUE_TYPES[0];
+  const elapsed = showTimer.running ? (showTimer.elapsedMs + (Date.now() - showTimer.startTs)) : showTimer.elapsedMs;
+
+  return `
+    <div class="cue-shell">
+      <!-- ÜST CANLI GÖSTERİ KONTROL ŞERİDİ -->
+      <div class="cue-live-bar">
+        <div class="cue-card now">
+          <div class="cue-c-top">
+            <span class="cue-dot">● ŞU AN AKTİF</span>
+            <b>${actCue ? actCue.id : '—'}</b>
+          </div>
+          <div class="cue-c-name">${actCue ? esc(actCue.name) : 'Henüz Cue başlatılmadı'}</div>
+          <div class="cue-c-sub">${actCue ? ('Sahne S' + actCue.sceneId + ' · Fade ' + Number(actCue.fade || 0).toFixed(1) + 's') : 'GO NEXT ile gösteriyi başlatın'}</div>
+        </div>
+
+        <div class="cue-card next">
+          <div class="cue-c-top">
+            <span class="cue-dot am">▸ SIRADAKİ (NEXT)</span>
+            <b>${nextCue ? nextCue.id : '—'}</b>
+          </div>
+          <div class="cue-c-name">${nextCue ? esc(nextCue.name) : 'Liste Sonu'}</div>
+          <div class="cue-c-sub">${nextCue ? ('Fade ' + Number(nextCue.fade || 0).toFixed(1) + 's' + (nextCue.follow > 0 ? ' · Auto-Follow ' + nextCue.follow.toFixed(1) + 's' : '') + ' · ' + esc(nextCue.note || '').slice(0, 46)) : ''}</div>
+        </div>
+
+        <div class="cue-go-cluster">
+          <button type="button" class="cue-btn-prev" id="cuePrevGo" title="Önceki Cue">◀ PREV</button>
+          <button type="button" class="cue-btn-go" id="cueGoNext">▶ GO NEXT</button>
+          <button type="button" class="cue-btn-undo" id="cueUndoBtn" ${st.undoSnap ? '' : 'disabled'} title="Son GO işlemini geri al">↩ UNDO</button>
+        </div>
+
+        <div class="cue-clock-box">
+          <small>SHOW SÜRESİ</small>
+          <b id="scShowClock">${fmtShowClock(elapsed)}</b>
+          <div class="cue-clock-btns">
+            <button type="button" id="scClockToggle">${showTimer.running ? '⏸' : '▶'}</button>
+            <button type="button" id="scClockReset">↺</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- CANLI CROSSFADE / AUTO-FOLLOW İLERLEME ÇUBUĞU -->
+      <div class="cue-prog-bar hidden" id="scLiveProg">
+        <div class="cue-prog-track"><div class="cue-prog-fill" id="scLiveProgFill"></div></div>
+        <span id="scLiveProgTxt">CROSSFADE</span>
+        <button type="button" class="cue-prog-stop" id="scCancelLive">⏸ İPTAL</button>
+      </div>
+
+      <!-- ALT İKİ SÜTUN: SOL CUE AKIŞ TABLOSU + SAĞ CUE EDİTÖRÜ -->
+      <div class="cue-body">
+        <div class="sc-col-left">
+          <div class="sc-top-bar">
+            <b class="sc-sec-title">🎭 EVRENSEL CUE LİSTESİ (${st.cues.length} ADIM)</b>
+            <button type="button" class="sc-step-btn" id="cueMoveUp" title="Seçili Cue'yu yukarı taşı">▲</button>
+            <button type="button" class="sc-step-btn" id="cueMoveDn" title="Seçili Cue'yu aşağı taşı">▼</button>
+            <button type="button" class="sc-new-btn" id="cueAddBtn">+ YENİ CUE</button>
+          </div>
+          <div class="sc-table-wrap">
+            <table class="sc-table">
+              <thead>
+                <tr><th>NO</th><th>TÜR</th><th>CUE ADI</th><th>SAHNE</th><th>FADE</th><th>FOLLOW</th><th>DURUM</th></tr>
+              </thead>
+              <tbody>
+                ${st.cues.map((c, idx) => {
+                  const tm = getCueTypeMeta(c.type);
+                  const isAct = idx === st.cueActiveIdx;
+                  const isNxt = idx === st.cueNextIdx;
+                  const scRef = st.list.find(s => s.id === c.sceneId);
+                  return `
+                    <tr class="${idx === st.cueSelIdx ? 'sel' : ''} ${isAct ? 'active-loaded' : ''} ${isNxt && !isAct ? 'is-next' : ''}" data-cuerow="${idx}">
+                      <td class="mono">${c.id}</td>
+                      <td><span class="cue-type-pill" style="--tc:${tm.col}">${tm.lbl}</span></td>
+                      <td>${esc(c.name)}</td>
+                      <td class="mono">${scRef ? ('S' + scRef.id) : '—'}</td>
+                      <td class="mono">${Number(c.fade || 0).toFixed(1)}s</td>
+                      <td class="mono">${c.follow > 0 ? (Number(c.follow).toFixed(1) + 's') : '—'}</td>
+                      <td>${isAct ? '<b style="color:var(--gr)">● AKTİF</b>' : (isNxt ? '<b style="color:var(--am)">▸ NEXT</b>' : 'Hazır')}</td>
+                    </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="sc-col-right cue-edit-col">
+          ${selCue ? `
+            <div class="sc-name-row">
+              <div class="sc-num-badge" style="border-color:${selType.col};color:${selType.col}">${selCue.id}</div>
+              <input class="sc-name-in" id="cueNameIn" value="${esc(selCue.name)}" placeholder="Cue adı...">
+            </div>
+
+            <div class="cue-type-row">
+              ${CUE_TYPES.map(tp => `
+                <button type="button" class="cue-tp-btn ${selCue.type === tp.id ? 'on' : ''}" data-cuetype="${tp.id}" style="--tc:${tp.col}">${tp.lbl}</button>
+              `).join('')}
+            </div>
+
+            <div class="cue-link-row">
+              <label>BAĞLI SAHNE:</label>
+              <select class="cue-sc-sel" id="cueSceneSel">
+                ${st.list.map(s => `<option value="${s.id}" ${s.id === selCue.sceneId ? 'selected' : ''}>S${s.id} · ${esc(s.name)}</option>`).join('')}
+              </select>
+            </div>
+
+            <div class="sc-timing-row">
+              <div class="sc-tbox">
+                <span>Crossfade: <b>${Number(selCue.fade || 0).toFixed(1)}s</b></span>
+                <div class="sc-tstep"><button type="button" data-cuefade="-0.5">-</button><button type="button" data-cuefade="0.5">+</button></div>
+              </div>
+              <div class="sc-tbox">
+                <span>Auto-Follow: <b>${selCue.follow > 0 ? Number(selCue.follow).toFixed(1) + 's' : 'OFF'}</b></span>
+                <div class="sc-tstep"><button type="button" data-cuefol="-0.5">-</button><button type="button" data-cuefol="0.5">+</button></div>
+              </div>
+            </div>
+
+            <div class="sc-go-row">
+              <button type="button" class="sc-go-btn" id="cueFireSel">▶ BU CUE'YU ŞİMDİ YÜKLE</button>
+              <button type="button" class="sc-cbtn cyan" id="cueSetNext" style="height:40px">▸ NEXT YAP</button>
+              <button type="button" class="sc-cbtn red" id="cueDelBtn" style="height:40px">🗑</button>
+            </div>
+
+            <textarea class="sc-note-area" id="cueNoteIn" placeholder="Sahne yönetmeni notu / ışık-video işareti...">${esc(selCue.note || '')}</textarea>
+          ` : ''}
+        </div>
+      </div>
+    </div>`;
+}
+
+/* ---------------- 2) SCENES (TAM KAPSAMLI SAHNE KÜTÜPHANESİ) ---------------- */
+function buildScenesMainHtml(st) {
+  const curSc = st.list[st.selIdx] || st.list[0];
   return `
     <div class="sc-col-left">
       <div class="sc-top-bar">
-        <button class="sc-tab-btn ${st.subTab === 'scenes' ? 'on' : ''}" data-scsub="scenes">🎬 SCENES</button>
-        <button class="sc-tab-btn ${st.subTab === 'cue' ? 'on' : ''}" data-scsub="cue">🎭 CUE FLOW</button>
-        <button class="sc-new-btn" id="scNewBtn">+ YENİ SAHNE</button>
+        <b class="sc-sec-title">🎬 SAHNE KÜTÜPHANESİ (${st.list.length})</b>
+        <button type="button" class="sc-new-btn" id="scNewBtn">+ YENİ SAHNE</button>
       </div>
       <div class="sc-search-row">
-        <input class="sc-search-in" id="scSearchIn" placeholder="Sahne adı veya not ara..." value="${st.search}">
+        <input class="sc-search-in" id="scSearchIn" placeholder="Sahne adı, numarası veya not ara..." value="${esc(st.search)}">
       </div>
       <div class="sc-table-wrap">
-        <table class="sc-table">
+        <table class="sc-table" id="scListTable">
           <thead>
             <tr><th>NO</th><th>SAHNE ADI</th><th>DURUM</th><th>FADE</th><th>SAAT</th></tr>
           </thead>
           <tbody>
-            ${filtered.map(({ item, idx }) => `
-              <tr class="${idx === st.selIdx ? 'sel' : ''} ${idx === st.loadedIdx ? 'active-loaded' : ''}" data-scrow="${idx}">
-                <td>${item.id}</td>
-                <td>${item.name}</td>
-                <td>${item.locked ? '🔒 Kilitli' : (idx === st.loadedIdx ? '● AKTİF' : 'Hazır')}</td>
-                <td>${item.fade.toFixed(1)} s</td>
-                <td>${item.time}</td>
+            ${st.list.map((item, idx) => `
+              <tr class="${idx === st.selIdx ? 'sel' : ''} ${idx === st.loadedIdx ? 'active-loaded' : ''}" data-scrow="${idx}" data-scsearch="${esc((item.id + ' ' + item.name + ' ' + item.note).toLowerCase())}">
+                <td class="mono">${item.id}</td>
+                <td>${esc(item.name)}</td>
+                <td>${item.locked ? '🔒 Kilitli' : (idx === st.loadedIdx ? '<b style="color:var(--gr)">● AKTİF</b>' : 'Hazır')}</td>
+                <td class="mono">${Number(item.fade || 0).toFixed(1)} s</td>
+                <td class="mono">${item.time}</td>
               </tr>
             `).join('')}
           </tbody>
         </table>
       </div>
       <div class="sc-foot-bar">
-        <button class="sc-step-btn" id="scPrevBtn">▲</button>
-        <button class="sc-step-btn" id="scNextBtn">▼</button>
-        <span>Son Yüklenen: <b style="color:var(--cy)">${st.loadedIdx >= 0 && st.list[st.loadedIdx] ? st.list[st.loadedIdx].id + ' · ' + st.list[st.loadedIdx].name : 'Henüz yüklenmedi'}</b></span>
+        <button type="button" class="sc-step-btn" id="scPrevBtn">▲</button>
+        <button type="button" class="sc-step-btn" id="scNextBtn">▼</button>
+        <span>Son Yüklenen: <b style="color:var(--cy)">${st.loadedIdx >= 0 && st.list[st.loadedIdx] ? st.list[st.loadedIdx].id + ' · ' + esc(st.list[st.loadedIdx].name) : 'Henüz yüklenmedi'}</b></span>
       </div>
     </div>
 
     <div class="sc-col-right">
       <div class="sc-name-row">
-        <div class="sc-num-badge">${curSc.id}</div>
-        <input class="sc-name-in" id="scNameIn" value="${curSc.name}" ${curSc.locked ? 'readonly' : ''}>
+        <div class="sc-num-badge">S${curSc.id}</div>
+        <input class="sc-name-in" id="scNameIn" value="${esc(curSc.name)}" ${curSc.locked ? 'readonly' : ''}>
       </div>
 
       <div class="sc-timing-row">
         <div class="sc-tbox">
-          <span>Fade: <b>${curSc.fade.toFixed(1)}s</b></span>
-          <div class="sc-tstep"><button data-scfade="-0.5">-</button><button data-scfade="0.5">+</button></div>
+          <span>Fade: <b>${Number(curSc.fade || 0).toFixed(1)}s</b></span>
+          <div class="sc-tstep"><button type="button" data-scfade="-0.5">-</button><button type="button" data-scfade="0.5">+</button></div>
         </div>
         <div class="sc-tbox">
-          <span>Follow: <b>${curSc.follow.toFixed(1)}s</b></span>
-          <div class="sc-tstep"><button data-scfol="-0.5">-</button><button data-scfol="0.5">+</button></div>
-        </div>
-        <div class="sc-tbox">
-          <span>MIDI: <b>${curSc.midi}</b></span>
-          <div class="sc-tstep"><button id="scMidiBtn">↻</button></div>
+          <span>MIDI PC: <b>${curSc.midi}</b></span>
+          <div class="sc-tstep"><button type="button" id="scMidiBtn">↻</button></div>
         </div>
       </div>
 
       <div class="sc-go-row">
-        <button class="sc-go-btn" id="scGoBtn">▶ GO (YÜKLE)</button>
-        <button class="sc-undo-btn" id="scUndoBtn" ${st.undoSnap ? '' : 'disabled'}>↩ UNDO GO</button>
+        <button type="button" class="sc-go-btn" id="scGoBtn">▶ GO (SAHNEYİ YÜKLE)</button>
+        <button type="button" class="sc-undo-btn" id="scUndoBtn" ${st.undoSnap ? '' : 'disabled'}>↩ UNDO GO</button>
       </div>
 
       <div class="sc-crud-row">
-        <button class="sc-cbtn" id="scStoreBtn">💾 STORE</button>
-        <button class="sc-cbtn" id="scCopyBtn">📋 KOPYALA</button>
-        <button class="sc-cbtn cyan" id="scLockBtn">${curSc.locked ? '🔓 UNLOCK' : '🔒 LOCK'}</button>
-        <button class="sc-cbtn red" id="scDelBtn">🗑 SİL</button>
+        <button type="button" class="sc-cbtn" id="scStoreBtn">💾 STORE</button>
+        <button type="button" class="sc-cbtn" id="scCopyBtn">📋 KOPYALA</button>
+        <button type="button" class="sc-cbtn cyan" id="scAddToCue">🎭 + CUE</button>
+        <button type="button" class="sc-cbtn" id="scLockBtn">${curSc.locked ? '🔓 AÇ' : '🔒 KİLİT'}</button>
+        <button type="button" class="sc-cbtn red" id="scDelBtn">🗑 SİL</button>
       </div>
 
-      <textarea class="sc-note-area" id="scNoteIn" placeholder="Sahne notları...">${curSc.note}</textarea>
-    </div>
-  `;
+      <div class="cue-prog-bar hidden" id="scLiveProg">
+        <div class="cue-prog-track"><div class="cue-prog-fill" id="scLiveProgFill"></div></div>
+        <span id="scLiveProgTxt">CROSSFADE</span>
+        <button type="button" class="cue-prog-stop" id="scCancelLive">⏸ İPTAL</button>
+      </div>
+
+      <textarea class="sc-note-area" id="scNoteIn" placeholder="Sahne notları...">${esc(curSc.note || '')}</textarea>
+    </div>`;
 }
 
+/* ---------------- 3) RECALL FILTER (SAFE MATRİSİ + SATIR/SÜTUN TOGGLE) ---------------- */
 function buildRecallFilterHtml(st) {
   return `
     <div class="rf-shell">
       <div class="rf-head">
-        <b>RECALL FILTER MATRİSİ (KIRMIZI = SAHNE GERİ ÇAĞIRMASINDA KORUNUR / SAFE)</b>
-        <div style="display:flex;gap:5px">
-          <button class="sc-cbtn red" id="rfBlockAll" style="padding:0 10px">Block All</button>
-          <button class="sc-cbtn" id="rfAllowAll" style="padding:0 10px">Allow All</button>
+        <div>
+          <b>🛡 RECALL SAFE MATRİSİ (KIRMIZI = SAHNE / CUE GEÇİŞİNDE KORUNUR)</b>
+          <small>Satır veya sütun başlığına dokunarak komple SAFE aç/kapat</small>
+        </div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap">
+          <button type="button" class="sc-cbtn cyan" id="rfLivePreset" style="padding:0 10px">⚡ Canlı Güvenli (Fader+Mute)</button>
+          <button type="button" class="sc-cbtn red" id="rfBlockAll" style="padding:0 10px">Block All</button>
+          <button type="button" class="sc-cbtn" id="rfAllowAll" style="padding:0 10px">Allow All</button>
         </div>
       </div>
       <div class="sc-table-wrap">
@@ -260,54 +802,83 @@ function buildRecallFilterHtml(st) {
           <thead>
             <tr>
               <th>KANAL / GRUP</th>
-              ${RF_COLS.map(c => `<th>${c}</th>`).join('')}
+              ${RF_COLS.map((c, ci) => `<th><button type="button" class="rf-hdr-btn" data-rfcolall="${ci}" title="Tüm sütunu SAFE aç/kapa">${c}</button></th>`).join('')}
             </tr>
           </thead>
           <tbody>
             ${RF_ROWS.map(row => `
               <tr>
-                <td><span class="rf-row-lbl">${row}</span></td>
+                <td><button type="button" class="rf-row-lbl" data-rfrowall="${row}" title="Tüm satırı SAFE aç/kapa">${row}</button></td>
                 ${RF_COLS.map((_, cIdx) => {
-                  const safe = st.rf[row][cIdx];
-                  return `<td><button class="rf-dot ${safe ? 'safe' : ''}" data-rfrow="${row}" data-rfcol="${cIdx}"></button></td>`;
+                  const safe = !!(st.rf[row] && st.rf[row][cIdx]);
+                  return `<td><button type="button" class="rf-dot ${safe ? 'safe' : ''}" data-rfrow="${row}" data-rfcol="${cIdx}" title="${safe ? 'SAFE (Korunur)' : 'Değişir'}"></button></td>`;
                 }).join('')}
               </tr>
             `).join('')}
           </tbody>
         </table>
       </div>
-    </div>
-  `;
+    </div>`;
+}
+
+/* ---------------- 4) CHANNEL PRESETS (HIZLI HEDEF KANAL SEÇİCİ + MİNİ EQ ÖNİZLEME) ---------------- */
+function buildPresetEqSvg(p) {
+  const bands = (p.fullCh && p.fullCh.eq && p.fullCh.eq.bands) || (p.data && p.data.eq && p.data.eq.bands) || [];
+  const lcOn = (p.fullCh ? p.fullCh.lc : (p.data && p.data.lc));
+  const lcF = (p.fullCh ? p.fullCh.lcFreq : (p.data && p.data.lcFreq)) || 80;
+  const W = 280, H = 68;
+  const pts = [];
+  for (let i = 0; i <= 56; i++) {
+    const f = 20 * Math.pow(1000, i / 56);
+    let db = 0;
+    if (lcOn && f < lcF) db -= Math.min(18, 12 * Math.log2(lcF / f));
+    bands.forEach(b => {
+      if (!b.on) return;
+      const oct = Math.log2(f / Math.max(20, b.f));
+      const bw = 1 / Math.max(0.4, b.q || 1.4);
+      db += b.g * Math.exp(-0.5 * Math.pow(oct / bw, 2));
+    });
+    const x = (i / 56) * W;
+    const y = clamp(H / 2 - (db / 15) * (H / 2 - 6), 4, H - 4);
+    pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+  }
+  return `
+    <svg class="cp-eq-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+      <line x1="0" y1="${H / 2}" x2="${W}" y2="${H / 2}" stroke="#1c2f42" stroke-dasharray="3,3"/>
+      <polyline points="${pts.join(' ')}" fill="none" stroke="#1ec8ff" stroke-width="2"/>
+    </svg>`;
 }
 
 function buildPresetsHtml(st) {
   const p = st.presets[st.presetSel] || st.presets[0];
+  const tgtIdx = clamp(st.targetCh || 0, 0, S.ch.length - 1);
+  const tgtCh = S.ch[tgtIdx] || S.ch[0];
   const blkDefs = [
-    ['pre', 'Preamp / HPF'],
-    ['gate', 'Gate / Ducker'],
-    ['peq', 'PEQ (EQ)'],
-    ['comp', 'Compressor'],
+    ['pre',   'Preamp / HPF'],
+    ['gate',  'Gate / Ducker'],
+    ['peq',   '4-Bant PEQ'],
+    ['comp',  'Compressor'],
     ['sends', 'Sends / Pan']
   ];
 
   return `
     <div class="sc-col-left">
       <div class="sc-top-bar">
-        <b style="font-size:10.5px;color:var(--cy)">CHANNEL PRESET LIBRARY</b>
-        <button class="sc-new-btn" id="cpSaveNew">+ KANAL PRESETİ KAYDET</button>
+        <b class="sc-sec-title">🎚 CHANNEL PRESET KÜTÜPHANESİ (${st.presets.length})</b>
+        <button type="button" class="sc-new-btn" id="cpSaveNew">+ ${chCode(tgtIdx)}'DEN KAYDET</button>
       </div>
       <div class="sc-table-wrap">
         <table class="sc-table">
           <thead>
-            <tr><th>NO</th><th>PRESET ADI</th><th>KATEGORİ</th><th>TARİH</th></tr>
+            <tr><th>NO</th><th>PRESET ADI</th><th>KATEGORİ</th><th>KAYNAK</th></tr>
           </thead>
           <tbody>
             ${st.presets.map((item, idx) => `
               <tr class="${idx === st.presetSel ? 'sel' : ''}" data-cprow="${idx}">
-                <td>${item.id}</td>
-                <td>${item.locked ? '🔒 ' : ''}${item.name}</td>
-                <td>${item.cat}</td>
-                <td>${item.time}</td>
+                <td class="mono">${item.id}</td>
+                <td>${item.locked ? '🔒 ' : ''}${esc(item.name)}</td>
+                <td>${esc(item.cat)}</td>
+                <td class="mono">${item.time}</td>
               </tr>
             `).join('')}
           </tbody>
@@ -316,57 +887,109 @@ function buildPresetsHtml(st) {
     </div>
 
     <div class="sc-col-right">
+      <div class="cp-target-box">
+        <div class="cp-target-head">
+          <span>HEDEF KANAL SEÇ:</span>
+          <b>${chCode(tgtIdx)} · ${esc(tgtCh.name)}</b>
+        </div>
+        <div class="cp-ch-strip">
+          ${S.ch.map((ch, ci) => `
+            <button type="button" class="cp-ch-btn ${ci === tgtIdx ? 'on' : ''}" data-cptgt="${ci}" title="${chCode(ci)} · ${esc(ch.name)}">
+              ${ci >= 16 ? 'AUX' : String(ci + 1).padStart(2, '0')}
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
       <div class="sc-name-row">
         <div class="sc-num-badge">${p.id}</div>
-        <input class="sc-name-in" value="${p.name}" readonly>
+        <input class="sc-name-in" id="cpNameIn" value="${esc(p.name)}" ${p.locked ? 'readonly' : ''}>
       </div>
-      <div style="font-size:9.5px;font-weight:900;color:var(--gr)">HEDEF KANAL: ${chCode(S.sel)} · ${cur().name}</div>
+
+      <div class="cp-eq-preview">
+        <span>EQ ÖNİZLEME</span>
+        ${buildPresetEqSvg(p)}
+      </div>
+
       <div class="cp-blocks-row">
         ${blkDefs.map(([k, lbl]) => `
-          <button class="cp-blk-btn ${st.presetBlocks[k] ? 'on' : ''}" data-cpblk="${k}">
+          <button type="button" class="cp-blk-btn ${st.presetBlocks[k] ? 'on' : ''}" data-cpblk="${k}">
             ${st.presetBlocks[k] ? '✓ ' : ''}${lbl}
           </button>
         `).join('')}
       </div>
+
       <div class="sc-go-row">
-        <button class="sc-go-btn" id="cpApplyBtn">▶ KANALA UYGULA</button>
-        <button class="sc-cbtn red" id="cpDelBtn" style="height:42px">🗑 PRESET SİL</button>
+        <button type="button" class="sc-go-btn" id="cpApplyBtn">▶ ${chCode(tgtIdx)} KANALINA UYGULA</button>
+        <button type="button" class="sc-cbtn red" id="cpDelBtn" style="height:40px">🗑 SİL</button>
       </div>
-      <textarea class="sc-note-area" readonly>${p.note}</textarea>
-    </div>
-  `;
+      <textarea class="sc-note-area" id="cpNoteIn" ${p.locked ? 'readonly' : ''}>${esc(p.note || '')}</textarea>
+    </div>`;
 }
 
+/* ---------------- 5) SHOW YEDEKLEME (JSON IMPORT/EXPORT) & XR18 64-SNAPSHOT ---------------- */
 function buildShowStorageHtml(st) {
-  const hwSlot = st.hwSnapSlot || 1;
-  const hwName = st.hwSnapName || 'Sahne_01';
+  const hwSlot = clamp(st.hwSnapSlot || 1, 1, 64);
+  const hwBank = clamp(st.hwSnapBank || 0, 0, 3);
+  const hwNames = (S.hwSnapState && S.hwSnapState.names) || Array.from({ length: 64 }, () => '');
+  const hwActive = (S.hwSnapState && S.hwSnapState.index) || 1;
+  const curSlotName = st.hwSnapName || hwNames[hwSlot - 1] || ('Sahne_' + String(hwSlot).padStart(2, '0'));
+  const start = hwBank * 16;
+
   return `
-    <div class="rf-shell">
-      <div class="rf-head">
-        <b>SHOW DOSYASI &amp; XR18 DAHİLİ SNAPSHOT (1–64)</b>
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <button class="sc-go-btn" id="shSaveLocal" style="padding:0 16px">💾 TARAYICIYA KAYDET</button>
-        <button class="sc-cbtn cyan" id="shExportJson" style="height:42px;padding:0 16px">⬇ JSON DIŞA AKTAR</button>
-      </div>
-      <div style="margin-top:10px;padding:10px;border:1px solid #1c2c3d;border-radius:8px;background:#0a121c;display:flex;flex-direction:column;gap:8px">
-        <b style="font-size:10px;color:var(--cy);letter-spacing:.4px">XR18 DAHİLİ BELLEK SNAPSHOT (/-snap · 1–64)</b>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          <button class="sc-step-btn" id="hwSnapDec">−</button>
-          <span style="font-family:var(--mono);font-size:12px;font-weight:900;min-width:68px;text-align:center;color:#fff">SLOT ${String(hwSlot).padStart(2, '0')}</span>
-          <button class="sc-step-btn" id="hwSnapInc">+</button>
-          <input class="sc-name-in" id="hwSnapName" value="${hwName}" maxlength="16" style="max-width:220px;height:34px" placeholder="Snapshot Adı">
-          <button class="sc-go-btn" id="hwSnapLoad" style="height:34px;padding:0 14px">▶ MİKSERDEN YÜKLE</button>
-          <button class="sc-cbtn cyan" id="hwSnapSave" style="height:34px;padding:0 14px">💾 MİKSERE KAYDET</button>
+    <div class="rf-shell show-shell">
+      <div class="show-top-cards">
+        <div class="show-card">
+          <div class="show-card-h">
+            <b>💾 SHOW DOSYASI &amp; OTOMATİK YEDEKLEME</b>
+            <span>${st.list.length} Sahne · ${st.cues.length} Cue · ${st.presets.length} Preset (Otomatik Kayıt Aktif)</span>
+          </div>
+          <div class="show-acts">
+            <button type="button" class="sc-go-btn" id="shSaveLocal" style="height:34px;padding:0 14px">💾 ŞİMDİ KAYDET</button>
+            <button type="button" class="sc-cbtn cyan" id="shExportJson" style="height:34px;padding:0 14px">⬇ JSON DIŞA AKTAR</button>
+            <button type="button" class="sc-cbtn" id="shImportBtn" style="height:34px;padding:0 14px">⬆ JSON İÇE AKTAR</button>
+            <input type="file" id="shImportFile" accept=".json,application/json" style="display:none">
+          </div>
         </div>
       </div>
-      <div style="font-size:10px;color:var(--mu);line-height:1.5;margin-top:6px">
-        Toplam <b>${st.list.length} sahne</b> ve <b>${st.presets.length} kanal preseti</b> aktif bellekte tutuluyor. Dışa aktardığınız JSON dosyasını masaüstü Python uygulamasında doğrudan kullanabilirsiniz.
+
+      <div class="hw-snap-panel">
+        <div class="hw-snap-head">
+          <div>
+            <b>🎛 XR18 DAHİLİ BELLEK SNAPSHOT (/-snap · 1–64)</b>
+            <span>Bağlı XR18 mikserin dahili 64 hafıza yuvası (Aktif Mikser Slotu: #${String(hwActive).padStart(2, '0')})</span>
+          </div>
+          <div class="hw-bank-tabs">
+            ${['1–16', '17–32', '33–48', '49–64'].map((lbl, bi) => `
+              <button type="button" class="hw-btab ${hwBank === bi ? 'on' : ''}" data-hwbank="${bi}">${lbl}</button>
+            `).join('')}
+            <button type="button" class="sc-cbtn cyan" id="hwSnapSync" style="height:26px;padding:0 9px">🔄 TARA</button>
+          </div>
+        </div>
+
+        <div class="hw-snap-grid">
+          ${Array.from({ length: 16 }, (_, k) => {
+            const slotNum = start + k + 1;
+            const nm = hwNames[slotNum - 1] || '';
+            return `
+              <button type="button" class="hw-slot ${slotNum === hwSlot ? 'sel' : ''} ${slotNum === hwActive ? 'act' : ''}" data-hwslot="${slotNum}">
+                <b>${String(slotNum).padStart(2, '0')}</b>
+                <span>${esc(nm || 'Boş Yuva')}</span>
+              </button>`;
+          }).join('')}
+        </div>
+
+        <div class="hw-snap-foot">
+          <div class="sc-num-badge">SLOT ${String(hwSlot).padStart(2, '0')}</div>
+          <input class="sc-name-in" id="hwSnapName" value="${esc(curSlotName)}" maxlength="16" placeholder="XR18 Snapshot Adı">
+          <button type="button" class="sc-go-btn" id="hwSnapLoad" style="height:34px;padding:0 14px">▶ MİKSERDEN YÜKLE</button>
+          <button type="button" class="sc-cbtn cyan" id="hwSnapSave" style="height:34px;padding:0 14px">💾 MİKSERE KAYDET</button>
+        </div>
       </div>
-    </div>
-  `;
+    </div>`;
 }
 
+/* ---------------- Olay Bağlamaları ---------------- */
 function wireScenesEvents(root, st) {
   $$('[data-sctab]', root).forEach(b => b.onclick = () => {
     st.tab = b.dataset.sctab;
@@ -375,212 +998,338 @@ function wireScenesEvents(root, st) {
 
   $('#scBackProc', root).onclick = () => NG.setScreen('processing');
 
-  if (st.tab === 'scenes') {
-    $$('[data-scsub]', root).forEach(b => b.onclick = () => {
-      st.subTab = b.dataset.scsub;
+  const cancelBtn = $('#scCancelLive', root);
+  if (cancelBtn) cancelBtn.onclick = () => cancelLiveTimers();
+
+  /* --- 1) CUE LIST OLAYLARI --- */
+  if (st.tab === 'cue') {
+    const goNextBtn = $('#cueGoNext', root);
+    if (goNextBtn) goNextBtn.onclick = () => {
+      if (!st.cues.length) return;
+      triggerCueByIndex(clamp(st.cueNextIdx, 0, st.cues.length - 1));
+    };
+    const prevBtn = $('#cuePrevGo', root);
+    if (prevBtn) prevBtn.onclick = () => {
+      if (!st.cues.length) return;
+      const target = st.cueActiveIdx > 0 ? (st.cueActiveIdx - 1) : 0;
+      triggerCueByIndex(target);
+    };
+    const undoBtn = $('#cueUndoBtn', root);
+    if (undoBtn) undoBtn.onclick = () => restoreUndoSnap();
+
+    // Show Kronometresi
+    const clkTog = $('#scClockToggle', root);
+    if (clkTog) clkTog.onclick = () => {
+      if (showTimer.running) {
+        showTimer.elapsedMs += Date.now() - showTimer.startTs;
+        showTimer.running = false;
+        clearInterval(showTimer.intervalId);
+        showTimer.intervalId = 0;
+      } else {
+        showTimer.running = true;
+        showTimer.startTs = Date.now();
+        showTimer.intervalId = setInterval(() => {
+          const el = $('#scShowClock');
+          if (el) el.textContent = fmtShowClock(showTimer.elapsedMs + (Date.now() - showTimer.startTs));
+        }, 500);
+      }
+      NG.renderScenes();
+    };
+    const clkRst = $('#scClockReset', root);
+    if (clkRst) clkRst.onclick = () => {
+      showTimer.elapsedMs = 0;
+      showTimer.startTs = Date.now();
+      const el = $('#scShowClock');
+      if (el) el.textContent = '00:00:00';
+    };
+
+    $$('[data-cuerow]', root).forEach(tr => tr.onclick = () => {
+      st.cueSelIdx = +tr.dataset.cuerow;
       NG.renderScenes();
     });
-    if ($('#scSearchIn', root)) {
-      $('#scSearchIn', root).oninput = e => {
-        st.search = e.target.value;
+
+    const addCueBtn = $('#cueAddBtn', root);
+    if (addCueBtn) addCueBtn.onclick = () => {
+      const num = 'Q' + String(st.cues.length + 1).padStart(2, '0');
+      const scId = (st.list[st.selIdx] && st.list[st.selIdx].id) || (st.list[0] && st.list[0].id) || '001';
+      st.cues.push({ id: num, name: 'Yeni Cue ' + num, type: 'song', sceneId: scId, fade: 1.5, follow: 0.0, note: '' });
+      st.cueSelIdx = st.cues.length - 1;
+      saveScenesLocal();
+      NG.renderScenes();
+    };
+
+    const moveCue = (dir) => {
+      const i = st.cueSelIdx, j = i + dir;
+      if (j < 0 || j >= st.cues.length) return;
+      const tmp = st.cues[i]; st.cues[i] = st.cues[j]; st.cues[j] = tmp;
+      st.cues.forEach((c, k) => { c.id = 'Q' + String(k + 1).padStart(2, '0'); });
+      st.cueSelIdx = j;
+      saveScenesLocal();
+      NG.renderScenes();
+    };
+    if ($('#cueMoveUp', root)) $('#cueMoveUp', root).onclick = () => moveCue(-1);
+    if ($('#cueMoveDn', root)) $('#cueMoveDn', root).onclick = () => moveCue(1);
+
+    const selCue = st.cues[st.cueSelIdx];
+    if (selCue) {
+      if ($('#cueNameIn', root)) $('#cueNameIn', root).onchange = e => { selCue.name = e.target.value.trim() || selCue.name; saveScenesLocal(); NG.renderScenes(); };
+      if ($('#cueNoteIn', root)) $('#cueNoteIn', root).onchange = e => { selCue.note = e.target.value; saveScenesLocal(); };
+      if ($('#cueSceneSel', root)) $('#cueSceneSel', root).onchange = e => { selCue.sceneId = e.target.value; saveScenesLocal(); NG.renderScenes(); };
+      $$('[data-cuetype]', root).forEach(b => b.onclick = () => { selCue.type = b.dataset.cuetype; saveScenesLocal(); NG.renderScenes(); });
+      $$('[data-cuefade]', root).forEach(b => b.onclick = () => { selCue.fade = clamp(Math.round((Number(selCue.fade || 0) + +b.dataset.cuefade) * 10) / 10, 0, 10); saveScenesLocal(); NG.renderScenes(); });
+      $$('[data-cuefol]', root).forEach(b => b.onclick = () => { selCue.follow = clamp(Math.round((Number(selCue.follow || 0) + +b.dataset.cuefol) * 10) / 10, 0, 30); saveScenesLocal(); NG.renderScenes(); });
+      if ($('#cueFireSel', root)) $('#cueFireSel', root).onclick = () => triggerCueByIndex(st.cueSelIdx);
+      if ($('#cueSetNext', root)) $('#cueSetNext', root).onclick = () => { st.cueNextIdx = st.cueSelIdx; NG.renderScenes(); };
+      if ($('#cueDelBtn', root)) $('#cueDelBtn', root).onclick = () => {
+        if (st.cues.length <= 1) return;
+        st.cues.splice(st.cueSelIdx, 1);
+        st.cues.forEach((c, k) => { c.id = 'Q' + String(k + 1).padStart(2, '0'); });
+        st.cueSelIdx = clamp(st.cueSelIdx, 0, st.cues.length - 1);
+        st.cueNextIdx = clamp(st.cueNextIdx, 0, st.cues.length - 1);
+        saveScenesLocal();
         NG.renderScenes();
       };
     }
-    $$('[data-scrow]', root).forEach(tr => tr.onclick = () => {
-      st.selIdx = +tr.dataset.scrow;
-      NG.renderScenes();
-    });
-    $('#scPrevBtn', root).onclick = () => {
-      st.selIdx = (st.selIdx - 1 + st.list.length) % st.list.length;
-      NG.renderScenes();
-    };
-    $('#scNextBtn', root).onclick = () => {
-      st.selIdx = (st.selIdx + 1) % st.list.length;
-      NG.renderScenes();
-    };
+    return;
+  }
+
+  /* --- 2) SCENES OLAYLARI --- */
+  if (st.tab === 'scenes') {
+    const searchEl = $('#scSearchIn', root);
+    if (searchEl) {
+      const applyFilter = () => {
+        const q = st.search.trim().toLowerCase();
+        $$('#scListTable tbody tr', root).forEach(tr => {
+          const hay = tr.dataset.scsearch || '';
+          tr.style.display = (!q || hay.includes(q)) ? '' : 'none';
+        });
+      };
+      applyFilter();
+      searchEl.oninput = e => { st.search = e.target.value; applyFilter(); };
+    }
+    $$('[data-scrow]', root).forEach(tr => tr.onclick = () => { st.selIdx = +tr.dataset.scrow; NG.renderScenes(); });
+    $('#scPrevBtn', root).onclick = () => { st.selIdx = (st.selIdx - 1 + st.list.length) % st.list.length; NG.renderScenes(); };
+    $('#scNextBtn', root).onclick = () => { st.selIdx = (st.selIdx + 1) % st.list.length; NG.renderScenes(); };
     $('#scNewBtn', root).onclick = () => {
       const num = String(st.list.length + 1).padStart(3, '0');
       st.list.push({
-        id: num,
-        name: 'Yeni Sahne ' + num,
-        locked: false,
-        fade: 1.5,
-        follow: 0.0,
-        midi: 'Off',
-        time: nowTimeStr(),
-        note: 'Mevcut mikser durumundan kaydedildi.',
-        snap: makeSnapshot()
+        id: num, name: 'Yeni Sahne ' + num, locked: false, fade: 1.5, follow: 0.0, midi: 'Off',
+        time: nowTimeStr(), note: 'Mevcut mikser durumundan kaydedildi.', snap: makeSnapshot()
       });
       st.selIdx = st.list.length - 1;
+      saveScenesLocal();
       NG.renderScenes();
     };
 
     const curSc = st.list[st.selIdx];
     if (curSc) {
-      $('#scNameIn', root).onchange = e => {
-        if (!curSc.locked) curSc.name = e.target.value.trim() || curSc.name;
-        NG.renderScenes();
-      };
-      $('#scNoteIn', root).onchange = e => { curSc.note = e.target.value; };
-      $$('[data-scfade]', root).forEach(b => b.onclick = () => {
-        curSc.fade = clamp(Math.round((curSc.fade + +b.dataset.scfade) * 10) / 10, 0, 10);
-        NG.renderScenes();
-      });
-      $$('[data-scfol]', root).forEach(b => b.onclick = () => {
-        curSc.follow = clamp(Math.round((curSc.follow + +b.dataset.scfol) * 10) / 10, 0, 30);
-        NG.renderScenes();
-      });
+      $('#scNameIn', root).onchange = e => { if (!curSc.locked) curSc.name = e.target.value.trim() || curSc.name; saveScenesLocal(); NG.renderScenes(); };
+      $('#scNoteIn', root).onchange = e => { curSc.note = e.target.value; saveScenesLocal(); };
+      $$('[data-scfade]', root).forEach(b => b.onclick = () => { curSc.fade = clamp(Math.round((Number(curSc.fade || 0) + +b.dataset.scfade) * 10) / 10, 0, 10); saveScenesLocal(); NG.renderScenes(); });
       $('#scMidiBtn', root).onclick = () => {
-        const opts = ['Off', 'PC 01', 'PC 02', 'PC 03', 'PC 04'];
+        const opts = ['Off', 'PC 01', 'PC 02', 'PC 03', 'PC 04', 'PC 05', 'PC 06'];
         curSc.midi = opts[(opts.indexOf(curSc.midi) + 1) % opts.length];
+        saveScenesLocal();
         NG.renderScenes();
       };
       $('#scGoBtn', root).onclick = () => {
-        applySceneSnapshot(curSc);
+        applySceneSnapshot(curSc, curSc.fade);
         st.loadedIdx = st.selIdx;
         NG.renderScenes();
       };
-      $('#scUndoBtn', root).onclick = () => {
-        if (!st.undoSnap) return;
-        S.ch = JSON.parse(JSON.stringify(st.undoSnap.ch));
-        Object.assign(G, JSON.parse(JSON.stringify(st.undoSnap.g)));
-        st.undoSnap = null;
-        if (NG.MixerBridge) {
-          S.ch.forEach((c, i) => {
-            NG.MixerBridge.setStripFader('ch', i, c.db);
-            NG.MixerBridge.setStripMute('ch', i, c.mute);
-          });
-          NG.MixerBridge.setLrDb(G.mdb);
-          NG.MixerBridge.setLrMute(G.mmute);
-        }
-        if (NG.buildStrips) NG.buildStrips();
-        if (NG.renderAll) NG.renderAll();
-        NG.renderScenes();
-      };
+      $('#scUndoBtn', root).onclick = () => restoreUndoSnap();
       $('#scStoreBtn', root).onclick = () => {
         if (curSc.locked) return;
         curSc.snap = makeSnapshot();
         curSc.time = nowTimeStr();
+        saveScenesLocal();
         NG.renderScenes();
       };
       $('#scCopyBtn', root).onclick = () => {
         const num = String(st.list.length + 1).padStart(3, '0');
-        const clone = JSON.parse(JSON.stringify(curSc));
-        clone.id = num;
-        clone.name = curSc.name + ' (Kopya)';
-        clone.locked = false;
-        clone.time = nowTimeStr();
+        const clone = deepClone(curSc);
+        clone.id = num; clone.name = curSc.name + ' (Kopya)'; clone.locked = false; clone.time = nowTimeStr();
         st.list.push(clone);
         st.selIdx = st.list.length - 1;
+        saveScenesLocal();
         NG.renderScenes();
       };
-      $('#scLockBtn', root).onclick = () => {
-        curSc.locked = !curSc.locked;
+      $('#scAddToCue', root).onclick = () => {
+        const num = 'Q' + String(st.cues.length + 1).padStart(2, '0');
+        st.cues.push({ id: num, name: curSc.name, type: 'song', sceneId: curSc.id, fade: curSc.fade || 1.5, follow: 0.0, note: curSc.note || '' });
+        st.cueSelIdx = st.cues.length - 1;
+        st.tab = 'cue';
+        saveScenesLocal();
         NG.renderScenes();
       };
+      $('#scLockBtn', root).onclick = () => { curSc.locked = !curSc.locked; saveScenesLocal(); NG.renderScenes(); };
       $('#scDelBtn', root).onclick = () => {
         if (curSc.locked || st.list.length <= 1) return;
         st.list.splice(st.selIdx, 1);
         st.selIdx = clamp(st.selIdx, 0, st.list.length - 1);
+        saveScenesLocal();
         NG.renderScenes();
       };
     }
-  } else if (st.tab === 'filter') {
+    return;
+  }
+
+  /* --- 3) RECALL FILTER OLAYLARI --- */
+  if (st.tab === 'filter') {
     $$('[data-rfrow]', root).forEach(b => b.onclick = () => {
       const r = b.dataset.rfrow, c = +b.dataset.rfcol;
       st.rf[r][c] = !st.rf[r][c];
+      saveScenesLocal();
       NG.renderScenes();
     });
-    $('#rfBlockAll', root).onclick = () => {
-      RF_ROWS.forEach(r => st.rf[r] = RF_COLS.map(() => true));
+    $$('[data-rfrowall]', root).forEach(b => b.onclick = () => {
+      const r = b.dataset.rfrowall;
+      const allSafe = st.rf[r].every(Boolean);
+      st.rf[r] = RF_COLS.map(() => !allSafe);
+      saveScenesLocal();
+      NG.renderScenes();
+    });
+    $$('[data-rfcolall]', root).forEach(b => b.onclick = () => {
+      const ci = +b.dataset.rfcolall;
+      const allSafe = RF_ROWS.every(r => st.rf[r][ci]);
+      RF_ROWS.forEach(r => { st.rf[r][ci] = !allSafe; });
+      saveScenesLocal();
+      NG.renderScenes();
+    });
+    $('#rfLivePreset', root).onclick = () => {
+      RF_ROWS.forEach(r => { st.rf[r] = [false, true, true, false, false, false, false]; });
+      saveScenesLocal();
       NG.renderScenes();
     };
-    $('#rfAllowAll', root).onclick = () => {
-      RF_ROWS.forEach(r => st.rf[r] = RF_COLS.map(() => false));
-      NG.renderScenes();
-    };
-  } else if (st.tab === 'presets') {
-    $$('[data-cprow]', root).forEach(tr => tr.onclick = () => {
-      st.presetSel = +tr.dataset.cprow;
-      NG.renderScenes();
-    });
-    $$('[data-cpblk]', root).forEach(b => b.onclick = () => {
-      const k = b.dataset.cpblk;
-      st.presetBlocks[k] = !st.presetBlocks[k];
-      NG.renderScenes();
-    });
+    $('#rfBlockAll', root).onclick = () => { RF_ROWS.forEach(r => st.rf[r] = RF_COLS.map(() => true)); saveScenesLocal(); NG.renderScenes(); };
+    $('#rfAllowAll', root).onclick = () => { RF_ROWS.forEach(r => st.rf[r] = RF_COLS.map(() => false)); saveScenesLocal(); NG.renderScenes(); };
+    return;
+  }
+
+  /* --- 4) CHANNEL PRESETS OLAYLARI --- */
+  if (st.tab === 'presets') {
+    $$('[data-cptgt]', root).forEach(b => b.onclick = () => { st.targetCh = +b.dataset.cptgt; NG.renderScenes(); });
+    $$('[data-cprow]', root).forEach(tr => tr.onclick = () => { st.presetSel = +tr.dataset.cprow; NG.renderScenes(); });
+    $$('[data-cpblk]', root).forEach(b => b.onclick = () => { st.presetBlocks[b.dataset.cpblk] = !st.presetBlocks[b.dataset.cpblk]; NG.renderScenes(); });
+
+    const selP = st.presets[st.presetSel];
+    if (selP && !selP.locked) {
+      if ($('#cpNameIn', root)) $('#cpNameIn', root).onchange = e => { selP.name = e.target.value.trim() || selP.name; saveScenesLocal(); NG.renderScenes(); };
+      if ($('#cpNoteIn', root)) $('#cpNoteIn', root).onchange = e => { selP.note = e.target.value; saveScenesLocal(); };
+    }
+
     $('#cpSaveNew', root).onclick = () => {
-      const c = cur();
+      const tgtIdx = clamp(st.targetCh || 0, 0, S.ch.length - 1);
+      const c = S.ch[tgtIdx];
       const id = 'P' + String(st.presets.length + 1).padStart(2, '0');
       st.presets.push({
-        id,
-        name: c.name + ' Preseti',
-        cat: 'Özel Kanal',
-        locked: false,
-        time: nowTimeStr(),
-        note: `${chCode(S.sel)} kanalından kaydedildi.`,
-        fullCh: JSON.parse(JSON.stringify(c))
+        id, name: c.name + ' Preseti', cat: 'Özel Kanal', locked: false,
+        time: nowTimeStr(), note: `${chCode(tgtIdx)} kanalından kaydedildi.`, fullCh: deepClone(c)
       });
       st.presetSel = st.presets.length - 1;
+      saveScenesLocal();
       NG.renderScenes();
     };
+
     $('#cpApplyBtn', root).onclick = () => {
       const p = st.presets[st.presetSel];
-      const c = cur();
-      if (!p) return;
+      const tgtIdx = clamp(st.targetCh || 0, 0, S.ch.length - 1);
+      const c = S.ch[tgtIdx];
+      if (!p || !c) return;
       if (p.fullCh) {
-        if (st.presetBlocks.pre) { c.lc = p.fullCh.lc; c.lcFreq = p.fullCh.lcFreq; c.gain = p.fullCh.gain; }
-        if (st.presetBlocks.gate) c.gate = JSON.parse(JSON.stringify(p.fullCh.gate));
-        if (st.presetBlocks.peq) c.eq = JSON.parse(JSON.stringify(p.fullCh.eq));
-        if (st.presetBlocks.comp) c.comp = JSON.parse(JSON.stringify(p.fullCh.comp));
+        if (st.presetBlocks.pre) { c.lc = p.fullCh.lc; c.lcFreq = p.fullCh.lcFreq; c.gain = p.fullCh.gain; c.phase = p.fullCh.phase; }
+        if (st.presetBlocks.gate) c.gate = deepClone(p.fullCh.gate);
+        if (st.presetBlocks.peq) c.eq = deepClone(p.fullCh.eq);
+        if (st.presetBlocks.comp) c.comp = deepClone(p.fullCh.comp);
+        if (st.presetBlocks.sends) { c.pan = p.fullCh.pan; c.sends = deepClone(p.fullCh.sends); }
       } else if (p.data) {
-        if (st.presetBlocks.pre) { c.lc = p.data.lc; c.lcFreq = p.data.lcFreq; }
-        if (st.presetBlocks.gate) c.gate.on = p.data.gateOn;
-        if (st.presetBlocks.peq) c.eq.on = p.data.eqOn;
-        if (st.presetBlocks.comp) { c.comp.on = p.data.compOn; c.comp.ratio = p.data.ratio; c.comp.thr = p.data.thr; }
+        if (st.presetBlocks.pre) { c.lc = !!p.data.lc; c.lcFreq = p.data.lcFreq || 80; }
+        if (st.presetBlocks.gate && p.data.gate) Object.assign(c.gate, p.data.gate);
+        if (st.presetBlocks.peq && p.data.eq) c.eq = deepClone(p.data.eq);
+        if (st.presetBlocks.comp && p.data.comp) Object.assign(c.comp, p.data.comp);
       }
-      if (NG.MixerBridge) NG.MixerBridge.pushFullChannel(S.sel, c, st.presetBlocks);
+      if (NG.MixerBridge) NG.MixerBridge.pushFullChannel(tgtIdx, c, st.presetBlocks);
       if (NG.renderAll) NG.renderAll();
+      const btn = $('#cpApplyBtn', root);
+      if (btn) { btn.textContent = `✓ ${chCode(tgtIdx)} UYGULANDI`; setTimeout(() => { if ($('#cpApplyBtn')) $('#cpApplyBtn').textContent = `▶ ${chCode(tgtIdx)} KANALINA UYGULA`; }, 900); }
     };
+
     $('#cpDelBtn', root).onclick = () => {
       const p = st.presets[st.presetSel];
       if (!p || p.locked || st.presets.length <= 1) return;
       st.presets.splice(st.presetSel, 1);
       st.presetSel = clamp(st.presetSel, 0, st.presets.length - 1);
+      saveScenesLocal();
       NG.renderScenes();
     };
-  } else {
-    $('#shSaveLocal', root).onclick = () => {
-      localStorage.setItem('ng_mix_show', JSON.stringify({ scenes: st.list, rf: st.rf, presets: st.presets }));
-      $('#shSaveLocal', root).textContent = '✓ KAYDEDİLDİ';
-    };
-    $('#shExportJson', root).onclick = () => {
-      const blob = new Blob([JSON.stringify({ scenes: st.list, rf: st.rf, presets: st.presets }, null, 2)], { type: 'application/json' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'nextgen_mix_show.json';
-      a.click();
-    };
-    if ($('#hwSnapDec', root)) {
-      $('#hwSnapDec', root).onclick = () => { st.hwSnapSlot = Math.max(1, (st.hwSnapSlot || 1) - 1); NG.renderScenes(); };
-      $('#hwSnapInc', root).onclick = () => { st.hwSnapSlot = Math.min(64, (st.hwSnapSlot || 1) + 1); NG.renderScenes(); };
-      $('#hwSnapName', root).onchange = e => { st.hwSnapName = e.target.value.trim() || 'Sahne'; };
-      $('#hwSnapLoad', root).onclick = () => {
-        const slot = st.hwSnapSlot || 1;
-        if (NG.MixerBridge) {
-          NG.MixerBridge.loadHardwareSnapshot(slot);
-          setTimeout(() => NG.MixerBridge.requestFullSync(), 250);
-        }
-        $('#hwSnapLoad', root).textContent = `✓ SLOT ${slot} YÜKLENDİ`;
-      };
-      $('#hwSnapSave', root).onclick = () => {
-        const slot = st.hwSnapSlot || 1;
-        const name = ($('#hwSnapName', root).value || '').trim();
-        st.hwSnapName = name;
-        if (NG.MixerBridge) NG.MixerBridge.saveHardwareSnapshot(slot, name);
-        $('#hwSnapSave', root).textContent = `✓ SLOT ${slot} KAYDEDİLDİ`;
-      };
-    }
+    return;
   }
+
+  /* --- 5) SHOW YEDEKLEME & XR18 64-SNAPSHOT OLAYLARI --- */
+  $('#shSaveLocal', root).onclick = () => {
+    saveScenesLocal();
+    $('#shSaveLocal', root).textContent = '✓ KAYDEDİLDİ';
+  };
+  $('#shExportJson', root).onclick = () => {
+    const blob = new Blob([JSON.stringify({ v: 2, list: st.list, cues: st.cues, rf: st.rf, presets: st.presets }, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'nextgen_mix_show.json';
+    a.click();
+  };
+  const impBtn = $('#shImportBtn', root), impFile = $('#shImportFile', root);
+  if (impBtn && impFile) {
+    impBtn.onclick = () => impFile.click();
+    impFile.onchange = e => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      const rd = new FileReader();
+      rd.onload = () => {
+        try {
+          const data = JSON.parse(String(rd.result || '{}'));
+          if (Array.isArray(data.list) && data.list.length) st.list = data.list;
+          else if (Array.isArray(data.scenes) && data.scenes.length) st.list = data.scenes;
+          if (Array.isArray(data.cues) && data.cues.length) st.cues = data.cues;
+          if (data.rf) st.rf = data.rf;
+          if (Array.isArray(data.presets) && data.presets.length) st.presets = data.presets;
+          saveScenesLocal();
+          NG.renderScenes();
+        } catch (err) {
+          impBtn.textContent = '✕ GEÇERSİZ JSON';
+        }
+      };
+      rd.readAsText(f);
+    };
+  }
+
+  $$('[data-hwbank]', root).forEach(b => b.onclick = () => { st.hwSnapBank = +b.dataset.hwbank; NG.renderScenes(); });
+  $$('[data-hwslot]', root).forEach(b => b.onclick = () => {
+    st.hwSnapSlot = +b.dataset.hwslot;
+    const hwNames = (S.hwSnapState && S.hwSnapState.names) || [];
+    st.hwSnapName = hwNames[st.hwSnapSlot - 1] || ('Sahne_' + String(st.hwSnapSlot).padStart(2, '0'));
+    NG.renderScenes();
+  });
+  if ($('#hwSnapName', root)) $('#hwSnapName', root).onchange = e => { st.hwSnapName = e.target.value.trim(); };
+  if ($('#hwSnapSync', root)) $('#hwSnapSync', root).onclick = () => {
+    if (NG.MixerBridge) NG.MixerBridge.queryHardwareSnapshots();
+    $('#hwSnapSync', root).textContent = '✓ TARANDI';
+  };
+  if ($('#hwSnapLoad', root)) $('#hwSnapLoad', root).onclick = () => {
+    const slot = clamp(st.hwSnapSlot || 1, 1, 64);
+    if (S.hwSnapState) S.hwSnapState.index = slot;
+    if (NG.MixerBridge) {
+      NG.MixerBridge.loadHardwareSnapshot(slot);
+      setTimeout(() => NG.MixerBridge.requestFullSync(), 250);
+    }
+    NG.renderScenes();
+  };
+  if ($('#hwSnapSave', root)) $('#hwSnapSave', root).onclick = () => {
+    const slot = clamp(st.hwSnapSlot || 1, 1, 64);
+    const name = ($('#hwSnapName', root).value || '').trim() || ('Sahne_' + String(slot).padStart(2, '0'));
+    st.hwSnapName = name;
+    if (S.hwSnapState) { S.hwSnapState.names[slot - 1] = name; S.hwSnapState.index = slot; }
+    if (NG.MixerBridge) NG.MixerBridge.saveHardwareSnapshot(slot, name);
+    NG.renderScenes();
+  };
 }
 })();

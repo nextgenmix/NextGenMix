@@ -307,8 +307,8 @@ const xr18Driver = {
     wave2.push('/config/buslink/1-2', '/config/buslink/3-4', '/config/buslink/5-6');
     wave2.push('/config/amixenable/X', '/config/amixenable/Y');
     for (let f = 1; f <= 4; f++) {
-      wave2.push(`/fx/${f}/type`);
-      for (let par = 1; par <= 8; par++) wave2.push(`/fx/${f}/par/${chPad(par)}`);
+      wave2.push(`/fx/${f}/type`, `/fx/${f}/insert`);
+      for (let par = 1; par <= 16; par++) wave2.push(`/fx/${f}/par/${chPad(par)}`);
     }
     return { wave1, wave2 };
   },
@@ -459,18 +459,19 @@ const xr18Driver = {
     const odd = (chIdx0 % 2 === 0) ? (chIdx0 + 1) : chIdx0;
     return { address: `/config/chlink/${odd}-${odd + 1}`, args: [{ type: 'i', value: linked ? 1 : 0 }] };
   },
-  cmdChannelInsert(kindOrIdx, idxOrOn, onOrSlot, maybeSlot) {
+  cmdChannelInsert(kindOrIdx, idxOrOn, onOrSlot, maybeSlot, maybeSide) {
     const isTyped = typeof kindOrIdx === 'string';
     const kind = isTyped ? kindOrIdx : 'ch';
     const idx0 = isTyped ? idxOrOn : kindOrIdx;
     const on = isTyped ? onOrSlot : idxOrOn;
     const slotIdx0 = isTyped ? maybeSlot : onOrSlot;
+    const side = isTyped ? (maybeSide ? 1 : 0) : (maybeSlot ? 1 : 0);
     if (kind === 'ch' && idx0 >= 16) return [];
     if (kind === 'fx' || kind === 'fxsend') return [];
     const p = `${stripPrefix(kind, idx0)}/insert`;
     const cmds = [];
     if (slotIdx0 !== undefined) {
-      const selVal = (slotIdx0 >= 0 && slotIdx0 < 4) ? (slotIdx0 * 2 + 1) : 0;
+      const selVal = (slotIdx0 >= 0 && slotIdx0 < 4) ? (slotIdx0 * 2 + 1 + side) : 0;
       cmds.push({ address: `${p}/sel`, args: [{ type: 'i', value: selVal }] });
     }
     if (on !== undefined) {
@@ -553,6 +554,9 @@ const xr18Driver = {
   cmdFxType(slotIdx0, typeId) {
     return { address: `/fx/${slotIdx0 + 1}/type`, args: [{ type: 'i', value: typeId | 0 }] };
   },
+  cmdFxInsertMode(slotIdx0, isInsert) {
+    return { address: `/fx/${slotIdx0 + 1}/insert`, args: [{ type: 'i', value: isInsert ? 1 : 0 }] };
+  },
   cmdFxParam(slotIdx0, parIdx1To64, norm01) {
     const v = Math.max(0, Math.min(1, Number(norm01)));
     return { address: `/fx/${slotIdx0 + 1}/par/${chPad(parIdx1To64)}`, args: [{ type: 'f', value: v }] };
@@ -585,14 +589,16 @@ const xr18Driver = {
     }
     return cmds;
   },
-  cmdLrEq(on, bands) {
+  cmdLrEq(on, bands, kind = 'main', idx0 = 0) {
     const cmds = [];
-    if (on !== undefined) cmds.push({ address: '/lr/eq/on', args: [{ type: 'i', value: on ? 1 : 0 }] });
+    const pref = (kind === 'bus') ? `/bus/${(idx0 | 0) + 1}/eq` : '/lr/eq';
+    if (on !== undefined) cmds.push({ address: `${pref}/on`, args: [{ type: 'i', value: on ? 1 : 0 }] });
     if (Array.isArray(bands)) {
-      for (let i = 0; i < Math.min(4, bands.length); i++) {
+      for (let i = 0; i < Math.min(6, bands.length); i++) {
         const b = bands[i];
-        const p = `/lr/eq/${i + 1}`;
-        cmds.push({ address: `${p}/type`, args: [{ type: 'i', value: 2 }] }); // PEQ Bell
+        if (!b) continue;
+        const p = `${pref}/${i + 1}`;
+        cmds.push({ address: `${p}/type`, args: [{ type: 'i', value: 2 }] }); // PEQ Bell/Notch
         cmds.push({ address: `${p}/f`, args: [{ type: 'f', value: conv.freqToFloat(b.hz || 1000) }] });
         cmds.push({ address: `${p}/g`, args: [{ type: 'f', value: conv.eqGainToFloat(b.active ? (b.gain || 0) : 0) }] });
         cmds.push({ address: `${p}/q`, args: [{ type: 'f', value: conv.qToFloat(Math.min(10, b.q || 10)) }] });
@@ -609,6 +615,11 @@ const xr18Driver = {
     if (name) cmds.push({ address: `/-snap/${chPad(s)}/name`, args: [{ type: 's', value: String(name).slice(0, 16) }] });
     cmds.push({ address: '/-snap/save', args: [{ type: 'i', value: s }] });
     return cmds;
+  },
+  cmdSnapshotNameQueries() {
+    const list = ['/-snap/index'];
+    for (let s = 1; s <= 64; s++) list.push(`/-snap/${chPad(s)}/name`);
+    return list;
   },
   cmdSampleRate(srStr) {
     const idx = String(srStr).includes('44.1') ? 1 : 0;
@@ -933,16 +944,35 @@ const xr18Driver = {
       return false;
     }
 
-    // FX Rack params (/fx/1..4/type | /fx/1..4/par/01..08)
-    m = address.match(/^\/fx\/([1-4])\/(type|par\/(\d{2}))$/);
+    // FX Rack params (/fx/1..4/type | /fx/1..4/insert | /fx/1..4/par/01..64)
+    m = address.match(/^\/fx\/([1-4])\/(type|insert|par\/(\d{2}))$/);
     if (m && S.fxRack && S.fxRack[+m[1] - 1]) {
-      const fx = S.fxRack[+m[1] - 1];
+      const slotIdx = +m[1] - 1;
+      const fx = S.fxRack[slotIdx];
       if (m[2] === 'type') {
-        fx.xrTypeId = val | 0;
+        const tid = val | 0;
+        fx.xrTypeId = tid;
+        if (window.NG && typeof window.NG.applyFxTypeFromDriver === 'function') {
+          window.NG.applyFxTypeFromDriver(slotIdx, tid);
+        }
+        return true;
+      }
+      if (m[2] === 'insert') {
+        fx.mode = (val | 0) ? 'INSERT' : 'SEND';
         return true;
       }
       const pNum = +m[3];
       const nv = Math.max(0, Math.min(1, Number(val)));
+      if (fx.kind === 'geq') {
+        if (pNum >= 1 && pNum <= 31) {
+          if (!Array.isArray(fx.geqA)) fx.geqA = new Array(31).fill(0);
+          fx.geqA[pNum - 1] = Math.round((nv * 30 - 15) * 2) / 2;
+        } else if (pNum >= 33 && pNum <= 63) {
+          if (!Array.isArray(fx.geqB)) fx.geqB = new Array(31).fill(0);
+          fx.geqB[pNum - 33] = Math.round((nv * 30 - 15) * 2) / 2;
+        }
+        return true;
+      }
       if (pNum === 1) fx.p1 = Math.round(nv * (fx.kind === 'delay' ? 90 : 120));
       else if (pNum === 2) fx.main = fx.kind === 'delay' ? Math.round(40 + nv * 960) : (fx.kind === 'reverb' ? Math.round((0.4 + nv * 5.6) * 100) / 100 : Math.round(nv * 100));
       else if (pNum === 3) fx.damp = Math.round(nv * 100);
@@ -950,7 +980,27 @@ const xr18Driver = {
       else if (pNum === 5) fx.p2 = Math.round(1500 + nv * 14500);
       else if (pNum === 6) fx.width = Math.round(nv * 150);
       else if (pNum === 7) fx.p3 = Math.round(nv * 100);
+      if (Array.isArray(fx.ext) && fx.ext[pNum - 1]) {
+        const it = fx.ext[pNum - 1];
+        it.val = Math.round((it.min + nv * (it.max - it.min)) * 10) / 10;
+      }
       return true;
+    }
+
+    // XR18 Dahili 64 Snapshot (/-snap/index | /-snap/01..64/name)
+    if (address === '/-snap/index') {
+      if (!S.hwSnapState) S.hwSnapState = { index: 1, names: Array.from({ length: 64 }, () => '') };
+      S.hwSnapState.index = Math.max(1, Math.min(64, (val | 0) || 1));
+      return true;
+    }
+    m = address.match(/^\/-snap\/(\d{2})\/name$/);
+    if (m) {
+      const si = +m[1] - 1;
+      if (si >= 0 && si < 64) {
+        if (!S.hwSnapState) S.hwSnapState = { index: 1, names: Array.from({ length: 64 }, () => '') };
+        S.hwSnapState.names[si] = String(val || '').trim();
+        return true;
+      }
     }
 
     // Headamp 01..16 (/headamp/01..16/gain|phantom)
