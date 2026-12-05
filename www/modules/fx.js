@@ -506,10 +506,12 @@ function buildSlimBar(key, label, val, min, max, txt, col) {
 /* ---------------- Ana Render ---------------- */
 let fxPhoneMode = 'edit'; // 'edit' | 'sends' (yalnızca cep telefonu modunda aktif)
 let insPickSide = null;   // null | 'A' | 'B' (GEQ dokunmatik insert hedef modalı)
+let srcPickSide = null;   // null | 'L' | 'R' (X32 FX 1-4 bağımsız Source L/R modalı)
+let fxInsChBank = 0;      // 0: CH 1–16 | 1: CH 17–32 (X32 32-kanal insert bankası)
+let fxSlotPage = 0;       // 0: FX 1–4 | 1: FX 5–8 (X32 8-slot FX ray sayfası)
 
 function getFxSendBanks() {
-  const total = Array.isArray(S.ch) ? S.ch.length : 17;
-  const monoCount = total >= 17 ? total - 1 : total; // AUX IN stereo müzik girişidir; efekt yalnızca mono enstrüman/mikrofon kanallarına uygulanır
+  const monoCount = NG.getMixerCaps ? NG.getMixerCaps().monoCh : 16; // Yalnızca mono enstrüman/mikrofon kanalları
   const banks = [];
   for (let start = 0; start < monoCount; start += 8) {
     const end = Math.min(start + 8, monoCount);
@@ -530,7 +532,8 @@ NG.renderFx = function() {
   if (!root) return;
   syncInitialInsertsOnce();
 
-  const idx = clamp(S.fxSel || 0, 0, 3);
+  const maxFx = Math.max(3, (S.fxRack ? S.fxRack.length - 1 : 3));
+  const idx = clamp(S.fxSel || 0, 0, maxFx);
   const fx = S.fxRack[idx];
   ensureFxState(fx);
 
@@ -660,34 +663,47 @@ NG.renderFx = function() {
     const presets = PRESETS_BY_KIND[fx.kind] || PRESETS_BY_KIND.reverb;
     const curBank = sendBanks[fxBankIdx] || sendBanks[0];
     const chList = curBank ? curBank.ids : [0, 1, 2, 3, 4, 5, 6, 7];
-    const retDb = G.fxDb[idx];
+    const retDb = (typeof G.fxDb[idx] === 'number') ? G.fxDb[idx] : -99;
     const retTxt = retDb <= -95 ? '-∞ dB' : ((retDb > 0 ? '+' : '') + retDb.toFixed(1) + ' dB');
 
     // Alt alan: SEND modunda 17 kanal faderları, INSERT modunda Stereo / Dual A/B tek-dokunuş hedef ızgarası
     let bottomHtml = '';
     if (isInsert) {
-      const quickOutKeys = ['', 'main', 'bus:0', 'bus:1', 'bus:2', 'bus:3', 'bus:4', 'bus:5'];
-      const chList16 = Array.from({ length: 16 }, (_, ci) => {
+      const caps = NG.getMixerCaps ? NG.getMixerCaps() : { monoCh: 16, buses: 6 };
+      if (fxInsChBank * 16 >= caps.monoCh) fxInsChBank = 0;
+      const quickOutKeys = ['', 'main', ...Array.from({ length: caps.buses }, (_, bi) => 'bus:' + bi)];
+      const chStart = fxInsChBank * 16;
+      const chEnd = Math.min(caps.monoCh, chStart + 16);
+      const chListBank = Array.from({ length: chEnd - chStart }, (_, offset) => {
+        const ci = chStart + offset;
         const c = S.ch[ci];
         const code = 'CH' + String(ci + 1).padStart(2, '0');
         return { key: 'ch:' + ci, code, name: (c && c.name) ? c.name : code, col: (c && c.color) || '#2ee673' };
       });
+      const bankTabsHtml = caps.monoCh > 16 ? `
+        <div class="fx-ins-btabs">
+          <button type="button" class="fx-ins-btab ${fxInsChBank === 0 ? 'on' : ''}" data-insbank="0">CH 1–16</button>
+          <button type="button" class="fx-ins-btab ${fxInsChBank === 1 ? 'on' : ''}" data-insbank="1">CH 17–${caps.monoCh}</button>
+        </div>` : '';
       const mkSideBox = (side, title, curKey) => `
         <div class="fx-ins-card">
           <div class="fx-ins-chead">
             <b>${title}</b>
             <span class="fx-ins-cur ${curKey ? 'linked' : ''}">${curKey ? ('BAĞLI: ' + formatInsertShort(curKey)) : 'ATAMA YOK'}</span>
           </div>
-          <div class="fx-ins-sublbl">ANA ÇIKIŞ &amp; MONİTÖR BUS (1–6)</div>
+          <div class="fx-ins-sublbl">ANA ÇIKIŞ &amp; MONİTÖR BUS (1–${caps.buses})</div>
           <div class="fx-ins-chips out-row">
             ${quickOutKeys.map(k => `
               <button type="button" class="fx-ins-chip ${curKey === k ? 'on' : ''} ${k === '' ? 'is-off' : ''}" data-inschip="${side}|${k}">
                 ${k === '' ? '✕ OFF' : formatInsertShort(k)}
               </button>`).join('')}
           </div>
-          <div class="fx-ins-sublbl">GİRİŞ KANALLARI (CH01–CH16 · TEK DOKUNUŞ)</div>
+          <div class="fx-ins-subrow">
+            <span class="fx-ins-sublbl">GİRİŞ KANALLARI (CH${String(chStart + 1).padStart(2, '0')}–CH${String(chEnd).padStart(2, '0')})</span>
+            ${bankTabsHtml}
+          </div>
           <div class="fx-ins-chgrid">
-            ${chList16.map(ch => `
+            ${chListBank.map(ch => `
               <button type="button" class="fx-ins-chbtn ${curKey === ch.key ? 'on' : ''}" data-inschip="${side}|${ch.key}" style="--cc:${ch.col}">
                 <b>${ch.code}</b>
                 <span>${ch.name}</span>
@@ -705,8 +721,7 @@ NG.renderFx = function() {
       bottomHtml = `
         <section class="fx-sends-card">
           <div class="fx-send-side">
-            <button type="button" class="fx-ss-btn ${fxBankIdx === 0 ? 'on' : ''}" data-fxbank="0">CH 1–8</button>
-            <button type="button" class="fx-ss-btn ${fxBankIdx === 1 ? 'on' : ''}" data-fxbank="1">CH 9–16</button>
+            ${sendBanks.map(b => `<button type="button" class="fx-ss-btn ${fxBankIdx === b.idx ? 'on' : ''}" data-fxbank="${b.idx}">CH ${b.lbl}</button>`).join('')}
             <button type="button" class="fx-ss-btn danger" id="fxSendClear">SEND -∞</button>
           </div>
           <div class="fx-faders-grid">
@@ -715,7 +730,7 @@ NG.renderFx = function() {
               const sd = c.sends.fx[idx];
               const t = sd.db <= -99 ? 0 : (NG.xr18 ? NG.xr18.faderDbToFloat(sd.db) : clamp((sd.db + 60) / 70, 0, 1));
               const col = c.color || '#2ee673';
-              const code = chIdx >= 16 ? 'AUX IN' : ('CH' + String(chIdx + 1).padStart(2, '0'));
+              const code = NG.chCode ? NG.chCode(chIdx) : ('CH' + String(chIdx + 1).padStart(2, '0'));
               return `
                 <div class="fx-fstrip" style="--sc:${col}">
                   <div class="fx-fs-hdr" title="${c.name}">${c.name}</div>
@@ -839,16 +854,26 @@ NG.renderFx = function() {
   /* ===== GEQ Dokunmatik Insert Hedef Seçici Modalı ===== */
   let insModalHtml = '';
   if (insPickSide === 'A' || insPickSide === 'B') {
+    const caps = NG.getMixerCaps ? NG.getMixerCaps() : { monoCh: 16, buses: 6 };
+    if (fxInsChBank * 16 >= caps.monoCh) fxInsChBank = 0;
     const curInsKey = insPickSide === 'B' ? (fx.insertB || '') : (fx.insertA || '');
     const modalTitle = fx.dual
       ? (insPickSide === 'B' ? `${fx.code} · SIDE B (R) INSERT` : `${fx.code} · SIDE A (L) INSERT`)
       : `${fx.code} · INSERT HEDEFİ SEÇ (LR / BUS / CH)`;
-    const quickOutKeys = ['', 'main', 'bus:0', 'bus:1', 'bus:2', 'bus:3', 'bus:4', 'bus:5'];
-    const chList16 = Array.from({ length: 16 }, (_, ci) => {
+    const quickOutKeys = ['', 'main', ...Array.from({ length: caps.buses }, (_, bi) => 'bus:' + bi)];
+    const chStart = fxInsChBank * 16;
+    const chEnd = Math.min(caps.monoCh, chStart + 16);
+    const chListBank = Array.from({ length: chEnd - chStart }, (_, offset) => {
+      const ci = chStart + offset;
       const c = S.ch[ci];
       const code = 'CH' + String(ci + 1).padStart(2, '0');
       return { key: 'ch:' + ci, code, name: (c && c.name) ? c.name : code, col: (c && c.color) || '#2ee673' };
     });
+    const bankTabsHtml = caps.monoCh > 16 ? `
+      <div class="fx-ins-btabs">
+        <button type="button" class="fx-ins-btab ${fxInsChBank === 0 ? 'on' : ''}" data-insbank="0">CH 1–16</button>
+        <button type="button" class="fx-ins-btab ${fxInsChBank === 1 ? 'on' : ''}" data-insbank="1">CH 17–${caps.monoCh}</button>
+      </div>` : '';
     insModalHtml = `
       <div class="fx-picker-backdrop" id="fxInsBackdrop">
         <div class="fx-picker-modal fx-ins-modal">
@@ -859,16 +884,19 @@ NG.renderFx = function() {
             </div>
             <button type="button" class="fx-btn-sm" id="fxInsClose">✕ KAPAT</button>
           </div>
-          <div class="fx-ins-sublbl">ANA ÇIKIŞ &amp; MONİTÖR BUS (1–6)</div>
+          <div class="fx-ins-sublbl">ANA ÇIKIŞ &amp; MONİTÖR BUS (1–${caps.buses})</div>
           <div class="fx-ins-chips out-row">
             ${quickOutKeys.map(k => `
               <button type="button" class="fx-ins-chip ${curInsKey === k ? 'on' : ''} ${k === '' ? 'is-off' : ''}" data-insmodal="${insPickSide}|${k}">
                 ${k === '' ? '✕ OFF' : formatInsertShort(k)}
               </button>`).join('')}
           </div>
-          <div class="fx-ins-sublbl">GİRİŞ KANALLARI (CH01–CH16 · TEK DOKUNUŞ)</div>
+          <div class="fx-ins-subrow">
+            <span class="fx-ins-sublbl">GİRİŞ KANALLARI (CH${String(chStart + 1).padStart(2, '0')}–CH${String(chEnd).padStart(2, '0')})</span>
+            ${bankTabsHtml}
+          </div>
           <div class="fx-ins-chgrid fx-ins-modal-chgrid">
-            ${chList16.map(ch => `
+            ${chListBank.map(ch => `
               <button type="button" class="fx-ins-chbtn ${curInsKey === ch.key ? 'on' : ''}" data-insmodal="${insPickSide}|${ch.key}" style="--cc:${ch.col}">
                 <b>${ch.code}</b>
                 <span>${ch.name}</span>
@@ -878,22 +906,66 @@ NG.renderFx = function() {
       </div>`;
   }
 
+  // X32 FX 1-4 L/R kaynak seçim modalı
+  let srcModalHtml = '';
+  if (srcPickSide === 'L' || srcPickSide === 'R') {
+    const curBus = srcPickSide === 'R' ? (fx.srcR ?? (13 + (idx % 4))) : (fx.srcL ?? (13 + (idx % 4)));
+    srcModalHtml = `
+      <div class="fx-picker-backdrop" id="fxSrcBackdrop">
+        <div class="fx-picker-modal fx-ins-modal" style="width:540px">
+          <div class="fx-pk-head">
+            <div>
+              <b>${fx.code} · X32 SOURCE ${srcPickSide === 'L' ? 'L (LEFT)' : 'R (RIGHT)'}</b>
+              <span>/fx/${idx + 1}/source/${srcPickSide.toLowerCase()} · MixBus 1–16</span>
+            </div>
+            <button type="button" class="fx-btn-sm" id="fxSrcClose">✕ KAPAT</button>
+          </div>
+          <div class="fx-ins-chips out-row" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+            ${Array.from({ length: 16 }, (_, bi) => {
+              const bNum = bi + 1;
+              return `<button type="button" class="fx-ins-chip ${curBus === bNum ? 'on' : ''}" data-fxsrcpick="${srcPickSide}|${bNum}">BUS ${bNum}</button>`;
+            }).join('')}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  const has8Fx = S.fxRack.length > 4;
+  if (!has8Fx) fxSlotPage = 0;
+  else fxSlotPage = idx >= 4 ? 1 : 0;
+  const visibleSlots = has8Fx
+    ? S.fxRack.map((slot, k) => ({ slot, k })).slice(fxSlotPage * 4, fxSlotPage * 4 + 4)
+    : S.fxRack.map((slot, k) => ({ slot, k }));
+  const isX32 = S.mixer === 'x32';
+  const isInsOnly = !!fx.insertOnly || idx >= 4;
+  if (isInsOnly && fx.mode !== 'INSERT') fx.mode = 'INSERT';
+  const curSrcL = fx.srcL ?? (13 + (idx % 4));
+  const curSrcR = fx.srcR ?? (13 + (idx % 4));
+
   root.innerHTML = `
     ${phoneRailHtml}
-    <aside class="fx-slots-rail">
-      ${S.fxRack.map((slot, k) => {
+    <aside class="fx-slots-rail ${has8Fx ? 'has-8' : ''}">
+      ${has8Fx ? `
+        <div class="fx-rail-pages">
+          <button type="button" class="${fxSlotPage === 0 ? 'on' : ''}" data-fxpage="0">FX 1–4<small>SND/INS</small></button>
+          <button type="button" class="${fxSlotPage === 1 ? 'on' : ''}" data-fxpage="1">FX 5–8<small>INS L/R</small></button>
+        </div>` : ''}
+      ${visibleSlots.map(({ slot, k }) => {
         ensureFxState(slot);
-        const isIns = slot.mode === 'INSERT';
+        const isIns = slot.mode === 'INSERT' || slot.insertOnly || k >= 4;
+        const lrSub = (isX32 && !isIns)
+          ? `L:B${slot.srcL ?? (13 + (k % 4))} · R:B${slot.srcR ?? (13 + (k % 4))}`
+          : slotRouteBadge(slot);
         return `
           <div class="fx-slot-card ${k === idx ? 'sel' : ''} ${slot.mute ? 'is-muted' : ''} ${!slot.active ? 'is-byp' : ''}" data-fxsel="${k}" style="--fc:${slot.color}">
             <div class="fx-sc-head">
               <span>${slot.code}</span>
-              <em class="fx-sc-mode ${isIns ? 'ins' : 'snd'}">${isIns ? (slot.dual ? 'DUAL INS' : 'INSERT') : 'SEND'}</em>
+              <em class="fx-sc-mode ${isIns ? 'ins' : 'snd'}">${isIns ? (slot.dual ? 'INS A/B' : 'INSERT') : 'SEND'}</em>
               <i class="fx-sc-led"></i>
             </div>
             <div class="fx-sc-banner">
               <b>${slot.name}</b>
-              <span>${slotRouteBadge(slot)}</span>
+              <span>${lrSub}</span>
             </div>
             <div class="fx-sc-meters">
               <div class="fx-sc-mbar"><u data-fxm="L${k}" style="width:20%"></u></div>
@@ -912,7 +984,7 @@ NG.renderFx = function() {
         <div class="fx-tb-title">
           <span class="fx-tb-code">${fx.code}</span>
           <b>${fx.name}</b>
-          <small>${isInsert ? (fx.dual ? 'DUAL INSERT' : 'STEREO INSERT') : 'SEND / RETURN'}</small>
+          <small>${isInsert ? (fx.dual ? 'DUAL INSERT (L/R)' : 'STEREO INSERT') : 'SEND / RETURN'}</small>
         </div>
         <div class="fx-pick-well">
           <button type="button" class="fx-pick-cta" id="fxOpenPicker" title="40 XR18 efektinden birini seç">
@@ -921,10 +993,19 @@ NG.renderFx = function() {
             <em>▾</em>
           </button>
         </div>
-        <div class="fx-mode-seg" title="XR18 /fx/${idx + 1}/insert modu">
-          <button type="button" class="${!isInsert ? 'on-snd' : ''}" data-fxmode="SEND">SEND</button>
-          <button type="button" class="${isInsert ? 'on-ins' : ''}" data-fxmode="INSERT">INSERT</button>
-        </div>
+        ${isX32 && !isInsert && !isInsOnly ? `
+          <div class="fx-lr-src">
+            <button type="button" data-fxsrcopen="L" title="X32 FX Source L">L:<b>B${curSrcL}</b></button>
+            <button type="button" data-fxsrcopen="R" title="X32 FX Source R">R:<b>B${curSrcR}</b></button>
+          </div>` : ''}
+        ${isInsOnly ? `
+          <span class="fx-insonly-tag">INSERT ONLY (L/R)</span>
+        ` : `
+          <div class="fx-mode-seg" title="/fx/${idx + 1}/insert modu">
+            <button type="button" class="${!isInsert ? 'on-snd' : ''}" data-fxmode="SEND">SEND</button>
+            <button type="button" class="${isInsert ? 'on-ins' : ''}" data-fxmode="INSERT">INSERT</button>
+          </div>
+        `}
         <button type="button" class="fx-btn-sm ${isFront ? 'on-am' : ''}" id="fxToggleFront">⚙ FRONT PANEL</button>
         <button type="button" class="fx-btn-sm" id="fxBackProc">◀ PROCESSING</button>
       </div>
@@ -932,6 +1013,7 @@ NG.renderFx = function() {
     </div>
     ${pickerHtml}
     ${insModalHtml}
+    ${srcModalHtml}
   `;
 
   wireFxEvents(root, idx);
@@ -953,6 +1035,36 @@ function wireFxEvents(root, idx) {
     fxBankIdx = +b.dataset.fxpbank || 0;
     S.fxFrontPanel = false;
     fxPhoneMode = 'sends';
+    NG.renderFx();
+  });
+
+  // X32 8-slot sayfa değiştirici (FX 1–4 | FX 5–8) & Source L/R seçici
+  $$('[data-fxpage]', root).forEach(b => b.onclick = () => {
+    const pg = +b.dataset.fxpage || 0;
+    fxSlotPage = pg;
+    S.fxSel = pg === 1 ? Math.min(S.fxRack.length - 1, 4) : 0;
+    pickerOpen = false;
+    insPickSide = null;
+    srcPickSide = null;
+    NG.renderFx();
+  });
+  $$('[data-fxsrcopen]', root).forEach(b => b.onclick = () => {
+    srcPickSide = b.dataset.fxsrcopen === 'R' ? 'R' : 'L';
+    NG.renderFx();
+  });
+  const srcClose = $('#fxSrcClose', root);
+  if (srcClose) srcClose.onclick = () => { srcPickSide = null; NG.renderFx(); };
+  const srcBd = $('#fxSrcBackdrop', root);
+  if (srcBd) srcBd.onclick = e => { if (e.target === srcBd) { srcPickSide = null; NG.renderFx(); } };
+  $$('[data-fxsrcpick]', root).forEach(b => b.onclick = () => {
+    const [side, busStr] = b.dataset.fxsrcpick.split('|');
+    const bNum = +busStr || 13;
+    if (side === 'R') fx.srcR = bNum;
+    else fx.srcL = bNum;
+    if (NG.MixerBridge && NG.MixerBridge.setFxSourceLR) {
+      NG.MixerBridge.setFxSourceLR(idx, side === 'L' ? bNum : undefined, side === 'R' ? bNum : undefined);
+    }
+    srcPickSide = null;
     NG.renderFx();
   });
 
@@ -990,8 +1102,10 @@ function wireFxEvents(root, idx) {
     e.stopPropagation();
     const k = +b.dataset.fxmute;
     S.fxRack[k].mute = !S.fxRack[k].mute;
-    G.fxMute[k] = S.fxRack[k].mute;
-    if (NG.MixerBridge) NG.MixerBridge.setStripMute('fx', k, G.fxMute[k]);
+    if (k < 4) {
+      G.fxMute[k] = S.fxRack[k].mute;
+      if (NG.MixerBridge) NG.MixerBridge.setStripMute('fx', k, G.fxMute[k]);
+    }
     if (NG.renderAll) NG.renderAll();
     NG.renderFx();
   });
@@ -1047,8 +1161,10 @@ function wireFxEvents(root, idx) {
   const qMute = $('#fxQuickMute', root);
   if (qMute) qMute.onclick = () => {
     fx.mute = !fx.mute;
-    G.fxMute[idx] = fx.mute;
-    if (NG.MixerBridge) NG.MixerBridge.setStripMute('fx', idx, G.fxMute[idx]);
+    if (idx < 4) {
+      G.fxMute[idx] = fx.mute;
+      if (NG.MixerBridge) NG.MixerBridge.setStripMute('fx', idx, G.fxMute[idx]);
+    }
     if (NG.renderAll) NG.renderAll();
     NG.renderFx();
   };
@@ -1298,6 +1414,10 @@ function wireFxEvents(root, idx) {
     insPickSide = null;
     NG.renderFx();
   });
+  $$('[data-insbank]', root).forEach(b => b.onclick = () => {
+    fxInsChBank = +b.dataset.insbank || 0;
+    NG.renderFx();
+  });
 
   // 31-Bant GEQ Kontrolleri (Swipe-draw + Çift tık 0 dB + Side A/B + Link + Flat + RTA)
   $$('[data-geqside]', root).forEach(b => b.onclick = () => { fx.geqSide = b.dataset.geqside; NG.renderFx(); });
@@ -1397,7 +1517,8 @@ function startFxAnimLoop() {
     fxAnimRaf = requestAnimationFrame(step);
     if (S.screen !== 'fx') return;
     const t = now * 0.001;
-    const idx = clamp(S.fxSel || 0, 0, 3);
+    const maxFx = Math.max(3, (S.fxRack ? S.fxRack.length - 1 : 3));
+    const idx = clamp(S.fxSel || 0, 0, maxFx);
     const fx = S.fxRack[idx];
     if (!fx) return;
 

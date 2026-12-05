@@ -5,7 +5,7 @@
 (() => {
 'use strict';
 const NG = window.NG;
-const { $, $$, S, BUS_NAMES, FX_NAMES, TAPS, OUT_TAPS, chCode, getFaderMeta, getAllFaderIds } = NG;
+const { $, $$, S, G, BUS_NAMES, FX_NAMES, TAPS, OUT_TAPS, chCode, getFaderMeta, getAllFaderIds } = NG;
 
 // Varsayılan Routing alt durumları
 /* routing.js üst kısmındaki S.rt içine quickIdx: -1 ekle */
@@ -40,6 +40,37 @@ function renderBotRail() {
   rail.innerHTML = '';
 
   if (S.rt.tab === 'io') {
+    if (S.mixer === 'x32') {
+      const sub = (S.x32Io && S.x32Io.sub) || 'inputs';
+      rail.innerHTML = `
+        <div class="rt-rtitle">X32 I/O<br>ROUTING</div>
+        <button class="rb cyan ${sub === 'inputs' ? 'on' : ''}" data-x32io="inputs">INPUTS<br>(1–32 CH)</button>
+        <button class="rb amber ${sub === 'aes50' ? 'on' : ''}" data-x32io="aes50">STAGEBOX<br>AES50 A/B</button>
+        <button class="rb ${sub === 'card' ? 'on' : ''}" data-x32io="card">CARD /<br>DANTE</button>
+        <button class="rb ${sub === 'p16' ? 'on' : ''}" data-x32io="p16">ULTRANET<br>P16 (1–16)</button>
+        <div class="grow"></div>
+        <button class="rb amber o2" id="rtX32Local">1:1<br>LOCAL</button>
+        <button class="rb cyan o2" id="rtX32Aes50">STAGEBOX<br>AES50 A</button>
+        <button class="rb o2" id="rtX32Card">CARD /<br>DANTE</button>`;
+      $$('[data-x32io]', rail).forEach(b => b.onclick = () => {
+        S.x32Io.sub = b.dataset.x32io;
+        NG.renderRouting();
+      });
+      const applyInPreset = (baseIdx, label) => {
+        const blks = ['1-8', '9-16', '17-24', '25-32'];
+        for (let i = 0; i < 4; i++) {
+          S.x32Io.inBlocks[i] = baseIdx + i;
+          if (NG.MixerBridge && NG.MixerBridge.setX32RoutingBlock) NG.MixerBridge.setX32RoutingBlock('IN', blks[i], baseIdx + i);
+        }
+        if (typeof NG.showToast === 'function') NG.showToast(`✓ X32 Inputs 1–32 → ${label}`);
+        NG.renderRouting();
+      };
+      $('#rtX32Local', rail).onclick = () => applyInPreset(0, 'LOCAL 1–32');
+      $('#rtX32Aes50', rail).onclick = () => applyInPreset(4, 'AES50 A 1–32 (Stagebox)');
+      $('#rtX32Card', rail).onclick = () => applyInPreset(16, `${S.x32Io.cardType || 'CARD'} 1–32 (VSC)`);
+      return;
+    }
+
     rail.innerHTML = `
       <div class="rt-rtitle">I/O PATCH<br>ALT MENÜ</div>
       <button class="rb cyan ${S.rt.ioSub === 'inputs' ? 'on' : ''}" data-iosub="inputs">INPUTS<br>(1–16·AUX)</button>
@@ -111,10 +142,15 @@ function renderBotRail() {
       NG.renderRouting();
     });
     $('#rtClearGrp', rail).onclick = () => {
+      const cnt = S.rt.grpSub === 'dca'
+        ? (G.dcaNames ? G.dcaNames.length : 4)
+        : (G.mgNames ? G.mgNames.length : 4);
       S.ch.forEach((c, idx) => {
-        if (S.rt.grpSub === 'dca') c.dca = [0, 0, 0, 0];
-        else {
-          c.mg = [0, 0, 0, 0];
+        if (S.rt.grpSub === 'dca') {
+          c.dca = Array(cnt).fill(0);
+          if (NG.MixerBridge && NG.MixerBridge.setChDcaGroups) NG.MixerBridge.setChDcaGroups(idx, c.dca);
+        } else {
+          c.mg = Array(cnt).fill(0);
           if (NG.MixerBridge) NG.MixerBridge.setChMuteGroups(idx, c.mg);
         }
       });
@@ -138,7 +174,234 @@ NG.renderRouting = function() {
 };
 
 /* ---------------- 1) I/O PATCH EKRANI ---------------- */
+const X32_IN_SOURCES = [
+  'Local 1–8', 'Local 9–16', 'Local 17–24', 'Local 25–32',
+  'AES50 A 1–8', 'AES50 A 9–16', 'AES50 A 17–24', 'AES50 A 25–32', 'AES50 A 33–40', 'AES50 A 41–48',
+  'AES50 B 1–8', 'AES50 B 9–16', 'AES50 B 17–24', 'AES50 B 25–32', 'AES50 B 33–40', 'AES50 B 41–48',
+  'Card 1–8', 'Card 9–16', 'Card 17–24', 'Card 25–32'
+];
+const X32_OUT_SOURCES = [
+  'Local 1–8', 'Local 9–16', 'Local 17–24', 'Local 25–32',
+  'AES50 A 1–8', 'AES50 A 9–16', 'AES50 A 17–24', 'AES50 A 25–32',
+  'AES50 B 1–8', 'AES50 B 9–16', 'AES50 B 17–24', 'AES50 B 25–32',
+  'Card 1–8', 'Card 9–16', 'Card 17–24', 'Card 25–32',
+  'Out 1–8', 'Out 9–16', 'P16 1–8', 'P16 9–16'
+];
+const X32_P16_TAPS = ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD'];
+
+function x32P16SrcLabel(srcIdx) {
+  if (srcIdx === 0) return 'OFF';
+  if (srcIdx >= 1 && srcIdx <= 16) return `BUS ${srcIdx}`;
+  if (srcIdx === 17) return 'MAIN L';
+  if (srcIdx === 18) return 'MAIN R';
+  if (srcIdx >= 27 && srcIdx <= 58) {
+    const ci = srcIdx - 27;
+    const nm = S.ch[ci] ? S.ch[ci].name : ('CH' + String(ci + 1).padStart(2, '0'));
+    return `DIR CH${String(ci + 1).padStart(2, '0')} · ${nm}`;
+  }
+  return `SRC ${srcIdx}`;
+}
+
+let x32PickModal = null; // { kind: 'block'|'p16', section, idx, title, curVal }
+
+function renderX32IoScreen(center) {
+  const io = S.x32Io;
+  const sub = io.sub || 'inputs';
+  const cardLbl = io.cardType || 'X-USB';
+  const fmtSrc = s => s.replace(/^Card /, `${cardLbl} `);
+
+  const shell = document.createElement('div');
+  shell.className = 'rt-io-shell';
+
+  if (sub === 'inputs') {
+    const blocks = ['1-8', '9-16', '17-24', '25-32'];
+    shell.innerHTML = `
+      <section class="rt-card cyan-b rt-io-top">
+        <div class="rt-head">
+          <div class="rt-title">
+            <b>X32 / M32 INPUT BLOCK ROUTING · LOCAL / STAGEBOX AES50 / ${cardLbl}</b>
+            <span>/config/routing/IN/1-8..25-32 · Her 8'li kanal bloğuna dokunup kaynağı seçin</span>
+          </div>
+          <span class="rt-pill-tag">32-CH · 8-BLK</span>
+        </div>
+        <div class="rt-x32-blkgrid">
+          ${blocks.map((blk, bi) => {
+            const val = io.inBlocks[bi] ?? bi;
+            const srcTxt = fmtSrc(X32_IN_SOURCES[val] || X32_IN_SOURCES[0]);
+            const cls = val >= 16 ? 'is-card' : (val >= 4 ? 'is-aes' : 'is-loc');
+            return `
+              <button type="button" class="rt-x32-blk ${cls}" data-x32blk="IN|${bi}|${blk}">
+                <small>INPUTS CH ${blk}</small>
+                <b>${srcTxt}</b>
+                <span>Dokun · Kaynak Değiştir ▾</span>
+              </button>`;
+          }).join('')}
+        </div>
+        <div class="rt-x32-note">
+          💡 <b>S16 / S32 / DL16 / DL32 Stagebox:</b> Sol alttan <b>STAGEBOX AES50 A</b> ile tüm 32 kanalı tek dokunuşta stagebox'a; <b>CARD / DANTE</b> ile Virtual Soundcheck'e geçirebilirsiniz.
+        </div>
+      </section>`;
+  } else if (sub === 'aes50') {
+    const blocks6 = ['1-8', '9-16', '17-24', '25-32', '33-40', '41-48'];
+    shell.innerHTML = `
+      <section class="rt-card amber-b rt-io-top">
+        <div class="rt-head">
+          <div class="rt-title">
+            <b>STAGEBOX OUTPUTS · AES50 A &amp; AES50 B (S16 / S32 / DL16 / DL32)</b>
+            <span>/config/routing/AES50A|B/1-8..41-48 · Sahnedeki Stagebox XLR çıkışlarını (Out 1–16, P16, Local) yönlendirin</span>
+          </div>
+        </div>
+        <div class="rt-x32-aeswrap">
+          <div class="rt-x32-aescol">
+            <div class="rt-x32-subh">AES50 A PORT (STAGEBOX A · 48 CH)</div>
+            <div class="rt-x32-outgrid">
+              ${blocks6.map((blk, bi) => {
+                const val = io.aes50A[bi] ?? (bi < 2 ? 16 + bi : bi);
+                return `<button type="button" class="rt-x32-obtn" data-x32blk="AES50A|${bi}|${blk}"><small>AES50-A ${blk}</small><b>${fmtSrc(X32_OUT_SOURCES[val] || 'Out 1–8')}</b></button>`;
+              }).join('')}
+            </div>
+          </div>
+          <div class="rt-x32-aescol">
+            <div class="rt-x32-subh">AES50 B PORT (STAGEBOX B / FOH LINK · 48 CH)</div>
+            <div class="rt-x32-outgrid">
+              ${blocks6.map((blk, bi) => {
+                const val = io.aes50B[bi] ?? (bi < 2 ? 16 + bi : bi);
+                return `<button type="button" class="rt-x32-obtn" data-x32blk="AES50B|${bi}|${blk}"><small>AES50-B ${blk}</small><b>${fmtSrc(X32_OUT_SOURCES[val] || 'Out 1–8')}</b></button>`;
+              }).join('')}
+            </div>
+          </div>
+        </div>
+      </section>`;
+  } else if (sub === 'card') {
+    const blocks4 = ['1-8', '9-16', '17-24', '25-32'];
+    const cards = ['X-USB', 'X-DANTE', 'X-LIVE', 'X-MADI'];
+    shell.innerHTML = `
+      <section class="rt-card cyan-b rt-io-top">
+        <div class="rt-head">
+          <div class="rt-title">
+            <b>EXPANSION CARD &amp; DANTE / USB OUTPUTS (32×32)</b>
+            <span>/config/routing/CARD/1-8..25-32 · Çok kanallı DAW kaydı, Dante ağı veya X-Live SD kart çıkış blokları</span>
+          </div>
+          <div class="rt-actions">
+            ${cards.map(c => `<button type="button" class="rt-btn ${cardLbl === c ? 'on' : ''}" data-x32card="${c}">${c}</button>`).join('')}
+          </div>
+        </div>
+        <div class="rt-x32-blkgrid">
+          ${blocks4.map((blk, bi) => {
+            const val = io.cardOut[bi] ?? bi;
+            return `
+              <button type="button" class="rt-x32-blk is-card" data-x32blk="CARD|${bi}|${blk}">
+                <small>${cardLbl} OUT ${blk}</small>
+                <b>${fmtSrc(X32_OUT_SOURCES[val] || 'Local 1–8')}</b>
+                <span>Dokun · Çıkış Bloğu Seç ▾</span>
+              </button>`;
+          }).join('')}
+        </div>
+        <div class="rt-x32-note">
+          🌐 <b>${cardLbl} Aktif:</b> Dante Controller veya DAW kullanırken saat senkronunu <b>Setup → SYSTEM SETUP → CLOCK SYNC</b> üzerinden <b>CARD / DANTE</b> veya <b>INT 48 kHz</b> olarak ayarlayabilirsiniz.
+        </div>
+      </section>`;
+  } else {
+    shell.innerHTML = `
+      <section class="rt-card cyan-b rt-io-top">
+        <div class="rt-head">
+          <div class="rt-title">
+            <b>ULTRANET P16 PERSONAL MONITOR OUTPUTS (1–16)</b>
+            <span>/outputs/p16/01..16/src &amp; pos · Müzisyen P16-M mikserlerine giden 16 kanalın kaynağı ve Tap noktası</span>
+          </div>
+        </div>
+        <div class="rt-p16-grid">
+          ${io.p16.map((item, pi) => `
+            <div class="rt-p16-row">
+              <span class="rt-p16-num">P16-${String(pi + 1).padStart(2, '0')}</span>
+              <button type="button" class="rt-p16-src" data-p16src="${pi}">${x32P16SrcLabel(item.src)} ▾</button>
+              <button type="button" class="rt-p16-tap" data-p16tap="${pi}">${X32_P16_TAPS[item.tap] || 'PRE-FD'}</button>
+            </div>`).join('')}
+        </div>
+      </section>`;
+  }
+
+  // Yüzer Dokunmatik Seçici Modal (Blok veya P16 Kaynağı)
+  if (x32PickModal) {
+    const m = x32PickModal;
+    let body = '';
+    if (m.kind === 'block') {
+      const list = m.section === 'IN' ? X32_IN_SOURCES : X32_OUT_SOURCES;
+      body = `<div class="rt-x32-mgrid">${list.map((s, vi) => `
+        <button type="button" class="rt-x32-mbtn ${m.curVal === vi ? 'on' : ''}" data-x32mpick="${vi}">${fmtSrc(s)}</button>`).join('')}</div>`;
+    } else {
+      const p16BusBtns = Array.from({ length: 16 }, (_, b) => `<button type="button" class="rt-x32-mbtn ${m.curVal === b + 1 ? 'on' : ''}" data-x32mpick="${b + 1}">BUS ${b + 1}</button>`).join('');
+      const p16ChBtns = Array.from({ length: 32 }, (_, ci) => {
+        const v = 27 + ci;
+        const nm = S.ch[ci] ? S.ch[ci].name : ('CH' + String(ci + 1).padStart(2, '0'));
+        return `<button type="button" class="rt-x32-mbtn ${m.curVal === v ? 'on' : ''}" data-x32mpick="${v}">CH${String(ci + 1).padStart(2, '0')} · ${nm}</button>`;
+      }).join('');
+      body = `
+        <div class="rt-x32-msub">MAIN &amp; BUS (1–16)</div>
+        <div class="rt-x32-mgrid">
+          <button type="button" class="rt-x32-mbtn ${m.curVal === 0 ? 'on' : ''}" data-x32mpick="0">✕ OFF</button>
+          <button type="button" class="rt-x32-mbtn ${m.curVal === 17 ? 'on' : ''}" data-x32mpick="17">MAIN L</button>
+          <button type="button" class="rt-x32-mbtn ${m.curVal === 18 ? 'on' : ''}" data-x32mpick="18">MAIN R</button>
+          ${p16BusBtns}
+        </div>
+        <div class="rt-x32-msub">DIRECT OUT CHANNELS (CH01–CH32)</div>
+        <div class="rt-x32-mgrid">${p16ChBtns}</div>`;
+    }
+    const mod = document.createElement('div');
+    mod.className = 'rt-x32-mback';
+    mod.id = 'rtX32Modal';
+    mod.innerHTML = `<div class="rt-x32-mwin"><div class="rt-x32-mhead"><b>${m.title}</b><button type="button" class="rt-btn" id="rtX32MClose">✕ KAPAT</button></div>${body}</div>`;
+    shell.appendChild(mod);
+  }
+
+  center.appendChild(shell);
+
+  $$('[data-x32card]', shell).forEach(b => b.onclick = () => {
+    io.cardType = b.dataset.x32card;
+    NG.renderRouting();
+  });
+  $$('[data-x32blk]', shell).forEach(b => b.onclick = () => {
+    const [section, idxStr, blk] = b.dataset.x32blk.split('|');
+    const idx = +idxStr;
+    const arr = section === 'IN' ? io.inBlocks : (section === 'AES50A' ? io.aes50A : (section === 'AES50B' ? io.aes50B : io.cardOut));
+    x32PickModal = { kind: 'block', section, idx, blk, title: `${section} · BLOCK ${blk}`, curVal: arr[idx] ?? 0 };
+    NG.renderRouting();
+  });
+  $$('[data-p16src]', shell).forEach(b => b.onclick = () => {
+    const pi = +b.dataset.p16src;
+    x32PickModal = { kind: 'p16', idx: pi, title: `ULTRANET P16-${String(pi + 1).padStart(2, '0')} SOURCE`, curVal: io.p16[pi].src };
+    NG.renderRouting();
+  });
+  $$('[data-p16tap]', shell).forEach(b => b.onclick = () => {
+    const pi = +b.dataset.p16tap;
+    io.p16[pi].tap = (io.p16[pi].tap + 1) % X32_P16_TAPS.length;
+    if (NG.MixerBridge && NG.MixerBridge.setX32P16Out) NG.MixerBridge.setX32P16Out(pi + 1, undefined, io.p16[pi].tap);
+    NG.renderRouting();
+  });
+  const mClose = $('#rtX32MClose', shell);
+  if (mClose) mClose.onclick = () => { x32PickModal = null; NG.renderRouting(); };
+  const mBack = $('#rtX32Modal', shell);
+  if (mBack) mBack.onclick = e => { if (e.target === mBack) { x32PickModal = null; NG.renderRouting(); } };
+  $$('[data-x32mpick]', shell).forEach(b => b.onclick = () => {
+    const v = +b.dataset.x32mpick;
+    if (!x32PickModal) return;
+    if (x32PickModal.kind === 'block') {
+      const { section, idx, blk } = x32PickModal;
+      const arr = section === 'IN' ? io.inBlocks : (section === 'AES50A' ? io.aes50A : (section === 'AES50B' ? io.aes50B : io.cardOut));
+      arr[idx] = v;
+      if (NG.MixerBridge && NG.MixerBridge.setX32RoutingBlock) NG.MixerBridge.setX32RoutingBlock(section, blk, v);
+    } else {
+      const pi = x32PickModal.idx;
+      io.p16[pi].src = v;
+      if (NG.MixerBridge && NG.MixerBridge.setX32P16Out) NG.MixerBridge.setX32P16Out(pi + 1, v, undefined);
+    }
+    x32PickModal = null;
+    NG.renderRouting();
+  });
+}
+
 function renderIoScreen(center) {
+  if (S.mixer === 'x32') { renderX32IoScreen(center); return; }
   const mixerLabels = {
     xr18: ['XR18 · LOCAL XLR (1–16) & AUX', 'XR18 · USB 2.0 RETURN (1–18)'],
     x32:  ['X32 · LOCAL / AES50-A (1–32)', 'X32 · CARD / USB RETURN (1–32)'],
@@ -496,7 +759,7 @@ function renderGroupsScreen(center) {
 
       <div class="rt-quick-bar">
         <span class="rt-quick-lbl">HIZLI ATAMA SEÇ:</span>
-        ${[0, 1, 2, 3].map(k => {
+        ${Array.from({ length: isDca ? (G.dcaNames ? G.dcaNames.length : 4) : (G.mgNames ? G.mgNames.length : 4) }, (_, k) => k).map(k => {
           const cnt = S.ch.filter(c => (isDca ? c.dca : c.mg)[k]).length;
           return `
           <button class="rt-qbtn ${qIdx === k ? (isDca ? 'on-dca' : 'on-mg') : ''}" data-qidx="${k}">
@@ -516,9 +779,12 @@ function renderGroupsScreen(center) {
 
   wireSaveAndBack(center);
   const grid = $('#rtGrpGrid', center);
+  const grpCount = isDca ? (G.dcaNames ? G.dcaNames.length : 4) : (G.mgNames ? G.mgNames.length : 4);
+  const grpList = Array.from({ length: grpCount }, (_, k) => k);
 
   S.ch.forEach((c, i) => {
     const arr = isDca ? c.dca : c.mg;
+    while (arr.length < grpCount) arr.push(0);
     const isHit = qIdx >= 0 && !!arr[qIdx];
     const row = document.createElement('div');
     row.className = 'rt-grp-row'
@@ -527,15 +793,16 @@ function renderGroupsScreen(center) {
     row.style.setProperty('--sc', c.color || '#1ec8ff');
     row.innerHTML = `
       <div class="rt-io-ch"><b>${chCode(i)}</b><span>${c.icon ? c.icon + ' ' : ''}${c.name}</span></div>
-      <div class="rt-grp-btns">
-        ${[0, 1, 2, 3].map(k => `<button class="rt-gbtn ${arr[k] ? (isDca ? 'on-dca' : 'on-mg') : ''}" data-k="${k}">${k + 1}</button>`).join('')}
+      <div class="rt-grp-btns${grpCount > 4 ? ' many' : ''}">
+        ${grpList.map(k => `<button class="rt-gbtn ${arr[k] ? (isDca ? 'on-dca' : 'on-mg') : ''}" data-k="${k}">${k + 1}</button>`).join('')}
       </div>`;
 
     if (qIdx >= 0) {
       row.onclick = e => {
         if (e.target.closest('.rt-gbtn')) return;
         arr[qIdx] ^= 1;
-        if (!isDca && NG.MixerBridge) NG.MixerBridge.setChMuteGroups(i, c.mg);
+        if (isDca && NG.MixerBridge && NG.MixerBridge.setChDcaGroups) NG.MixerBridge.setChDcaGroups(i, c.dca);
+        else if (!isDca && NG.MixerBridge) NG.MixerBridge.setChMuteGroups(i, c.mg);
         NG.renderRouting();
         if (NG.renderAll) NG.renderAll();
       };
@@ -544,7 +811,8 @@ function renderGroupsScreen(center) {
     $$('.rt-gbtn', row).forEach(b => b.onclick = e => {
       e.stopPropagation();
       arr[+b.dataset.k] ^= 1;
-      if (!isDca && NG.MixerBridge) NG.MixerBridge.setChMuteGroups(i, c.mg);
+      if (isDca && NG.MixerBridge && NG.MixerBridge.setChDcaGroups) NG.MixerBridge.setChDcaGroups(i, c.dca);
+      else if (!isDca && NG.MixerBridge) NG.MixerBridge.setChMuteGroups(i, c.mg);
       NG.renderRouting();
       if (NG.renderAll) NG.renderAll();
     });

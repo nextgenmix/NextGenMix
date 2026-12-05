@@ -172,28 +172,27 @@ function getLayerFaderIds() {
   if (activeLayer === 'c1' || activeLayer === 'c2' || activeLayer === 'c3') {
     return S.custom[activeLayer];
   }
+  const caps = NG.getMixerCaps ? NG.getMixerCaps() : { buses: 6, dcas: 4, mgs: 4 };
   if (activeLayer === 'mix') {
-    // Aktif mikser sürücüsüne göre ana çıkış faderları (XR18: Bus 1–6 + LR)
     const drv = NG.MixerBridge && NG.MixerBridge.getDriver ? NG.MixerBridge.getDriver() : null;
     if (drv && Array.isArray(drv.mixLayerIds)) return drv.mixLayerIds;
-    return ['bus:0', 'bus:1', 'bus:2', 'bus:3', 'bus:4', 'bus:5', 'main'];
+    return Array.from({ length: caps.buses }, (_, i) => 'bus:' + i).concat(['main']);
   }
   if (activeLayer === 'fx') {
-    // Önce FX Return'ler (FX1..4 RET), sonra FX Send'ler (FX1..4 SEND)
     return ['fx:0', 'fx:1', 'fx:2', 'fx:3', 'fxsend:0', 'fxsend:1', 'fxsend:2', 'fxsend:3'];
   }
   if (activeLayer === 'mg') {
-    return ['mg:0', 'mg:1', 'mg:2', 'mg:3'];
+    return Array.from({ length: caps.mgs }, (_, i) => 'mg:' + i);
   }
   if (activeLayer === 'dca') {
-    if (G.dcaSpill >= 0 && G.dcaSpill < 4) {
+    if (G.dcaSpill >= 0 && G.dcaSpill < caps.dcas) {
       const members = [];
       S.ch.forEach((c, idx) => {
         if (c.dca && c.dca[G.dcaSpill] && (!acc || acc.canChannel(idx))) members.push('ch:' + idx);
       });
       return ['dca:' + G.dcaSpill, ...members];
     }
-    return ['dca:0', 'dca:1', 'dca:2', 'dca:3'];
+    return Array.from({ length: caps.dcas }, (_, i) => 'dca:' + i);
   }
   const allCh = S.ch.map((_, i) => 'ch:' + i);
   if (acc && !acc.isAdmin()) {
@@ -276,7 +275,7 @@ NG.buildStrips = function() {
       ticks += `<div class="tk${d === 0 ? ' z' : ''}" style="top:${topCss(dbToT(d))}">${d === 0 ? '<b>0dB</b>' : ''}</div>`;
     });
 
-    const stripCode = (meta.kind === 'ch' && meta.chIdx >= 16) ? 'AUX IN' : meta.code;
+    const stripCode = (meta.kind === 'ch') ? chCode(meta.chIdx) : meta.code;
     const isDcaStrip = meta.kind === 'dca';
     const botBtnHtml = isDcaStrip
       ? `<div class="dca-bot-row"><button class="pafl spill-btn${G.dcaSpill === meta.dcaIdx ? ' on' : ''}" title="Bu DCA grubuna bağlı kanalları yanına aç">SPILL</button><button class="pafl grp-edit-btn" title="Bu DCA grubunun kanallarını düzenle">⚙ DÜZ</button></div>`
@@ -467,150 +466,155 @@ function bindFader(track, getDb, setDb, onDown) {
   });
 }
 
+function rebuildMixRail() {
+  const rail = $('#mixRail');
+  if (!rail) return;
+  rail.innerHTML = '';
+  const caps = NG.getMixerCaps ? NG.getMixerCaps() : { buses: 6 };
+  const addDiv = () => {
+    const d = document.createElement('div');
+    d.className = 'mr-div';
+    rail.appendChild(d);
+  };
+  const mkBtn = (label, cls, mt, onClick, onDbl) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'mr-btn ' + cls;
+    b.textContent = label;
+    b.dataset.mt = mt;
+    if (mt === 'main') b.id = 'mainSel';
+    b.onclick = onClick;
+    if (onDbl) b.ondblclick = onDbl;
+    rail.appendChild(b);
+    return b;
+  };
+
+  // 1) MAIN LR
+  mkBtn('LR', 'main on', 'main', () => {
+    G.mTarget = 'main';
+    G.sendsFdr = false;
+    if (S.screen !== 'processing') {
+      S.layer = 'inputs';
+      G.dcaSpill = -1;
+      $$('#railBot [data-layer]').forEach(x => x.classList.toggle('on', x.dataset.layer === 'inputs'));
+      NG.setScreen('processing');
+      NG.buildStrips();
+    }
+    selectTarget('main', 0);
+  });
+
+  addDiv();
+
+  // 2) BUS 1–N (XR18: 6 Bus · X32: 16 Bus)
+  for (let i = 0; i < caps.buses; i++) {
+    const mt = 'bus' + i;
+    mkBtn('BUS ' + (i + 1), 'bus', mt, () => {
+      if (S.screen !== 'processing') {
+        G.mTarget = mt;
+        G.lastSendTarget = mt;
+        G.sendsFdr = true;
+        NG.setScreen('processing');
+        openActiveMasterDsp();
+        return;
+      }
+      if (G.mTarget === mt) {
+        G.mTarget = 'main';
+        G.sendsFdr = false;
+      } else {
+        G.mTarget = mt;
+        G.lastSendTarget = mt;
+        G.sendsFdr = true;
+      }
+      openActiveMasterDsp();
+    });
+  }
+
+  addDiv();
+
+  // 3) FX 1–4 SEND
+  for (let i = 0; i < 4; i++) {
+    const mt = 'fx' + i;
+    mkBtn('FX' + (i + 1) + ' SND', 'fx', mt, () => {
+      if (S.screen === 'fx') {
+        S.fxSel = i;
+        G.mTarget = mt;
+        G.lastSendTarget = mt;
+        G.sendsFdr = true;
+        if (NG.renderFx) NG.renderFx();
+        renderMaster();
+        return;
+      }
+      if (S.screen !== 'processing') {
+        G.mTarget = mt;
+        G.lastSendTarget = mt;
+        G.sendsFdr = true;
+        NG.setScreen('processing');
+        renderMaster();
+        renderStrips();
+        renderSends();
+        return;
+      }
+      if (G.mTarget === mt) {
+        G.mTarget = 'main';
+        G.sendsFdr = false;
+      } else {
+        G.mTarget = mt;
+        G.lastSendTarget = mt;
+        G.sendsFdr = true;
+      }
+      renderMaster();
+      renderStrips();
+      renderSends();
+    }, e => {
+      e.stopPropagation();
+      S.fxSel = i;
+      NG.setScreen('fx');
+    });
+  }
+
+  addDiv();
+
+  // 4) FX 1–4 RETURN
+  for (let i = 0; i < 4; i++) {
+    const mt = 'fxret' + i;
+    mkBtn('FX' + (i + 1) + ' RET', 'fxret', mt, () => {
+      if (S.screen === 'fx') {
+        S.fxSel = i;
+        G.mTarget = mt;
+        G.sendsFdr = false;
+        if (NG.renderFx) NG.renderFx();
+        renderMaster();
+        return;
+      }
+      if (S.screen !== 'processing') {
+        G.mTarget = mt;
+        G.sendsFdr = false;
+        NG.setScreen('processing');
+        openActiveMasterDsp();
+        return;
+      }
+      if (G.mTarget === mt) {
+        G.mTarget = 'main';
+        G.sendsFdr = false;
+      } else {
+        G.mTarget = mt;
+        G.sendsFdr = false;
+      }
+      openActiveMasterDsp();
+    }, e => {
+      e.stopPropagation();
+      S.fxSel = i;
+      NG.setScreen('fx');
+    });
+  }
+}
+NG.rebuildMixRail = rebuildMixRail;
+
 function buildStatic() {
   [[10, '+10'], [5, '+5'], [0, '0dB'], [-5, '-5'], [-10, '-10'], [-20, '-20'], [-40, '-40'], [-100, '-∞']].forEach(([d, l]) => {
     const s = document.createElement('span'); s.textContent = l; if (d === 0) s.className = 'z'; s.style.top = topCss(dbToT(d)); $('#mScale').appendChild(s);
   });
-  const rail = $('#mixRail');
-  if (rail) {
-    rail.innerHTML = '';
-    const addDiv = () => {
-      const d = document.createElement('div');
-      d.className = 'mr-div';
-      rail.appendChild(d);
-    };
-    const mkBtn = (label, cls, mt, onClick, onDbl) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'mr-btn ' + cls;
-      b.textContent = label;
-      b.dataset.mt = mt;
-      if (mt === 'main') b.id = 'mainSel';
-      b.onclick = onClick;
-      if (onDbl) b.ondblclick = onDbl;
-      rail.appendChild(b);
-      return b;
-    };
-
-    // 1) MAIN LR
-    mkBtn('LR', 'main on', 'main', () => {
-      G.mTarget = 'main';
-      G.sendsFdr = false;
-      if (S.screen !== 'processing') {
-        S.layer = 'inputs';
-        G.dcaSpill = -1;
-        $$('#railBot [data-layer]').forEach(x => x.classList.toggle('on', x.dataset.layer === 'inputs'));
-        NG.setScreen('processing');
-        NG.buildStrips();
-      }
-      selectTarget('main', 0);
-    });
-
-    addDiv();
-
-    // 2) BUS 1–6 (Sends on Fader + Bus Master & DSP)
-    for (let i = 0; i < 6; i++) {
-      const mt = 'bus' + i;
-      mkBtn('BUS ' + (i + 1), 'bus', mt, () => {
-        if (S.screen !== 'processing') {
-          G.mTarget = mt;
-          G.lastSendTarget = mt;
-          G.sendsFdr = true;
-          NG.setScreen('processing');
-          openActiveMasterDsp();
-          return;
-        }
-        if (G.mTarget === mt) {
-          G.mTarget = 'main';
-          G.sendsFdr = false;
-        } else {
-          G.mTarget = mt;
-          G.lastSendTarget = mt;
-          G.sendsFdr = true;
-        }
-        openActiveMasterDsp();
-      });
-    }
-
-    addDiv();
-
-    // 3) FX 1–4 SEND (Tek tık: SOF + FX Send Master Fader | Çift tık: FX Rack; üst DSP değişmez)
-    for (let i = 0; i < 4; i++) {
-      const mt = 'fx' + i;
-      mkBtn('FX' + (i + 1) + ' SND', 'fx', mt, () => {
-        if (S.screen === 'fx') {
-          S.fxSel = i;
-          G.mTarget = mt;
-          G.lastSendTarget = mt;
-          G.sendsFdr = true;
-          if (NG.renderFx) NG.renderFx();
-          renderMaster();
-          return;
-        }
-        if (S.screen !== 'processing') {
-          G.mTarget = mt;
-          G.lastSendTarget = mt;
-          G.sendsFdr = true;
-          NG.setScreen('processing');
-          renderMaster();
-          renderStrips();
-          renderSends();
-          return;
-        }
-        if (G.mTarget === mt) {
-          G.mTarget = 'main';
-          G.sendsFdr = false;
-        } else {
-          G.mTarget = mt;
-          G.lastSendTarget = mt;
-          G.sendsFdr = true;
-        }
-        renderMaster();
-        renderStrips();
-        renderSends();
-      }, e => {
-        e.stopPropagation();
-        S.fxSel = i;
-        NG.setScreen('fx');
-      });
-    }
-
-    addDiv();
-
-    // 4) FX 1–4 RETURN (Tek tık: FX Ret Master & PEQ/Bus Sends | Çift tık: FX Rack)
-    for (let i = 0; i < 4; i++) {
-      const mt = 'fxret' + i;
-      mkBtn('FX' + (i + 1) + ' RET', 'fxret', mt, () => {
-        if (S.screen === 'fx') {
-          S.fxSel = i;
-          G.mTarget = mt;
-          G.sendsFdr = false;
-          if (NG.renderFx) NG.renderFx();
-          renderMaster();
-          return;
-        }
-        if (S.screen !== 'processing') {
-          G.mTarget = mt;
-          G.sendsFdr = false;
-          NG.setScreen('processing');
-          openActiveMasterDsp();
-          return;
-        }
-        if (G.mTarget === mt) {
-          G.mTarget = 'main';
-          G.sendsFdr = false;
-        } else {
-          G.mTarget = mt;
-          G.sendsFdr = false;
-        }
-        openActiveMasterDsp();
-      }, e => {
-        e.stopPropagation();
-        S.fxSel = i;
-        NG.setScreen('fx');
-      });
-    }
-  }
+  rebuildMixRail();
   const mPaflBtn = $('#mPafl');
   const mPaflPhBtn = $('#mPaflPh');
   const toggleMainPafl = e => {
@@ -920,9 +924,18 @@ function buildStatic() {
     const b = document.createElement('button'); b.textContent = l; b.dataset.m = v; b.onclick = () => { cur().gate.mode = v; if (NG.MixerBridge) NG.MixerBridge.setGate(S.sel, { mode: v }, true); NG.renderAll(); }; $('#gateModes').appendChild(b);
   });
 
-  const br = $('#busRows'), fr = $('#fxRows');
-  for (let k = 0; k < 6; k++) br.appendChild(sendRow('bus', k));
-  for (let k = 0; k < 4; k++) fr.appendChild(sendRow('fx', k));
+  const rebuildSendsPanel = () => {
+    const br = $('#busRows'), fr = $('#fxRows');
+    if (!br || !fr) return;
+    br.innerHTML = '';
+    fr.innerHTML = '';
+    const busN = NG.getMixerCaps ? NG.getMixerCaps().buses : 6;
+    for (let k = 0; k < busN; k++) br.appendChild(sendRow('bus', k));
+    for (let k = 0; k < 4; k++) fr.appendChild(sendRow('fx', k));
+    br.style.overflowY = busN > 6 ? 'auto' : '';
+  };
+  NG.rebuildSendsPanel = rebuildSendsPanel;
+  rebuildSendsPanel();
   const sofInSends = $('#sendsSofBtn');
   if (sofInSends) sofInSends.onclick = () => {
     if (!isSofTarget(G.mTarget)) {
@@ -992,8 +1005,9 @@ function sendRow(kind, k) {
   const tapOpts = kind === 'bus' ? (NG.TAPS || ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD', 'SUBGRP'])
                                  : (NG.FX_TAPS || ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD']);
   const dotsHtml = tapOpts.map((_, idx) => `<i data-d="${idx}"></i>`).join('');
+  const busLbl = (S.buses && S.buses[k] && S.buses[k].name) ? S.buses[k].name : (BUS_NAMES[k] || ('MIX BUS ' + (k + 1)));
   const titleHtml = kind === 'bus'
-    ? `<span>BUS ${k + 1}<i class="s-link-tag hidden">ST</i></span><small>${BUS_NAMES[k]}</small>`
+    ? `<span>BUS ${k + 1}<i class="s-link-tag hidden">ST</i></span><small>${busLbl}</small>`
     : `<span>FX ${k + 1}</span><small>${FX_NAMES[k][0]}</small>`;
 
   r.innerHTML = `<button type="button" class="nm" title="Sends on Fader hedefi seç">${titleHtml}</button>`
@@ -1333,7 +1347,8 @@ function openScPickModal(cfg) {
   };
 
   if (cfg.dynamicKey) {
-    const chCards = Array.from({ length: 16 }, (_, i) => {
+    const caps = NG.getMixerCaps ? NG.getMixerCaps() : { monoCh: 16, buses: 6 };
+    const chCards = Array.from({ length: caps.monoCh }, (_, i) => {
       const code = 'CH' + String(i + 1).padStart(2, '0');
       const ch = S.ch[i];
       const nm = (ch && ch.name) ? ch.name : code;
@@ -1342,9 +1357,10 @@ function openScPickModal(cfg) {
         <b>${code}</b><span>${esc(nm)}</span>
       </button>`;
     }).join('');
-    const busCards = Array.from({ length: 6 }, (_, b) => {
+    const busCards = Array.from({ length: caps.buses }, (_, b) => {
       const code = 'BUS' + (b + 1);
-      const nm = BUS_NAMES[b] || ('BUS ' + (b + 1));
+      const bo = S.buses && S.buses[b];
+      const nm = (bo && bo.name) ? bo.name : (BUS_NAMES[b] || ('BUS ' + (b + 1)));
       return `<button type="button" class="scpk-bus${curVal === code ? ' on' : ''}" data-v="${code}">
         <b>BUS ${b + 1}</b><span>${esc(nm)}</span>
       </button>`;
@@ -1355,16 +1371,16 @@ function openScPickModal(cfg) {
         <div class="scpk-head">
           <div>
             <b>🎯 ${cfg.title}</b>
-            <small>${esc(chTitle)} · 23 XR18 Sidechain / Key Kaynağı</small>
+            <small>${esc(chTitle)} · ${caps.monoCh + caps.buses + 1} Sidechain / Key Source</small>
           </div>
           <button type="button" class="scpk-x" id="scpkClose">✕</button>
         </div>
         <button type="button" class="scpk-self${curVal === 'SELF' ? ' on' : ''}" data-v="SELF">
           ● SELF — KENDİ KANAL SİNYALİ (${esc(chTitle)})
         </button>
-        <div class="scpk-sub">GİRİŞ KANALLARI (CH01 – CH16)</div>
+        <div class="scpk-sub">GİRİŞ KANALLARI (CH01 – CH${caps.monoCh})</div>
         <div class="scpk-chgrid">${chCards}</div>
-        <div class="scpk-sub">MONİTÖR / AUX BUS (BUS 1 – 6)</div>
+        <div class="scpk-sub">MONİTÖR / AUX BUS (BUS 1 – ${caps.buses})</div>
         <div class="scpk-busgrid">${busCards}</div>
       </div>`;
   } else {
@@ -1644,7 +1660,8 @@ function renderStrips() {
 
     if (meta.kind === 'ch') {
       const c = S.ch[meta.chIdx];
-      const isAux = meta.chIdx >= 16;
+      const monoN = NG.getMixerCaps ? NG.getMixerCaps().monoCh : 16;
+      const isAux = meta.chIdx >= monoN;
       if (gWrap) {
         gWrap.style.visibility = isAux ? 'hidden' : 'visible';
         gWrap.classList.toggle('on', !isAux && !!c.gate.on);
@@ -3106,11 +3123,18 @@ function selectMixer(id) {
   $('#ipIn').value = d.ip.split(' ')[0];
 
   if (d.id === 'demo') {
+    if (typeof NG.applyMixerLayout === 'function') NG.applyMixerLayout('xr18');
     if (NG.MixerBridge) NG.MixerBridge.connect('127.0.0.1', 10024, 'demo');
     $('#mStat').innerHTML = '<i class="led" style="background:var(--cy);box-shadow:0 0 6px var(--cy)"></i><span>Durum: <b>DEMO / OFFLINE</b> sanal motor aktif · Tarayıcı önizleme ve test hazır</span>';
   } else if (!d.ready) {
     $('#mStat').innerHTML = `<i class="led" style="background:var(--am);box-shadow:0 0 6px var(--am)"></i><span><b>${esc(d.name)}</b> sürücüsü XR18 stabil olduktan sonra eklenecek (protokol: <b>${esc(d.port)}</b>)</span>`;
   } else {
+    if (NG.MixerBridge) {
+      NG.MixerBridge.driverId = d.id;
+      NG.MixerBridge.port = d.portNum || (d.id === 'x32' ? 10023 : 10024);
+      if (typeof NG.MixerBridge._save === 'function') NG.MixerBridge._save();
+    }
+    if (typeof NG.applyMixerLayout === 'function') NG.applyMixerLayout(d.id);
     $('#mStat').innerHTML = `<i class="led"></i><span><b>${esc(d.name)}</b> seçildi · IP adresini doğrulayıp <b>BAĞLAN</b> butonuna dokunun</span>`;
   }
   updateTopMixerChip();
@@ -3705,6 +3729,13 @@ function syncBank() {
 }
 
 /* ---------------- Başlat ---------------- */
+if (NG.MixerBridge && typeof NG.MixerBridge._loadSaved === 'function') {
+  NG.MixerBridge._loadSaved();
+  const savedDrv = NG.MixerBridge.driverId;
+  if (savedDrv && savedDrv !== 'xr18' && typeof NG.applyMixerLayout === 'function') {
+    NG.applyMixerLayout(savedDrv, { silent: true });
+  }
+}
 buildStatic();
 NG.buildStrips();
 wireControls();
@@ -3712,6 +3743,7 @@ wireNav();
 const ammBtn = $('[data-view="automix"]', $('#railTop')) || $('#btnAutomix');
 if (ammBtn) ammBtn.onclick = () => setView('automix');
 wireModal();
+updateTopMixerChip();
 NG.renderAll();
 requestAnimationFrame(tick);
 

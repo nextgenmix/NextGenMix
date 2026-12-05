@@ -35,14 +35,14 @@ NG.MixerBridge = {
   meters: {
     live: false,
     lastMeterTs: 0,
-    ch: new Float32Array(18).fill(-90),
-    bus: new Float32Array(6).fill(-90),
+    ch: new Float32Array(40).fill(-90),
+    bus: new Float32Array(16).fill(-90),
     fx: new Float32Array(4).fill(-90),
     lr: new Float32Array(2).fill(-90),
     rta: new Float32Array(100).fill(-90),
-    gateGr: new Float32Array(16).fill(0),
-    compGr: new Float32Array(16).fill(0),
-    busCompGr: new Float32Array(6).fill(0),
+    gateGr: new Float32Array(32).fill(0),
+    compGr: new Float32Array(32).fill(0),
+    busCompGr: new Float32Array(16).fill(0),
     lrCompGr: 0,
     amixLive: false,
     amixGain: new Float32Array(16).fill(0)
@@ -204,7 +204,7 @@ NG.MixerBridge = {
       await new Promise(r => setTimeout(r, 450));
       return [
         { id: 'xr18', driverId: 'xr18', ip: this.host || '192.168.1.54', port: 10024, name: 'Behringer XR18 (Demo)', model: 'XR18', firmware: '1.22', simulated: true },
-        { id: 'x32',  driverId: 'x32',  ip: '192.168.1.60', port: 10023, name: 'X32 Compact (Yakında)', model: 'X32C', firmware: '4.09', simulated: true }
+        { id: 'x32',  driverId: 'x32',  ip: '192.168.1.60', port: 10023, name: 'Behringer X32 (Demo)', model: 'X32', firmware: '4.09', simulated: true }
       ];
     }
 
@@ -709,8 +709,13 @@ NG.MixerBridge = {
     this._execCmd(drv.cmdClearSolo());
   },
 
-  // Yazılımsal iDCA (XR18'de donanım DCA olmadığı için üye kanallara delta uygular)
+  // DCA (X32'de gerçek donanım DCA; XR18'de yazılımsal iDCA delta)
   setDcaFader(dcaIdx0, prevDb, newDb) {
+    const drv = this.getDriver();
+    if (drv && drv.hasHardwareDca && drv.cmdDcaFader) {
+      this._execCmd(drv.cmdDcaFader(dcaIdx0, newDb), { throttleKey: `dca:${dcaIdx0}` });
+      return;
+    }
     if (!NG.S || !NG.S.ch) return;
     const delta = newDb - prevDb;
     if (Math.abs(delta) < 0.01) return;
@@ -723,6 +728,11 @@ NG.MixerBridge = {
     });
   },
   setDcaMute(dcaIdx0, muted) {
+    const drv = this.getDriver();
+    if (drv && drv.hasHardwareDca && drv.cmdDcaMute) {
+      this._execCmd(drv.cmdDcaMute(dcaIdx0, !!muted));
+      return;
+    }
     if (!NG.S || !NG.S.ch) return;
     NG.S.ch.forEach((c, idx) => {
       if (c.dca && c.dca[dcaIdx0]) {
@@ -730,6 +740,10 @@ NG.MixerBridge = {
         this.setStripMute('ch', idx, c.mute);
       }
     });
+  },
+  setChDcaGroups(chIdx0, dcaArr) {
+    const drv = this.getDriver();
+    if (drv && drv.cmdChDcaMask) this._execCmd(drv.cmdChDcaMask(chIdx0, dcaArr));
   },
 
   // Phase 2/3 Processing metotları (Preamp / EQ / Gate / Comp / Sends / Automix / Link / Insert)
@@ -862,6 +876,10 @@ NG.MixerBridge = {
   /* ---------------- Phase 3: FX Rack, Routing, Snapshots, Oscillator, System ---------------- */
   setFxType(slotIdx0, typeId)       { const d = this.getDriver(); if (d && d.cmdFxType) this._execCmd(d.cmdFxType(slotIdx0, typeId)); },
   setFxInsertMode(slotIdx0, isIns)  { const d = this.getDriver(); if (d && d.cmdFxInsertMode) this._execCmd(d.cmdFxInsertMode(slotIdx0, !!isIns)); },
+  setFxSourceLR(slotIdx0, sL, sR)   { const d = this.getDriver(); if (d && d.cmdFxSourceLR) this._execCmd(d.cmdFxSourceLR(slotIdx0, sL, sR)); },
+  setX32RoutingBlock(sec, blk, val) { const d = this.getDriver(); if (d && d.cmdRoutingBlock) this._execCmd(d.cmdRoutingBlock(sec, blk, val)); },
+  setX32P16Out(p16Num, src, tap)    { const d = this.getDriver(); if (d && d.cmdP16Out) this._execCmd(d.cmdP16Out(p16Num, src, tap)); },
+  setX32ClockSource(srcIdx)         { const d = this.getDriver(); if (d && d.cmdClockSource) this._execCmd(d.cmdClockSource(srcIdx)); },
   setFxParam(slotIdx0, parIdx, norm){ const d = this.getDriver(); if (d && d.cmdFxParam) this._execCmd(d.cmdFxParam(slotIdx0, parIdx, norm), { throttleKey: `fxp:${slotIdx0}:${parIdx}` }); },
   setAllChannelsInputSource(isUsb)  {
     for (let i = 0; i < 16; i++) this.setInputSource(i, isUsb);

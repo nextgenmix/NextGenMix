@@ -33,7 +33,7 @@
 
   const CONSOLE_PROFILES = [
     { id: "xr18", label: "BEHRINGER XR18 / MR18", port: 10024, ready: true,  srList: ["48 kHz", "44.1 kHz"] },
-    { id: "x32",  label: "BEHRINGER X32 / M32",   port: 10023, ready: false, srList: ["48 kHz", "44.1 kHz"] },
+    { id: "x32",  label: "BEHRINGER X32 / M32",   port: 10023, ready: true,  srList: ["48 kHz", "44.1 kHz"] },
     { id: "qu24", label: "ALLEN & HEATH QU-24",   port: 51325, ready: false, srList: ["48 kHz"] },
     { id: "wing", label: "BEHRINGER WING",        port: 2223,  ready: false, srList: ["48 kHz", "44.1 kHz"] },
     { id: "demo", label: "OFFLINE DEMO (XR18)",   port: 10024, ready: true,  srList: ["48 kHz", "44.1 kHz"] }
@@ -653,6 +653,23 @@
             </div>
 
             ${consoleBarHtml}
+
+            ${activeProf.id === "x32" && S.x32Io ? `
+              <div class="st-x32-hwrow">
+                <div class="st-sublbl">X32 CLOCK SYNC (/config/sync/source)</div>
+                <div class="st-x32-pills">
+                  ${[["0", "INT"], ["1", "AES50 A"], ["2", "AES50 B"], ["3", "CARD / DANTE"]].map(([v, lbl]) => `
+                    <button class="${String(S.x32Io.clockSource || 0) === v ? "on" : ""}" data-stact="sys-x32-clock" data-val="${v}">${lbl}</button>
+                  `).join("")}
+                </div>
+                <div class="st-sublbl" style="margin-top:3px;">EXPANSION CARD (USB / DANTE / SD)</div>
+                <div class="st-x32-pills">
+                  ${["X-USB", "X-DANTE", "X-LIVE", "X-MADI"].map((c) => `
+                    <button class="${(S.x32Io.cardType || "X-USB") === c ? "on" : ""}" data-stact="sys-x32-card" data-val="${c}">${c}</button>
+                  `).join("")}
+                </div>
+              </div>
+            ` : ""}
 
             <div class="ng-meta-pair" style="margin-top:auto;">
               <div class="ng-meta-cell ok"><span>MOTOR</span><b>NextGen OS 1.0</b></div>
@@ -1624,9 +1641,14 @@
         sys.activeConsoleIndex = sys.consoleIndex % CONSOLE_PROFILES.length;
         sys.consoleModel = p.label;
         net.port = String(p.port);
-        if (NG.MixerBridge) NG.MixerBridge.driverId = p.id;
+        if (NG.MixerBridge) {
+          NG.MixerBridge.driverId = p.id;
+          NG.MixerBridge.port = p.port;
+          if (typeof NG.MixerBridge._save === "function") NG.MixerBridge._save();
+        }
+        if (typeof NG.applyMixerLayout === "function") NG.applyMixerLayout(p.id);
         const mn = $("mixname");
-        if (mn) mn.textContent = p.id === "demo" ? "DEMO" : p.id.toUpperCase();
+        if (mn) mn.textContent = p.id === "demo" ? "XR18 · DEMO" : (p.id.toUpperCase() + (NG.MixerBridge && NG.MixerBridge.mode === "udp" && NG.MixerBridge.connected ? " · CANLI" : " · DEMO"));
         saveSysPrefs({ ...sys, consoleIndex: sys.activeConsoleIndex });
         toast(`✓ Aktif mikser onaylandı: ${p.label}`);
         break;
@@ -1643,6 +1665,23 @@
           NG.MixerBridge.setSampleRate(val);
         }
         toast(`Sample Rate: ${val}`);
+        break;
+
+      case "sys-x32-clock":
+        if (S.x32Io) {
+          S.x32Io.clockSource = Number(val) || 0;
+          if (NG.MixerBridge && typeof NG.MixerBridge.setX32ClockSource === "function") {
+            NG.MixerBridge.setX32ClockSource(S.x32Io.clockSource);
+          }
+          toast(`Clock Sync: ${["INT", "AES50 A", "AES50 B", "CARD / DANTE"][S.x32Io.clockSource] || "INT"}`);
+        }
+        break;
+
+      case "sys-x32-card":
+        if (S.x32Io && val) {
+          S.x32Io.cardType = val;
+          toast(`Expansion Card: ${val}`);
+        }
         break;
 
       case "sys-awake":

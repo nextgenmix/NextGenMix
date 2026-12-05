@@ -306,6 +306,36 @@
   border: 1px solid rgba(255, 174, 43, 0.65);
   color: #ffd591;
 }
+.st-x32-hwrow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #060b12;
+  border: 1px solid #1d3247;
+}
+.st-x32-pills {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+.st-x32-pills button {
+  height: 25px;
+  border-radius: 4px;
+  background: #0b1420;
+  border: 1px solid #243a52;
+  color: #9bb4cc;
+  font-family: var(--mono);
+  font-size: 7.8px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.st-x32-pills button.on {
+  background: #082818;
+  border-color: var(--gr);
+  color: var(--gr);
+}
 
 .st-sys-rows { display: flex; flex-direction: column; gap: 5px; flex: 1; justify-content: space-between; }
 .st-sys-row {

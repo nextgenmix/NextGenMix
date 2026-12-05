@@ -20,8 +20,16 @@ NG.TAPS = ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD', 'SUBGRP'];
 NG.FX_TAPS = ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD'];
 NG.OUT_TAPS = ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD', 'POST-FD+M'];
 
+NG.getMixerCaps = function() {
+  const id = (NG.S && NG.S.mixer === 'x32') ? 'x32' : 'xr18';
+  if (id === 'x32') {
+    return { id: 'x32', monoCh: 32, auxCh: 8, totalCh: 40, buses: 16, fxSlots: 8, dcas: 8, mgs: 6, hasHwDca: true };
+  }
+  return { id: 'xr18', monoCh: 16, auxCh: 1, totalCh: 17, buses: 6, fxSlots: 4, dcas: 4, mgs: 4, hasHwDca: false };
+};
+
 NG.getDefaultName = function(kind, idx) {
-  if (kind === 'ch') return idx >= 16 ? 'AUX IN' : 'CH' + String(idx + 1).padStart(2, '0');
+  if (kind === 'ch') return NG.chCode(idx);
   if (kind === 'bus') return 'BUS ' + (idx + 1);
   if (kind === 'fxsend') return 'FX' + (idx + 1) + ' SEND';
   if (kind === 'fx' || kind === 'fxrtn') return 'FX' + (idx + 1) + ' RET';
@@ -122,13 +130,19 @@ NG.mkMainLr = function() {
 };
 
 NG.mkCh = function(i, o = {}) {
-  const isAux18 = i >= 16;
+  const caps = NG.getMixerCaps();
+  const monoN = caps.monoCh;
+  const busN = caps.buses;
+  const dcaN = caps.dcas;
+  const mgN = caps.mgs;
+  const isAux = i >= monoN;
+  const auxName = monoN === 16 ? 'AUX IN' : ('AUX ' + (i - monoN + 1));
   const ch = {
     kind: 'ch', idx: i,
-    name: isAux18 ? 'AUX IN' : ('CH' + String(i + 1).padStart(2, '0')), icon: '', color: null, db: 0, mute: false, pafl: false, lrAssign: true,
-    mg: [0, 0, 0, 0], dca: [0, 0, 0, 0], pan: 0, gain: 22 + (i % 5) * 2, trim: 0,
-    v48: false, phase: false, lc: true, lcFreq: 100, src: 'LOCAL XLR', link: false,
-    auxIn: isAux18, usbStereo: isAux18,
+    name: isAux ? auxName : ('CH' + String(i + 1).padStart(2, '0')), icon: '', color: null, db: 0, mute: false, pafl: false, lrAssign: true,
+    mg: Array(mgN).fill(0), dca: Array(dcaN).fill(0), pan: 0, gain: 22 + (i % 5) * 2, trim: 0,
+    v48: false, phase: false, lc: !isAux, lcFreq: 100, src: 'LOCAL XLR', link: false,
+    auxIn: isAux, usbStereo: isAux && monoN === 16,
     dlyOn: false, dlyMs: 14.5, insOn: false, insSlot: -1, amix: '', amixW: 0,
     gate: { on: false, mode: 'GATE', thr: -42, range: 24, att: 10, hold: 140, rel: 420, keyOn: true, keyFreq: 180, fltType: 'HPF', keySrc: 'SELF' },
     comp: { on: false, thr: -18, ratio: 3, makeup: 3.6, att: 30, rel: 160, hold: 181, mix: 100, knee: 'HARD', mode: 'COMP',
@@ -136,10 +150,15 @@ NG.mkCh = function(i, o = {}) {
     eq: { on: true, bands: [
       { n: '1·LF', on: true, f: 110, g: -3.5, q: 1.2 }, { n: '2·LM', on: true, f: 420, g: -5.2, q: 3.4 },
       { n: '3·HM', on: true, f: 3200, g: 4.2, q: 2.1 }, { n: '4·HF', on: true, f: 9500, g: 3.0, q: 0.9 }] },
-    sends: { bus: [], fx: [], busPan: [0, 0, 0] },
+    sends: { bus: [], fx: [], busPan: Array(Math.ceil(busN / 2)).fill(0) },
     _in: -40, _open: 1, _gr: 0, _lv: 0,
   };
-  for (let k = 0; k < 6; k++) ch.sends.bus.push({ on: [0, 1, 2, 4, 5].includes(k), db: [-2.5, -8, -5.5, -100, 0, -3.5][k], tap: ['PRE-EQ', 'PRE-EQ', 'PRE-FD', 'PRE-EQ', 'POST-FD', 'SUBGRP'][k] });
+  for (let k = 0; k < busN; k++) {
+    const defOn = k < 6 ? [0, 1, 2, 4, 5].includes(k) : false;
+    const defDb = k < 6 ? [-2.5, -8, -5.5, -100, 0, -3.5][k] : -100;
+    const defTap = k < 6 ? ['PRE-EQ', 'PRE-EQ', 'PRE-FD', 'PRE-EQ', 'POST-FD', 'SUBGRP'][k] : 'PRE-FD';
+    ch.sends.bus.push({ on: defOn, db: defDb, tap: defTap });
+  }
   for (let k = 0; k < 4; k++) ch.sends.fx.push({ on: k < 3, db: [-6, -12, -15.5, -100][k], tap: 'POST-FD' });
   return Object.assign(ch, o);
 };
@@ -158,6 +177,19 @@ NG.S = {
   },
   outTaps: ['POST-FD', 'POST-FD', 'POST-FD', 'POST-FD', 'POST-FD', 'POST-FD'],
   rt: { tab: 'custom', layer: 'c1', filter: 'all' },
+  x32Io: {
+    sub: 'inputs', // 'inputs' | 'aes50' | 'card' | 'p16'
+    cardType: 'X-USB', // 'X-USB' | 'X-DANTE' | 'X-LIVE' | 'X-MADI'
+    clockSource: 0, // 0=INT, 1=AES50 A, 2=AES50 B, 3=CARD / DANTE
+    inBlocks: [0, 1, 2, 3], // 0..3 Local 1-32, 4..9 AES50 A 1-48, 10..15 AES50 B 1-48, 16..19 Card/Dante 1-32
+    aes50A: [0, 1, 2, 3, 4, 5],
+    aes50B: [0, 1, 2, 3, 4, 5],
+    cardOut: [0, 1, 2, 3],
+    p16: Array.from({ length: 16 }, (_, i) => ({
+      src: i < 12 ? (27 + i) : (1 + (i - 12)), // X32 P16: Direct Out CH01..12, Bus 1..4
+      tap: 3 // PRE-FD
+    }))
+  },
   fxSel: 0,
   fxRack: [
     { id: 0, code: 'FX 1', xrTypeId: 0,  name: 'HALL REVERB',  sub: 'VOCAL HALL',   color: '#c97aff', kind: 'reverb', dual: false, active: true,  mute: false, main: 2.4, p1: 28, p2: 6800, p3: 85, damp: 45, lc: 140, width: 100, mode: 'SEND',   preset: 'VOCAL HALL',  insertA: '',      insertB: '' },
@@ -227,7 +259,11 @@ NG.cur = () => {
   if (t.kind === 'main') return NG.S.mainLr;
   return NG.S.ch[NG.S.sel] || NG.S.ch[0];
 };
-NG.chCode = i => i >= 16 ? 'AUX IN' : 'CH' + String(i + 1).padStart(2, '0');
+NG.chCode = i => {
+  const monoN = NG.getMixerCaps().monoCh;
+  if (i >= monoN) return monoN === 16 ? 'AUX IN' : ('AUX ' + (i - monoN + 1));
+  return 'CH' + String(i + 1).padStart(2, '0');
+};
 NG.getTargetCode = function(t) {
   const tgt = t || NG.S.selTarget || { kind: 'ch', idx: NG.S.sel };
   if (tgt.kind === 'bus') return 'BUS ' + (tgt.idx + 1);
@@ -238,6 +274,7 @@ NG.getTargetCode = function(t) {
 };
 NG.getTargetCaps = function(t) {
   const tgt = t || NG.S.selTarget || { kind: 'ch', idx: NG.S.sel };
+  const monoN = NG.getMixerCaps().monoCh;
   if (tgt.kind === 'bus') {
     return { overview: false, preamp: true, peq: true, eqBands: 6, gate: false, comp: true, sends: false, sendsBus: false, sendsFx: false, automix: false, insert: true, isOutput: true };
   }
@@ -247,7 +284,7 @@ NG.getTargetCaps = function(t) {
   if (tgt.kind === 'fx') {
     return { overview: false, preamp: true, peq: true, eqBands: 4, gate: false, comp: false, sends: true, sendsBus: true, sendsFx: false, automix: false, insert: false, isOutput: true };
   }
-  if (tgt.idx >= 16) {
+  if (tgt.idx >= monoN) {
     return { overview: true, preamp: true, peq: true, eqBands: 4, gate: false, comp: false, sends: true, sendsBus: true, sendsFx: true, automix: false, insert: false, isOutput: false };
   }
   return { overview: true, preamp: true, peq: true, eqBands: 4, gate: true, comp: true, sends: true, sendsBus: true, sendsFx: true, automix: true, insert: true, isOutput: false };
@@ -460,11 +497,130 @@ NG.getFaderMeta = function(id) {
 NG.getAllFaderIds = function() {
   const list = [];
   for (let i = 0; i < NG.S.ch.length; i++) list.push('ch:' + i);
-  for (let i = 0; i < 6; i++) list.push('bus:' + i);
+  const busLen = (NG.S.buses && NG.S.buses.length) || 6;
+  for (let i = 0; i < busLen; i++) list.push('bus:' + i);
   for (let i = 0; i < 4; i++) list.push('fxsend:' + i);
   for (let i = 0; i < 4; i++) list.push('fx:' + i);
   list.push('main');
   return list;
+};
+
+/* Aktif mikser sürücüsüne (XR18 17ch/6bus <-> X32 40ch/16bus/8DCA/6MG) göre dinamik ölçekleme */
+NG._layoutCache = Object.create(null);
+NG.applyMixerLayout = function(driverId, opts) {
+  const fam = (driverId === 'x32') ? 'x32' : 'xr18';
+  const prevFam = (NG.S.mixer === 'x32') ? 'x32' : 'xr18';
+  if (fam === prevFam) return;
+
+  // Önceki mikserin kanal/bus verisini hafızada sakla
+  NG._layoutCache[prevFam] = {
+    ch: NG.S.ch,
+    buses: NG.S.buses,
+    fxRack: NG.S.fxRack,
+    busDb: NG.G.busDb.slice(),
+    busMute: NG.G.busMute.slice(),
+    busPafl: NG.G.busPafl.slice(),
+    busLink: NG.G.busLink.slice(),
+    dcaDb: NG.G.dcaDb.slice(),
+    dcaMute: NG.G.dcaMute.slice(),
+    dcaNames: NG.G.dcaNames.slice(),
+    mgMute: NG.G.mgMute.slice(),
+    mgNames: NG.G.mgNames.slice()
+  };
+
+  NG.S.mixer = fam;
+  NG.S.showDriverId = fam;
+  const caps = NG.getMixerCaps();
+  const cached = NG._layoutCache[fam];
+
+  if (cached) {
+    NG.S.ch = cached.ch;
+    NG.S.buses = cached.buses;
+    if (Array.isArray(cached.fxRack)) NG.S.fxRack = cached.fxRack;
+    NG.G.busDb = cached.busDb;
+    NG.G.busMute = cached.busMute;
+    NG.G.busPafl = cached.busPafl;
+    NG.G.busLink = cached.busLink;
+    NG.G.dcaDb = cached.dcaDb;
+    NG.G.dcaMute = cached.dcaMute;
+    NG.G.dcaNames = cached.dcaNames;
+    NG.G.mgMute = cached.mgMute;
+    NG.G.mgNames = cached.mgNames;
+  } else {
+    // X32: 8 FX Slotu (FX 1–4 Send/Insert + L/R kaynak, FX 5–8 Insert-Only)
+    if (fam === 'x32') {
+      const base4 = NG.S.fxRack.slice(0, 4).map((sl, k) => Object.assign({}, sl, {
+        id: k, code: 'FX ' + (k + 1), insertOnly: false,
+        srcL: sl.mode === 'INSERT' ? 0 : (13 + k),
+        srcR: sl.mode === 'INSERT' ? 0 : (13 + k)
+      }));
+      const extra4 = [
+        { id: 4, code: 'FX 5', xrTypeId: 32, name: 'DUAL GEQ 31',  sub: '31-BAND A/B', color: '#ff9f1c', kind: 'geq', dual: true,  active: true, mute: false, main: 0,  p1: 0,  p2: 12000, p3: 100, damp: 0,  lc: 20, width: 100, mode: 'INSERT', insertOnly: true, preset: 'MONITOR CUT', insertA: 'bus:0', insertB: 'bus:1', geqSide: 'A', geqLink: false, geqRta: true },
+        { id: 5, code: 'FX 6', xrTypeId: 33, name: 'TRU EQ 31',    sub: 'STEREO GEQ',  color: '#ff9f1c', kind: 'geq', dual: false, active: true, mute: false, main: 0,  p1: 0,  p2: 12000, p3: 100, damp: 0,  lc: 20, width: 100, mode: 'INSERT', insertOnly: true, preset: 'FOH ROOM',    insertA: 'main',  insertB: '',      geqSide: 'A', geqLink: false, geqRta: true },
+        { id: 6, code: 'FX 7', xrTypeId: 40, name: 'FAIR COMP',    sub: 'TUBE COMP',   color: '#2ee673', kind: 'dyn', dual: true,  active: true, mute: false, main: -14,p1: 4,  p2: 8000,  p3: 100, damp: 35, lc: 60, width: 100, mode: 'INSERT', insertOnly: true, preset: 'VOCAL WARM',  insertA: 'ch:0',  insertB: 'ch:1' },
+        { id: 7, code: 'FX 8', xrTypeId: 42, name: 'ULTIMO 1176',  sub: 'FET LIMITER', color: '#ff3b47', kind: 'dyn', dual: false, active: true, mute: false, main: -16,p1: 6,  p2: 10000, p3: 100, damp: 20, lc: 80, width: 100, mode: 'INSERT', insertOnly: true, preset: 'DRUM PUNCH',  insertA: 'bus:4', insertB: '' }
+      ];
+      NG.S.fxRack = base4.concat(extra4);
+    } else {
+      NG.S.fxRack = NG.S.fxRack.slice(0, 4);
+    }
+    if (NG.S.fxSel >= NG.S.fxRack.length) NG.S.fxSel = 0;
+    // Yeni mikser düzenini oluştur (mevcut ilk 16 kanal ayarlarını koruyarak genişlet!)
+    const prevCh = NG.S.ch || [];
+    const nextCh = [];
+    for (let i = 0; i < caps.totalCh; i++) {
+      if (i < Math.min(16, prevCh.length) && i < caps.monoCh) {
+        const clone = Object.assign(NG.mkCh(i), prevCh[i], { idx: i, auxIn: false, usbStereo: false });
+        clone.mg = Array.from({ length: caps.mgs }, (_, k) => (prevCh[i].mg && prevCh[i].mg[k]) ? 1 : 0);
+        clone.dca = Array.from({ length: caps.dcas }, (_, k) => (prevCh[i].dca && prevCh[i].dca[k]) ? 1 : 0);
+        clone.sends = {
+          bus: Array.from({ length: caps.buses }, (_, k) => (prevCh[i].sends && prevCh[i].sends.bus[k])
+            ? Object.assign({}, prevCh[i].sends.bus[k])
+            : { on: false, db: -100, tap: 'PRE-FD' }),
+          fx: (prevCh[i].sends && prevCh[i].sends.fx) ? prevCh[i].sends.fx.map(s => Object.assign({}, s)) : [],
+          busPan: Array(Math.ceil(caps.buses / 2)).fill(0)
+        };
+        nextCh.push(clone);
+      } else {
+        const isAux = i >= caps.monoCh;
+        const c = NG.mkCh(i, isAux ? { icon: '🔌', color: '#c97aff', auxIn: true } : {});
+        nextCh.push(c);
+      }
+    }
+    NG.S.ch = nextCh;
+    NG.S.buses = Array.from({ length: caps.buses }, (_, bi) => NG.mkBus(bi));
+    NG.G.busDb = Array.from({ length: caps.buses }, (_, bi) => (bi < 6 ? [0, -2, -3, -4, 0, -2][bi] : 0));
+    NG.G.busMute = Array(caps.buses).fill(false);
+    NG.G.busPafl = Array(caps.buses).fill(false);
+    NG.G.busLink = Array(Math.ceil(caps.buses / 2)).fill(false);
+    NG.G.dcaDb = Array(caps.dcas).fill(0);
+    NG.G.dcaMute = Array(caps.dcas).fill(false);
+    NG.G.dcaNames = Array.from({ length: caps.dcas }, (_, k) => (NG.G.dcaNames[k] || ('DCA ' + (k + 1))));
+    NG.G.mgMute = Array(caps.mgs).fill(false);
+    NG.G.mgNames = Array.from({ length: caps.mgs }, (_, k) => ('MUTE GRP ' + (k + 1)));
+    // FX Return bus send dizilerini de yeni bus sayısına göre uzat
+    if (Array.isArray(NG.S.fxRets)) {
+      NG.S.fxRets.forEach(fr => {
+        if (!fr.sends) fr.sends = { bus: [], fx: [], busPan: [] };
+        while (fr.sends.bus.length < caps.buses) fr.sends.bus.push({ on: false, db: -100, tap: 'POST-FD' });
+      });
+    }
+  }
+
+  NG.S.sel = 0;
+  NG.S.selTarget = { kind: 'ch', idx: 0 };
+  NG.G.mTarget = 'main';
+  NG.G.sendsFdr = false;
+  NG.G.dcaSpill = -1;
+
+  if (!opts || !opts.silent) {
+    if (typeof NG.rebuildMixRail === 'function') NG.rebuildMixRail();
+    if (typeof NG.rebuildSendsPanel === 'function') NG.rebuildSendsPanel();
+    if (typeof NG.buildStrips === 'function') NG.buildStrips();
+    if (typeof NG.renderAll === 'function') NG.renderAll();
+    if (NG.S.screen === 'fx' && typeof NG.renderFx === 'function') NG.renderFx();
+    if (NG.S.screen === 'routing' && typeof NG.renderRouting === 'function') NG.renderRouting();
+  }
 };
 
 NG.resolve = function(path) {

@@ -3028,6 +3028,12 @@ svg{display:block}
   font-size: 8.5px !important;
   letter-spacing: -0.2px;
 }
+#mixRail {
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+#mixRail::-webkit-scrollbar { display: none; }
+#mixRail .mr-btn { min-height: 24px; }
 
 /* =========================================================
    SIDECHAIN / KEY SOURCE & FILTER TYPE DOKUNMATİK MODAL (#scPickModal)

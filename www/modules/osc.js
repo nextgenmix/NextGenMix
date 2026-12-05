@@ -180,7 +180,7 @@ NG.Drivers = {
   _map: Object.create(null),
   profiles: [
     { id: 'xr18',  name: 'BEHRINGER XR18', sub: '18-Ch Digital Rack Mixer', defaultIp: '192.168.1.54', port: 10024, proto: 'OSC/UDP',  grp: 'bm',    short: 'XR18',  pic: 'XR18 / MR18', ready: true,  saved: true },
-    { id: 'x32',   name: 'X32 / M32',      sub: '40-Ch / 25-Bus Console',   defaultIp: '192.168.1.60', port: 10023, proto: 'OSC/UDP',  grp: 'bm',    short: 'X32',   pic: 'X32 / M32',   ready: false, saved: false },
+    { id: 'x32',   name: 'X32 / M32',      sub: '40-Ch / 25-Bus Console',   defaultIp: '192.168.1.60', port: 10023, proto: 'OSC/UDP',  grp: 'bm',    short: 'X32',   pic: 'X32 / M32',   ready: true,  saved: true },
     { id: 'wing',  name: 'BEHRINGER WING', sub: '48-Ch Stereo Console',     defaultIp: '192.168.1.62', port: 2223,  proto: 'OSC/UDP',  grp: 'bm',    short: 'WING',  pic: 'WING',        ready: false, saved: false },
     { id: 'flow8', name: 'BEHRINGER FLOW8',sub: '8-Ch Compact Mixer',       defaultIp: '192.168.1.64', port: 0,     proto: 'BLE/MIDI', grp: 'bm',    short: 'FLOW8', pic: 'FLOW 8',      ready: false, saved: false },
     { id: 'qu24',  name: 'A&H Qu-24',      sub: 'Chrome Edition · TCP/MIDI',defaultIp: '192.168.1.72', port: 51325, proto: 'TCP/MIDI', grp: 'ah',    short: 'Qu-24', pic: 'Qu-24',       ready: false, saved: true },

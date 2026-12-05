@@ -1,6 +1,6 @@
-# NextGen Mix — XR18 Dokunmatik Tablet Kontrol Uygulaması
+# NextGen Mix — Çoklu Dijital Mikser Dokunmatik Tablet Kontrol Uygulaması
 
-**Behringer XR18 / MR18** (ve ileride X32/M32, Wing, Flow8, Allen & Heath Qu-24/dLive) dijital mikserler için geliştirilen **Android Capacitor 6** tabanlı profesyonel dokunmatik kontrol uygulaması.
+**Behringer XR18 / MR18** ve **Behringer X32 / M32** (sıradaki: **Allen & Heath Qu-24**, Wing, Flow8, dLive) dijital mikserler için geliştirilen **Android Capacitor 6** tabanlı profesyonel dokunmatik kontrol uygulaması.
 
 ---
 
@@ -9,18 +9,19 @@
 | Katman | Görev |
 |--------|-------|
 | **`www/`** | Dokunmatik HTML/CSS/JS arayüzü (`Processing`, `Routing`, `FX`, `Scenes`, `Tools`, `Setup`, `Access`) |
-| **`www/modules/state.js`** | Merkezi mikser durumu (16 mono kanal + 1 stereo `AUX IN`, çıkış DSP yapıları, Custom Layer `localStorage` kalıcılığı) |
+| **`www/modules/state.js`** | Merkezi mikser durumu & dinamik mikser ölçekleme motoru (`NG.getMixerCaps`, `NG.applyMixerLayout`: XR18 `17 CH / 6 Bus / 4 FX / 4 DCA` ↔ X32 `40 CH / 16 Bus / 8 FX / 8 DCA / 6 MG`), Custom Layer `localStorage` kalıcılığı |
 | **`www/modules/i18n.js`** | 5 dilli canlı çeviri motoru (**`EN` varsayılan**, `TR`, `DE`, `ES`, `FR`, `ngmix_lang`), pro-audio teknik kısaltmalarını uluslararası standartta korur |
 | **`www/modules/osc.js`** | Saf binary OSC encode/decode ve sürücü kayıt defteri (`NG.Drivers`) |
-| **`www/modules/drivers/xr18-driver.js`** | Behringer XR18 / MR18 tam çift yönlü OSC sürücüsü (4 segmentli fader eğrisi, 6 bantlı Output PEQ, 23 kaynaklı Gate/Comp Key, 40 FX, 64-Snapshot, Sample Rate, canlı metre/RTA/Automix çözücüsü) |
+| **`www/modules/drivers/xr18-driver.js`** | Behringer XR18 / MR18 tam çift yönlü UDP OSC (`10024`) sürücüsü (4 segmentli fader eğrisi, 6 bantlı Output PEQ, 23 kaynaklı Gate/Comp Key, 40 FX, 64-Snapshot, Sample Rate, canlı metre/RTA/Automix çözücüsü) |
+| **`www/modules/drivers/x32-driver.js`** | Behringer X32 / M32 tam çift yönlü UDP OSC (`10023`) sürücüsü (`32 CH + 8 Aux In`, `16 MixBus`, `/main/st`, `8 HW DCA`, `6 Mute Group`, `8 FX` + bağımsız `L/R` kaynak, `AES50 A/B` Stagebox, `Card/Dante`, `Ultranet P16`, Clock Sync `/config/sync/source`, `/meters/0` & `/meters/14`) |
 | **`www/modules/license.js`** | Çevrimdışı cihaz-kilitli **ECDSA P-256** lisans doğrulama (`NG.License`, Android `NativeLicense` & Web Crypto uyumlu) |
-| **`www/modules/mixer-bridge.js`** | `/xinfo` el sıkışma, lisans kilidi, UDP broadcast ağ tarama, Watchdog, 2 dalgalı sync, throttle, echo-guard, Kiosk/Yetki OSC kilidi ve canlı TX/RX trafik monitörü |
+| **`www/modules/mixer-bridge.js`** | `/xinfo` el sıkışma, lisans kilidi, UDP broadcast ağ tarama, Watchdog, 2 dalgalı sync, throttle, echo-guard, Kiosk/Yetki OSC kilidi, paket aralıklı `Push Show to Mixer` ve canlı TX/RX trafik monitörü |
 | **`android/.../MainActivity.java`** | `NativeUdp` (`DatagramSocket` RX/TX, broadcast tarama, `MulticastLock`, `KEEP_SCREEN_ON`) + `NativeLicense` (`ANDROID_ID`, Java `SHA256withECDSA`, `SharedPreferences`) |
 
-Tablet aynı Wi-Fi üzerindeki XR18'e **doğrudan UDP OSC (10024)** ile bağlanır; masaüstü aracı gerekmez:
+Tablet aynı Wi-Fi üzerindeki miksere **doğrudan UDP OSC (`10024` XR18 / `10023` X32)** ile bağlanır; masaüstü aracı gerekmez:
 
 ```text
-[ Android Tablet APK (NativeUdp + NativeLicense) ]  <--UDP OSC:10024-->  [ Behringer XR18 ]
+[ Android Tablet APK (NativeUdp + NativeLicense) ] <--UDP OSC:10024/10023--> [ XR18 / X32 ]
 ```
 
 Masaüstü tarayıcıda açıldığında `NativeUdp` bulunmadığı için uygulama otomatik **DEMO modda** çalışır.
@@ -36,12 +37,14 @@ Masaüstü tarayıcıda açıldığında `NativeUdp` bulunmadığı için uygula
 - **Simetrik Üst Menü & Eşit Fader Ufku**: Üst sekmeler ana çalışma alanının tam ortasında hizalıdır; `Processing`, `Routing → Custom Layer` ve `FX Rack` alt fader panelleri aynı yükseklikte (`~350 px`) hizalıdır.
 
 ### 2. Routing
-- **I/O PATCH**: `CH01–16` + tek stereo `AUX IN (17/18 ST)`, `AUX OUT 1–6` kalıcı tap seçici, `USB 18x18 SENDS`.
+- **I/O PATCH (XR18)**: `CH01–16` + tek stereo `AUX IN (17/18 ST)`, `AUX OUT 1–6` kalıcı tap seçici, `USB 18x18 SENDS`.
+- **I/O PATCH (X32 / M32 Pro)**: 4 sekmeli tam yönlendirme — **`INPUTS (1–32 CH)`** (`1:1 LOCAL` / `STAGEBOX AES50 A` / `CARD / DANTE` makrolu), **`STAGEBOX AES50 A/B`** (`S16/S32/DL16/DL32` 48+48 kanal blokları), **`CARD / DANTE`** (`X-USB | X-DANTE | X-LIVE | X-MADI` + 32 CH Card Out) ve **`ULTRANET P16 (1–16)`** (dokunmatik kaynak + Tap seçici).
 - **CUSTOM LAYER**: Sürükle-bırak fader dizilimi, sınırsız `＋ BLANK` ayırıcı ve `localStorage` kalıcılığı.
-- **DCA / MUTE GRP**: 17 kanallı hızlı atama matrisi.
+- **DCA / MUTE GRP**: XR18'de 17 kanallı (`4 DCA / 4 MG`), X32'de 40 kanallı (`8 DCA / 6 MG`) hızlı atama matrisi.
 
 ### 3. FX Rack (`www/modules/fx.js`)
-- **40 Gerçek XR18 Efekti** (`/fx/1..4/type`): Reverb (10), Delay & Mod (13), GEQ/TruEQ (4), Dynamics & Amp (13: LA-2A, 1176, Combinator, Precision Limiter, DeEsser, Guitar Amp vb.).
+- **40 Gerçek XR18 / X32 Efekti**: Reverb (10), Delay & Mod (13), GEQ/TruEQ (4), Dynamics & Amp (13: LA-2A, 1176, Combinator, Precision Limiter, DeEsser, Guitar Amp vb.).
+- **X32 8 FX Slotu (`FX 1–4 SND/INS | FX 5–8 INS L/R`)**: `FX 1–4` için bağımsız dokunmatik **`L / R`** Bus kaynak seçici (`/fx/1..4/source/l|r`) ve 4 banka kanal fader (`CH 1–8 .. 25–32`); `FX 5–8` için gerçek donanım **`INSERT ONLY (L/R)`** desteği + `1–16 | 17–32` kanal Insert banka seçici.
 - **23 Canlı 60fps Canvas Animasyon**, büyütülmüş fırçalanmış metal LED halkalı encoder'lar, belirgin gömülü `SELECT FX`, tek `⚙ FRONT PANEL` geçişi, `FX ACTIVE / FX MUTE / RESET` kısayolları ve **31 bant çizilebilir GEQ + canlı RTA** (`SIDE A/B` dokunmatik yüzer hedef penceresi, `LINK A=B`, `FLAT 0 dB`).
 - **Gerçek `SEND | INSERT` + Dual A/B Insert** dokunmatik hedef ızgarası ve yalnızca 4 tempo efektinde açılan koşullu **`⏱ TAP · BPM`**.
 
