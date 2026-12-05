@@ -174,7 +174,8 @@
       sampleRate: sys.sampleRate,
       keepAwake: sys.keepAwake,
       fineFader: sys.fineFader,
-      dblTapZero: sys.dblTapZero
+      dblTapZero: sys.dblTapZero,
+      layoutMode: sys.layoutMode || "auto"
     });
   }
 
@@ -215,6 +216,7 @@
       keepAwake: savedSys.keepAwake !== false,
       fineFader: Boolean(savedSys.fineFader),
       dblTapZero: savedSys.dblTapZero !== false,
+      layoutMode: ["auto", "tablet", "phone"].includes(savedSys.layoutMode) ? savedSys.layoutMode : "auto",
       firmware: "NG OS 1.0"
     },
     access: {
@@ -403,6 +405,7 @@
     if (typeof NG.renderAll === "function") NG.renderAll();
     updateTopAccessBadge();
     if (!allowDsp) renderKioskPanel();
+    if (NG.Mobile && typeof NG.Mobile.sync === "function") NG.Mobile.sync();
   }
 
   /* =========================================================
@@ -639,6 +642,14 @@
             </div>
 
             <div class="st-sys-rows">
+              <div class="st-sys-row">
+                <span>EKRAN DÜZENİ (TABLET / CEP TELEFONU MODU)</span>
+                <div style="display:flex;gap:3px;flex-shrink:0;">
+                  ${[["auto", "OTO"], ["tablet", "TABLET"], ["phone", "TELEFON"]].map(([k, lbl]) => `
+                    <button class="${(sys.layoutMode || "auto") === k ? "on" : ""}" style="min-width:52px;padding:0 6px;" data-stact="sys-layout" data-val="${k}">${lbl}</button>
+                  `).join("")}
+                </div>
+              </div>
               <div class="st-sys-row">
                 <span>EKRANI AÇIK TUT (UYKU MODUNU ENGELLE)</span>
                 <button class="${sys.keepAwake ? "on" : ""}" data-stact="sys-awake">${sys.keepAwake ? "✓ AÇIK" : "KAPALI"}</button>
@@ -1513,6 +1524,13 @@
       case "sys-dblzero":
         sys.dblTapZero = !sys.dblTapZero;
         saveSysPrefs(sys);
+        break;
+
+      case "sys-layout":
+        sys.layoutMode = val || "auto";
+        saveSysPrefs(sys);
+        if (NG.Mobile && typeof NG.Mobile.sync === "function") NG.Mobile.sync();
+        toast(`Ekran Düzeni: ${sys.layoutMode === "phone" ? "TELEFON" : (sys.layoutMode === "tablet" ? "TABLET" : "OTOMATİK")}`);
         break;
 
       case "sys-fullscreen":

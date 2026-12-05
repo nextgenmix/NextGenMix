@@ -1,5 +1,5 @@
 /* NextGen Mix — service worker (network-first, offline shell fallback) */
-const CACHE = 'ngmix-shell-v40';
+const CACHE = 'ngmix-shell-v42';
 const SHELL = [
   './',
   './index.html',
@@ -21,6 +21,8 @@ const SHELL = [
   './modules/tools.js',
   './modules/settings.css',
   './modules/settings.js',
+  './modules/mobile.css',
+  './modules/mobile.js',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png'

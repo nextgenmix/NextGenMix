@@ -60,6 +60,10 @@ Masaüstü tarayıcıda açıldığında `NativeUdp` bulunmadığı için uygula
 - **USER ACCESS (Kafe / Kiosk Yetki Sistemi)**: Çoklu `ADMIN / SENIOR / JUNIOR` profilleri (Ana Admin `1985` asla düşmez/silinmez), kullanıcı bazlı gizlenen ekranlar/DSP/kanallar, **`maxFaderDb` ses tavanı** (UI + OSC), ve DSP'siz sade **Kafe Kontrol Paneli** (`🎸 KONSER BİTİŞİ · AUX HARİÇ SUSTUR` çift onaylı makrosu).
 - **🔑 LİSANS**: Çevrimdışı cihaz-kilitli **ECDSA P-256** lisans aktivasyonu (`NGM-XXXX-XXXX` Cihaz Kodu → `NGM1-...` imzalı anahtar; DEMO her zaman açık, gerçek Android UDP bağlantısı lisanslı).
 
+### 7. Cep Telefonu Yatay Modu (`www/modules/mobile.js`, `mobile.css`)
+- Ekran boyutuna göre otomatik (`≤ 540px` yükseklik veya `≤ 940px` genişlik) ya da `Setup → SYSTEM SETUP → EKRAN DÜZENİ (OTO | TABLET | TELEFON)` ile manuel geçiş; tablet görünümüne (`1280×800`) dokunmaz.
+- **Tam Boy Fader ↔ Tam Boy DSP** (`🎛 DSP` / `🎚 FADER` + kanal adına dokunma), katlanabilir 2 sütunlu sağ **`MIX ▾`** çekmecesi ve telefona uyarlı kompakt Kafe Kiosk şeridi.
+
 ---
 
 ## Kurulum, Geliştirme & APK Derleme

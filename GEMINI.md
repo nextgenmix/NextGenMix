@@ -22,8 +22,9 @@ Bu dosya, **NextGen Mix** projesinde farklı bir bilgisayar veya yeni bir oturum
   - `www/modules/fx.js` & `fx.css`: A&H CQ/SQ stili 40 gerçek XR18 efektli FX Rack, 23 canlı Canvas animasyon, 31 bant çizilebilir GEQ+RTA, Dual A/B Insert yönlendirme, koşullu Tap Tempo.
   - `www/modules/scenes.js` & `scenes.css`: Evrensel yazılımsal Cue List (Crossfade, Auto-Follow, Undo, Show Süresi), Scenes, Recall Safe matrisi, 17 kanallı Channel Presets, JSON Export/Import ve XR18 64-Snapshot bankası.
   - `www/modules/tools.js` & `tools.css`: 64 bant RTA + 6 bant gerçek XR18 AFS (LR / BUS 1–6), Sig Gen (XR18 OSC / Tablet / İkisi + Sweep), Tören / Kafe Safe Player (yerel dosya + ağ URL + çoklu kanal oto-susturma + çift dokunma korumalı 18-CH Virtual Soundcheck `USB ↔ Analog`), 1 kHz Loopback Hat Testi & Kablo Pin Rehberi.
-  - `www/modules/settings.js` & `settings.css`: `SYSTEM SETUP` (`48 / 44.1 kHz`, tablet ergonomisi, çift onaylı Factory Init), `NETWORK & OSC` (canlı UDP tarama + canlı TX/RX OSC monitörü), `SHOW & BACKUP` (gerçek yerel yedek + tam JSON), `USER ACCESS` (Admin/Senior/Junior + Kafe Kiosk politikası) ve `LİSANS` (Cihaz Kodu + çevrimdışı ECDSA aktivasyon).
-  - `www/sw.js`: Service Worker önbellek sürümü (güncel: `ngmix-shell-v40`).
+  - `www/modules/settings.js` & `settings.css`: `SYSTEM SETUP` (`48 / 44.1 kHz`, tablet ergonomisi, `EKRAN DÜZENİ: OTO | TABLET | TELEFON`, çift onaylı Factory Init), `NETWORK & OSC` (canlı UDP tarama + canlı TX/RX OSC monitörü), `SHOW & BACKUP` (gerçek yerel yedek + tam JSON), `USER ACCESS` (Admin/Senior/Junior + Kafe Kiosk politikası) ve `LİSANS` (Cihaz Kodu + çevrimdışı ECDSA aktivasyon).
+  - `www/modules/mobile.js` & `mobile.css`: Cep telefonu yatay düzeni (`#app.is-phone`, `≤540px` yükseklik / `≤940px` genişlik otomatik veya manuel), Tam Boy Fader ↔ Tam Boy DSP geçişi (`#phonePaneBtn`), katlanabilir 2 sütunlu sağ `MIX ▾` çekmecesi (`#phoneMixBtn`) ve kompakt telefon Kafe/Kiosk görünümü.
+  - `www/sw.js`: Service Worker önbellek sürümü (güncel: `ngmix-shell-v42`).
   - `android/app/src/main/java/com/nextgenmix/controller/MainActivity.java`: Android `NativeUdp` + `NativeLicense` (`ANDROID_ID` → `NGM-XXXX-XXXX`, Java `SHA256withECDSA` + `raw64ToDer`, `SharedPreferences`) eklentileri.
   - `android/app/src/main/AndroidManifest.xml`: `sensorLandscape` yatay ekran kilidi + `usesCleartextTraffic="true"` yerel HTTP izni.
   - `android/gradle.properties`: Windows Türkçe yol karakterleri (`Masaüstü`) için `android.overridePathCheck=true` ayarı.
@@ -73,6 +74,7 @@ Bu dosya, **NextGen Mix** projesinde farklı bir bilgisayar veya yeni bir oturum
 - [x] **Tools**: 64 bant RTA + 6 bant XR18 AFS (LR / BUS 1–6), Sig Gen (XR18 OSC / Tablet / İkisi + Sweep), Tören/Kafe Safe Player (yerel + ağ URL, çift dokunma kilitli, çoklu kanal oto-susturma) + çift dokunma korumalı 18-CH Virtual Soundcheck (`USB ↔ Analog`), 1 kHz Loopback Hat Testi, `■ TEST / SES DURDUR`.
 - [x] **Setup / Access & Kafe Kiosk Sistemi**: Gerçek XR18 `48 / 44.1 kHz`, tablet ergonomisi (Keep Awake, Hassas Fader, Çift-Tık 0 dB, Tam Ekran), çift onaylı Factory Init, canlı UDP tarama + canlı TX/RX OSC Monitörü, gerçek yerel yedek + tam JSON Export/Import, çoklu kullanıcı Kiosk sistemi (ekran/DSP/kanal gizleme, `maxFaderDb` ses tavanı, çift onaylı `Konser Bitişi · AUX hariç sustur` makrosu).
 - [x] **Çevrimdışı Cihaz-Kilitli Lisans Sistemi & Android Beta Hazırlığı**: `MainActivity.java` `NativeLicense` (`ANDROID_ID` + ECDSA P-256), `modules/license.js`, `Setup → LİSANS`, `tools/license-gen/` yerel üretici, `sensorLandscape` + `usesCleartextTraffic`.
+- [x] **Cep Telefonu Yatay Modu (`mobile.js` / `mobile.css`)**: Otomatik + `OTO | TABLET | TELEFON` seçici, Tam Boy Fader ↔ Tam Boy DSP geçişi, katlanabilir `MIX ▾` çekmecesi (`844×390` ve `1280×800` doğrulandı).
 
 ---
 

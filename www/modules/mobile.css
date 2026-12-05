@@ -1,0 +1,398 @@
+/* =========================================================
+   NEXTGEN MIX · modules/mobile.css
+   Cep Telefonu Yatay Düzeni (#app.is-phone)
+   - Tablet (1280x800) tasarımına TEK PİKSEL dokunmaz (tüm kurallar #app.is-phone kapsamındadır!)
+   - Tam Boy Fader <-> Tam Boy DSP geçişi
+   - Katlanabilir Sağ MIX (LR / BUS 1-6 / FX) Çekmecesi
+   - Kompakt Üst Bar + Tüm Sekmelerde Dikey Kaydırma Güvenliği
+   ========================================================= */
+
+/* Masaüstü / Tablet modunda telefon butonları kesinlikle gizli */
+#app:not(.is-phone) #phonePaneBtn,
+#app:not(.is-phone) #phoneMixBtn,
+#app:not(.is-phone) #phoneMixBackdrop {
+  display: none !important;
+}
+
+/* ---------- 1) ÜST BAR (#topnav) ---------- */
+#app.is-phone {
+  --right-dock: 74px;
+}
+#app.is-phone.kiosk-nomaster {
+  --right-dock: 4px;
+}
+
+#app.is-phone #topnav {
+  left: 4px !important;
+  top: 4px !important;
+  right: 4px !important;
+  height: 36px !important;
+  gap: 4px !important;
+}
+#app.is-phone #mixchip {
+  width: 90px !important;
+  padding: 2px 5px !important;
+  border-radius: 7px !important;
+}
+#app.is-phone #mixchip .lg-row { gap: 3px !important; }
+#app.is-phone #mixchip .ng-wave { width: 18px !important; height: 11px !important; }
+#app.is-phone #mixchip .lg-txt { font-size: 9.5px !important; letter-spacing: 0.2px !important; }
+#app.is-phone #mixchip .mn-pill { height: 14px !important; font-size: 7.5px !important; padding: 0 3px !important; white-space: nowrap !important; overflow: hidden !important; }
+
+#app.is-phone #tabs {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  gap: 4px !important;
+  padding-right: 0 !important;
+  justify-content: flex-start !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  scrollbar-width: none;
+}
+#app.is-phone #tabs::-webkit-scrollbar { display: none; }
+#app.is-phone #tabs .tab {
+  flex: 0 0 auto !important;
+  min-width: 58px !important;
+  padding: 0 7px !important;
+  gap: 4px !important;
+  font-size: 9.5px !important;
+  border-radius: 6px !important;
+}
+#app.is-phone #tabs .tab svg {
+  width: 13px !important;
+  height: 13px !important;
+}
+
+/* Telefon DSP/FADER & MIX Çekmece Butonları */
+#app.is-phone .ph-btn {
+  flex: 0 0 auto;
+  height: 36px;
+  padding: 0 9px;
+  border-radius: 7px;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#app.is-phone .ph-pane-btn {
+  background: linear-gradient(180deg, #163d5c 0%, #0d263b 100%);
+  border: 1.5px solid var(--cy);
+  color: #e8f8ff;
+  box-shadow: 0 0 8px rgba(30, 200, 255, 0.25);
+}
+#app.is-phone .ph-pane-btn.in-dsp {
+  background: linear-gradient(180deg, #ffae2b 0%, #c97804 100%);
+  border-color: #ffd799;
+  color: #1f1000;
+  box-shadow: 0 0 10px rgba(255, 174, 43, 0.4);
+}
+#app.is-phone .ph-mix-btn {
+  min-width: 66px;
+  background: #0b1b2b;
+  border: 1.5px solid #2c557a;
+  color: var(--cy);
+}
+#app.is-phone .ph-mix-btn[data-mcls="bus"]   { background: #261905; border-color: var(--am); color: var(--am); }
+#app.is-phone .ph-mix-btn[data-mcls="fx"]    { background: #20102e; border-color: var(--pu); color: var(--pu); }
+#app.is-phone .ph-mix-btn[data-mcls="fxret"] { background: #28102d; border-color: #ea6bff; color: #ea6bff; }
+#app.is-phone .ph-mix-btn.open {
+  box-shadow: 0 0 10px rgba(56, 214, 255, 0.45);
+  border-color: #fff;
+}
+
+/* ---------- 2) SAĞ MASTER SÜTUNU + KATLANABİLİR MIX ÇEKMECESİ ---------- */
+#app.is-phone #masterTop {
+  right: 4px !important;
+  top: 44px !important;
+  width: 66px !important;
+  height: 92px !important;
+  min-height: 0 !important;
+  max-height: 92px !important;
+  bottom: auto !important;
+  padding: 3px !important;
+  gap: 2px !important;
+  overflow: hidden !important;
+}
+#app.is-phone #masterTop .mm-head { flex: 0 0 14px !important; }
+#app.is-phone #masterTop .mm-body { flex: 1 1 0 !important; min-height: 0 !important; overflow: hidden !important; }
+#app.is-phone #masterTop .mm-src,
+#app.is-phone #masterTop .mm-clip { font-size: 7px !important; padding: 0 3px !important; }
+#app.is-phone #masterTop .mm-scale { display: none !important; }
+#app.is-phone #masterTop .mm-col em { font-size: 7px !important; line-height: 1 !important; }
+#app.is-phone #masterTop .mm-foot { flex: 0 0 18px !important; gap: 2px !important; }
+#app.is-phone #masterTop .mm-btn { font-size: 7px !important; padding: 0 2px !important; height: 18px !important; }
+
+#app.is-phone #master {
+  right: 4px !important;
+  top: 140px !important;
+  bottom: 4px !important;
+  width: 66px !important;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 3px !important;
+  gap: 3px !important;
+  overflow: hidden !important;
+}
+#app.is-phone #master .mf-badge { font-size: 8px !important; height: 16px !important; }
+#app.is-phone #master .mf-mute { height: 22px !important; font-size: 8.5px !important; }
+#app.is-phone #master .m-left { width: 16px !important; }
+#app.is-phone #master .mscale span { font-size: 6.5px !important; }
+#app.is-phone #master .mgr { width: 10px !important; overflow: hidden !important; }
+#app.is-phone #master .mgr .vlab { font-size: 6.5px !important; }
+#app.is-phone #master .mread { height: 18px !important; font-size: 7.6px !important; }
+
+/* #mixRail varsayılan olarak gizli; ph-mix-open olunca sağdan 2 sütunlu şık çekmece olarak açılır */
+#app.is-phone #mixRail {
+  display: none !important;
+}
+#app.is-phone.ph-mix-open #mixRail {
+  display: grid !important;
+  grid-template-columns: repeat(2, 1fr) !important;
+  grid-auto-rows: minmax(28px, 1fr) !important;
+  gap: 5px !important;
+  position: absolute !important;
+  right: 4px !important;
+  top: 44px !important;
+  bottom: 4px !important;
+  width: 186px !important;
+  padding: 7px !important;
+  background: rgba(9, 15, 23, 0.97) !important;
+  border: 1.5px solid var(--cy) !important;
+  border-radius: 9px !important;
+  box-shadow: -8px 0 28px rgba(0, 0, 0, 0.85), 0 0 18px rgba(30, 200, 255, 0.25) !important;
+  z-index: 95 !important;
+  overflow-y: auto !important;
+}
+#app.is-phone.ph-mix-open #mixRail .mr-div {
+  grid-column: 1 / -1;
+  height: 1px;
+  align-self: center;
+}
+#app.is-phone.ph-mix-open #mixRail .mr-btn[data-mt="main"] {
+  grid-column: 1 / -1;
+  min-height: 32px;
+  font-size: 10px !important;
+}
+#app.is-phone.ph-mix-open #mixRail .mr-btn {
+  font-size: 9px !important;
+  border-radius: 5px !important;
+}
+
+.ph-mix-backdrop {
+  position: absolute !important;
+  inset: 0 !important;
+  background: rgba(2, 6, 11, 0.55);
+  z-index: 90 !important;
+}
+.ph-mix-backdrop.hidden { display: none !important; }
+
+/* ---------- 3) PROCESSING: TAM BOY FADER <-> TAM BOY DSP ---------- */
+#app.is-phone #railTop,
+#app.is-phone #railBot {
+  left: 4px !important;
+  top: 44px !important;
+  bottom: 4px !important;
+  height: auto !important;
+  min-height: 0 !important;
+  width: 62px !important;
+  padding: 3px !important;
+  gap: 3px !important;
+  overflow-y: auto !important;
+}
+#app.is-phone #railTop .rb,
+#app.is-phone #railBot .rb {
+  font-size: 8px !important;
+  min-height: 24px !important;
+  max-height: none !important;
+  padding: 2px 1px !important;
+}
+#app.is-phone #railBot .grow { display: none !important; }
+
+#app.is-phone #center {
+  left: 70px !important;
+  top: 44px !important;
+  right: var(--right-dock, 74px) !important;
+  bottom: 4px !important;
+  gap: 4px !important;
+}
+#app.is-phone.kiosk-nodsp.kiosk-nolayers #center {
+  left: 4px !important;
+}
+
+/* FADER MODU (Varsayılan): Faderlar tam boy! */
+#app.is-phone[data-phone-pane="faders"]:not(.kiosk-nodsp) #railTop,
+#app.is-phone[data-phone-pane="faders"]:not(.kiosk-nodsp) #panel {
+  display: none !important;
+}
+#app.is-phone[data-phone-pane="faders"] #bank {
+  flex: 1 1 auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+}
+#app.is-phone #strips .strip {
+  min-width: 66px !important;
+  width: 66px !important;
+  padding: 3px !important;
+}
+#app.is-phone #strips .strip .sname {
+  font-size: 8.5px !important;
+  cursor: pointer;
+}
+#app.is-phone #strips .strip .mute,
+#app.is-phone #strips .strip .pafl {
+  height: 24px !important;
+  font-size: 8.5px !important;
+}
+
+/* DSP MODU: Üst DSP paneli tam boy! */
+#app.is-phone[data-phone-pane="dsp"] #railBot,
+#app.is-phone[data-phone-pane="dsp"] #bank {
+  display: none !important;
+}
+#app.is-phone[data-phone-pane="dsp"] #panel {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  height: 100% !important;
+  overflow: hidden !important;
+}
+#app.is-phone[data-phone-pane="dsp"] #panel .view.on {
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+}
+#app.is-phone[data-phone-pane="dsp"] .ovhead {
+  height: 24px !important;
+  margin-bottom: 3px !important;
+}
+#app.is-phone[data-phone-pane="dsp"] .chname {
+  height: 24px !important;
+  font-size: 10px !important;
+  min-width: 112px !important;
+}
+#app.is-phone[data-phone-pane="dsp"] .sq {
+  width: 24px !important;
+  height: 24px !important;
+}
+#app.is-phone[data-phone-pane="dsp"] .ovtitle {
+  height: 24px !important;
+  font-size: 8px !important;
+}
+
+/* KAFE / KİOSK MODU TELEFONDA (Kompakt tek satır üst bar + uzun fader) */
+#app.is-phone.kiosk-nodsp #panel {
+  flex: 0 0 auto !important;
+  min-height: 92px !important;
+  max-height: 112px !important;
+  padding: 4px !important;
+}
+#app.is-phone.kiosk-nodsp .kk-wrap {
+  padding: 2px 4px !important;
+  gap: 4px !important;
+}
+#app.is-phone.kiosk-nodsp .kk-id b { font-size: 11px !important; }
+#app.is-phone.kiosk-nodsp .kk-badge,
+#app.is-phone.kiosk-nodsp .kk-pill { font-size: 7.5px !important; padding: 2px 5px !important; }
+#app.is-phone.kiosk-nodsp .kk-sw-btn { height: 22px !important; font-size: 7.5px !important; padding: 0 7px !important; }
+#app.is-phone.kiosk-nodsp .kk-grid { gap: 6px !important; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)) !important; }
+#app.is-phone.kiosk-nodsp .kk-card { padding: 6px 8px !important; gap: 7px !important; }
+#app.is-phone.kiosk-nodsp .kk-ic { font-size: 16px !important; }
+#app.is-phone.kiosk-nodsp .kk-txt b { font-size: 9.5px !important; }
+#app.is-phone.kiosk-nodsp .kk-txt span { font-size: 7.5px !important; }
+#app.is-phone.kiosk-nodsp .kk-tag { font-size: 7.5px !important; padding: 3px 5px !important; }
+#app.is-phone.kiosk-nodsp .kk-foot { display: none !important; }
+
+/* ---------- 4) DİĞER TÜM EKRANLAR (ROUTING, FX, SCENES, TOOLS, SETUP) ---------- */
+#app.is-phone[data-screen="routing"] #routingScreen,
+#app.is-phone[data-screen="fx"] #fxScreen,
+#app.is-phone[data-screen="scenes"] #scenesScreen,
+#app.is-phone[data-screen="tools"] #toolsScreen,
+#app.is-phone[data-screen="setup"] #settingsScreen,
+#app.is-phone[data-screen="settings"] #settingsScreen {
+  left: 4px !important;
+  top: 44px !important;
+  right: var(--right-dock, 74px) !important;
+  bottom: 4px !important;
+}
+
+/* Sol alt/üst ray genişliğini tüm ekranlarda 62px yap */
+#app.is-phone .rt-rail-top,
+#app.is-phone .rt-rail-bot,
+#app.is-phone .fx-rail-top,
+#app.is-phone .fx-rail-bot,
+#app.is-phone .sc-rail-top,
+#app.is-phone .sc-rail-bot,
+#app.is-phone .tl-rail-top,
+#app.is-phone .tl-rail-bot,
+#app.is-phone .st-rail-top,
+#app.is-phone .st-rail-bot {
+  width: 62px !important;
+  padding: 3px !important;
+  gap: 3px !important;
+}
+#app.is-phone .rt-rail-top .rb,
+#app.is-phone .rt-rail-bot .rb,
+#app.is-phone .fx-rail-top .rb,
+#app.is-phone .fx-rail-bot .rb,
+#app.is-phone .sc-rail-top .rb,
+#app.is-phone .sc-rail-bot .rb,
+#app.is-phone .tl-rail-top .rb,
+#app.is-phone .tl-rail-bot .rb,
+#app.is-phone .st-rail-top .rb,
+#app.is-phone .st-rail-bot .rb {
+  font-size: 7.6px !important;
+  min-height: 22px !important;
+  padding: 2px 1px !important;
+}
+
+/* Orta içerik panellerini 66px sola yasla ve telefon yüksekliğinde kaydırılabilir kıl */
+#app.is-phone .rt-center,
+#app.is-phone .fx-center,
+#app.is-phone .sc-center,
+#app.is-phone .tl-center,
+#app.is-phone #settingsScreen .st-center {
+  left: 66px !important;
+  padding: 5px !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+}
+
+/* Setup ekranında telefon yüksekliği için kaydırılabilir ve sığan kartlar */
+#app.is-phone #settingsScreen .st-sys-wrap,
+#app.is-phone #settingsScreen .st-net-wrap,
+#app.is-phone #settingsScreen .usr-layout {
+  flex: none !important;
+  min-height: auto !important;
+}
+#app.is-phone #settingsScreen .st-card {
+  overflow: visible !important;
+}
+#app.is-phone #settingsScreen .st-osc-live {
+  min-height: 110px;
+  max-height: 150px;
+}
+#app.is-phone #settingsScreen .lic-dev-left b {
+  font-size: 16px !important;
+}
+#app.is-phone #settingsScreen .lic-ta {
+  min-height: 54px !important;
+}
+#app.is-phone #settingsScreen .st-sys-top,
+#app.is-phone #settingsScreen .st-net-bot {
+  grid-template-columns: 1fr !important;
+}
+#app.is-phone #settingsScreen .st-sys-bot {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+#app.is-phone #settingsScreen .usr-layout {
+  grid-template-columns: minmax(0, 0.48fr) minmax(0, 1.52fr) !important;
+}
+
+/* FX Rack & Tools telefon kompakt ayarları */
+#app.is-phone .fx-stage { min-height: 260px; }
+#app.is-phone .tl-body { overflow-y: auto !important; }
+#app.is-phone .sc-body { overflow-y: auto !important; }
