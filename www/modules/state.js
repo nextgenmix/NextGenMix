@@ -38,6 +38,18 @@ NG.getMixerCaps = function() {
   return { id: 'xr18', monoCh: 16, auxCh: 1, totalCh: 17, buses: 6, fxSlots: 4, dcas: 4, mgs: 4, hasHwDca: false };
 };
 
+NG.QU24_GEQ_FREQS = [
+  '31.5', '40', '50', '63', '80', '100', '125', '160', '200', '250', '315', '400', '500', '630',
+  '800', '1k', '1.25k', '1.6k', '2k', '2.5k', '3.15k', '4k', '5k', '6.3k', '8k', '10k', '12.5k', '16k'
+];
+NG.ensureGeq28 = function(obj) {
+  if (!obj) return null;
+  if (!obj.geq28 || !Array.isArray(obj.geq28.bands) || obj.geq28.bands.length !== 28) {
+    obj.geq28 = { on: true, rta: true, bands: Array(28).fill(0) };
+  }
+  return obj.geq28;
+};
+
 NG.getBusCode = function(idx) {
   if (NG.S && NG.S.mixer === 'qu24') {
     return NG.QU24_BUS_CODES[idx] || ('MIX ' + (idx + 1));
@@ -54,6 +66,18 @@ NG.getDefaultName = function(kind, idx) {
   if (kind === 'dca') return 'DCA ' + (idx + 1);
   if (kind === 'mg') return 'MUTE GRP ' + (idx + 1);
   return '';
+};
+
+NG.mkEq4 = function() {
+  return {
+    on: true,
+    bands: [
+      { n: '1·LF', on: true, f: 80,    g: 0, q: 1.2, shape: 'lshelf' },
+      { n: '2·LM', on: true, f: 320,   g: 0, q: 1.6, shape: 'bell' },
+      { n: '3·HM', on: true, f: 2200,  g: 0, q: 1.6, shape: 'bell' },
+      { n: '4·HF', on: true, f: 10000, g: 0, q: 1.1, shape: 'hshelf' }
+    ]
+  };
 };
 
 NG.mkEq6 = function() {
@@ -311,20 +335,48 @@ NG.getTargetCode = function(t) {
 };
 NG.getTargetCaps = function(t) {
   const tgt = t || NG.S.selTarget || { kind: 'ch', idx: NG.S.sel };
-  const monoN = NG.getMixerCaps().monoCh;
+  const mCaps = NG.getMixerCaps();
+  const isQu24 = mCaps.id === 'qu24';
+  const isX32 = mCaps.id === 'x32';
   if (tgt.kind === 'bus') {
-    return { overview: false, preamp: true, peq: true, eqBands: 6, gate: false, comp: true, sends: false, sendsBus: false, sendsFx: false, automix: false, insert: true, isOutput: true };
+    const idx = tgt.idx || 0;
+    // LR Assign: XR18 BUS 1-6 yok; X32 BUS (Subgroup) var; Qu-24 sadece GRP 1-2/3-4 (idx 7..8) var
+    const hasLrAssign = isX32 || (isQu24 && (idx === 7 || idx === 8));
+    // Bus Stereo Link: XR18/X32 tum ciftler; Qu-24 sadece mono MIX 1-4 (idx 0..3)
+    const hasBusLink = !isQu24 || idx < 4;
+    return {
+      overview: false, preamp: true, peq: true, eqBands: isQu24 ? 4 : 6,
+      gate: false, comp: true, sends: false, sendsBus: false, sendsFx: false,
+      automix: false, insert: true, isOutput: true, hasLrAssign, hasBusLink
+    };
   }
   if (tgt.kind === 'main') {
-    return { overview: false, preamp: true, peq: true, eqBands: 6, gate: false, comp: true, sends: false, sendsBus: false, sendsFx: false, automix: false, insert: true, isOutput: true };
+    return {
+      overview: false, preamp: true, peq: true, eqBands: isQu24 ? 4 : 6,
+      gate: false, comp: true, sends: false, sendsBus: false, sendsFx: false,
+      automix: false, insert: true, isOutput: true, hasLrAssign: false, hasBusLink: false
+    };
   }
   if (tgt.kind === 'fx') {
-    return { overview: false, preamp: true, peq: true, eqBands: 4, gate: false, comp: false, sends: true, sendsBus: true, sendsFx: false, automix: false, insert: false, isOutput: true };
+    return {
+      overview: false, preamp: true, peq: true, eqBands: 4,
+      gate: false, comp: false, sends: true, sendsBus: true, sendsFx: false,
+      automix: false, insert: false, isOutput: true, hasLrAssign: true, hasBusLink: false
+    };
   }
-  if (tgt.idx >= monoN) {
-    return { overview: true, preamp: true, peq: true, eqBands: 4, gate: false, comp: false, sends: true, sendsBus: true, sendsFx: true, automix: false, insert: false, isOutput: false };
+  if (tgt.idx >= mCaps.monoCh) {
+    // XR18 AUX IN & X32 AUX 1-8: Gate/Comp yok; Qu-24 ST1-ST3: gercek donanimda Gate & Comp var
+    return {
+      overview: true, preamp: true, peq: true, eqBands: 4,
+      gate: isQu24, comp: isQu24, sends: true, sendsBus: true, sendsFx: true,
+      automix: false, insert: false, isOutput: false, hasLrAssign: true, hasBusLink: false
+    };
   }
-  return { overview: true, preamp: true, peq: true, eqBands: 4, gate: true, comp: true, sends: true, sendsBus: true, sendsFx: true, automix: true, insert: true, isOutput: false };
+  return {
+    overview: true, preamp: true, peq: true, eqBands: 4,
+    gate: true, comp: true, sends: true, sendsBus: true, sendsFx: true,
+    automix: true, insert: true, isOutput: false, hasLrAssign: true, hasBusLink: false
+  };
 };
 
 NG.isSofTarget = function(mt) {
@@ -553,6 +605,7 @@ NG.applyMixerLayout = function(driverId, opts) {
   NG._layoutCache[prevFam] = {
     ch: NG.S.ch,
     buses: NG.S.buses,
+    mainLr: NG.S.mainLr,
     fxRack: NG.S.fxRack,
     busDb: NG.G.busDb.slice(),
     busMute: NG.G.busMute.slice(),
@@ -573,6 +626,7 @@ NG.applyMixerLayout = function(driverId, opts) {
   if (cached) {
     NG.S.ch = cached.ch;
     NG.S.buses = cached.buses;
+    if (cached.mainLr) NG.S.mainLr = cached.mainLr;
     if (Array.isArray(cached.fxRack)) NG.S.fxRack = cached.fxRack;
     NG.G.busDb = cached.busDb;
     NG.G.busMute = cached.busMute;
@@ -637,11 +691,20 @@ NG.applyMixerLayout = function(driverId, opts) {
       const b = NG.mkBus(bi);
       if (fam === 'qu24') {
         b.name = quBusLabels[bi] || NG.getBusCode(bi);
+        b.eq = NG.mkEq4();
+        NG.ensureGeq28(b);
         if (bi >= 7 && bi <= 8) b.color = '#2ee673';
         if (bi >= 9) b.color = '#1ec8ff';
       }
       return b;
     });
+    if (fam === 'qu24') {
+      const lrClone = Object.assign({}, NG.S.mainLr, { eq: NG.mkEq4() });
+      NG.ensureGeq28(lrClone);
+      NG.S.mainLr = lrClone;
+    } else if (NG.S.mainLr && NG.S.mainLr.eq && NG.S.mainLr.eq.bands && NG.S.mainLr.eq.bands.length !== 6) {
+      NG.S.mainLr = Object.assign({}, NG.S.mainLr, { eq: NG.mkEq6() });
+    }
     NG.G.busDb = Array.from({ length: caps.buses }, (_, bi) => (bi < 6 ? [0, -2, -3, -4, 0, -2][bi] : 0));
     NG.G.busMute = Array(caps.buses).fill(false);
     NG.G.busPafl = Array(caps.buses).fill(false);

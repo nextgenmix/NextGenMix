@@ -507,6 +507,20 @@ function createQu24Driver() {
       return wrap(`scene/recall/${s + 1}`, bytes, `SCENE ${s + 1}`);
     },
 
+    /* ---- Qu-24 Çıkış 28-Bant GEQ (LR / MIX 1-10 / GRP 1-4 / MTX 1-4 · NRPN 0x70 / 0x71) ---- */
+    cmdOutGeqOn(kind, idx0, on) {
+      const id = kind === 'main' ? QU_CH.lr : busIdxToMidiId(idx0);
+      const lbl = kind === 'main' ? 'lr' : `mix/${idx0 + 1}`;
+      return wrap(`${lbl}/geq28/on`, buildNrpn(id, 0x71, on ? 1 : 0, 0x07), on ? 'GEQ28 IN' : 'GEQ28 OUT');
+    },
+    cmdOutGeqBand(kind, idx0, bandIdx0, db) {
+      const id = kind === 'main' ? QU_CH.lr : busIdxToMidiId(idx0);
+      const b = clamp(bandIdx0 | 0, 0, 27);
+      const v = clamp(Math.round(((clamp(db, -12, 12) + 12) / 24) * 127), 0, 127);
+      const lbl = kind === 'main' ? 'lr' : `mix/${idx0 + 1}`;
+      return wrap(`${lbl}/geq28/b${b + 1}`, buildNrpn(id, 0x70, v, b), `B${b + 1} ${db > 0 ? '+' : ''}${db.toFixed(1)} dB`);
+    },
+
     /* ---- Qu-Drive 18-Kanallı Multitrack / Stereo Kayıt & Oynatma (MMC) ---- */
     cmdQuDrive(action, mode = 'multitrack') {
       const mmcMap = { stop: 0x01, play: 0x02, ff: 0x04, rew: 0x05, rec: 0x06, pause: 0x09 };

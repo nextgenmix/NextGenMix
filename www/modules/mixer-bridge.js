@@ -987,6 +987,8 @@ NG.MixerBridge = {
   setQuDriveTransport(action, mode) { const d = this.getDriver(); if (d && d.cmdQuDrive) this._execCmd(d.cmdQuDrive(action, mode)); },
   setQuChInputSource(chIdx0, src)   { const d = this.getDriver(); if (d && d.cmdChInputSource) this._execCmd(d.cmdChInputSource(chIdx0, src)); },
   setQuMidiChannel(ch0)             { const d = this.getDriver(); if (d && d.setMidiChannel) d.setMidiChannel(ch0); },
+  setQuOutGeqOn(kind, idx0, on)     { const d = this.getDriver(); if (d && d.cmdOutGeqOn) this._execCmd(d.cmdOutGeqOn(kind, idx0, !!on)); },
+  setQuOutGeqBand(kind, idx0, b, db){ const d = this.getDriver(); if (d && d.cmdOutGeqBand) this._execCmd(d.cmdOutGeqBand(kind, idx0, b, db), { throttleKey: `qugeq:${kind}:${idx0}:${b}` }); },
   setFxParam(slotIdx0, parIdx, norm){ const d = this.getDriver(); if (d && d.cmdFxParam) this._execCmd(d.cmdFxParam(slotIdx0, parIdx, norm), { throttleKey: `fxp:${slotIdx0}:${parIdx}` }); },
   setAllChannelsInputSource(isUsb)  {
     for (let i = 0; i < 16; i++) this.setInputSource(i, isUsb);

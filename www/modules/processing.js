@@ -59,7 +59,8 @@ function selectTarget(kind, idx) {
   const caps = NG.getTargetCaps(S.selTarget);
   if ((caps.isOutput || !caps.insert) && S.page.preamp !== 0) S.page.preamp = 0;
   const nextBands = caps.eqBands || 4;
-  const nextHasHpf = !caps.isOutput && (kind === 'ch' && (idx || 0) < 16);
+  const monoN = NG.getMixerCaps ? NG.getMixerCaps().monoCh : 16;
+  const nextHasHpf = !caps.isOutput && (kind === 'ch' && (idx || 0) < monoN);
   if (typeof ensurePeqBandCount === 'function' && (nextBands !== prevBands || nextBands !== curPeqBandCount || nextHasHpf !== curPeqHasHpf)) {
     ensurePeqBandCount(nextBands, nextHasHpf);
   }
@@ -303,8 +304,8 @@ NG.buildStrips = function() {
         G.mTarget = 'fx' + meta.fxIdx;
         G.lastSendTarget = G.mTarget;
         G.sendsFdr = true;
-        renderMaster();
-        renderStrips();
+        if (getSelTarget().kind !== 'ch') selectTarget('ch', S.sel);
+        else { renderMaster(); renderStrips(); }
       }
       else if (meta.kind === 'main') selectTarget('main', 0);
     });
@@ -551,9 +552,8 @@ function rebuildMixRail() {
         G.lastSendTarget = mt;
         G.sendsFdr = true;
         NG.setScreen('processing');
-        renderMaster();
-        renderStrips();
-        renderSends();
+        if (getSelTarget().kind !== 'ch') selectTarget('ch', S.sel);
+        else { renderMaster(); renderStrips(); renderSends(); }
         return;
       }
       if (G.mTarget === mt) {
@@ -564,9 +564,8 @@ function rebuildMixRail() {
         G.lastSendTarget = mt;
         G.sendsFdr = true;
       }
-      renderMaster();
-      renderStrips();
-      renderSends();
+      if (getSelTarget().kind !== 'ch') selectTarget('ch', S.sel);
+      else { renderMaster(); renderStrips(); renderSends(); }
     }, e => {
       e.stopPropagation();
       S.fxSel = i;
@@ -1713,8 +1712,9 @@ function renderMaster() {
   const muted = isMain ? G.mmute : (isFx ? G.fxSendMute[idx] : (isFxRet ? G.fxMute[idx] : G.busMute[idx]));
   const type = p.type;
   const col = isMain ? '#1ec8ff' : (isFx ? '#c97aff' : (isFxRet ? '#ea6bff' : '#ff9f1c'));
-  const label = isMain ? 'LR' : (isFx ? `FX${idx + 1} SND` : (isFxRet ? `FX${idx + 1} RET` : `BUS ${idx + 1}`));
-  const shortLbl = isMain ? 'LR' : (isFx ? `F${idx + 1}S` : (isFxRet ? `F${idx + 1}R` : `B${idx + 1}`));
+  const busCode = NG.getBusCode ? NG.getBusCode(idx) : `BUS ${idx + 1}`;
+  const label = isMain ? 'LR' : (isFx ? `FX${idx + 1} SND` : (isFxRet ? `FX${idx + 1} RET` : busCode));
+  const shortLbl = isMain ? 'LR' : (isFx ? `F${idx + 1}S` : (isFxRet ? `F${idx + 1}R` : (S.mixer === 'qu24' ? busCode.replace(/\s+/g, '') : `B${idx + 1}`)));
 
   $('#master').dataset.mtype = type;
   $$('#mixRail .mr-btn').forEach(b => b.classList.toggle('on', b.dataset.mt === mt));
@@ -1852,7 +1852,11 @@ NG.renderControls = function() {
   if (ovT && S.view === 'preamp') {
     ovT.textContent = caps.isOutput ? 'OUTPUT CONFIG · AD, RENK, PAN & ROUTING' : VIEW_TITLES.preamp;
   } else if (ovT && S.view === 'peq') {
-    ovT.textContent = (caps.eqBands >= 6) ? '6-BAND PARAMETRIC EQUALIZER & RTA' : VIEW_TITLES.peq;
+    if (isQu24OutputTarget() && quEqSubMode === 'geq') {
+      ovT.textContent = '28-BAND GRAPHIC EQUALIZER & RTA';
+    } else {
+      ovT.textContent = (caps.eqBands >= 6) ? '6-BAND PARAMETRIC EQUALIZER & RTA' : '4-BAND PARAMETRIC EQUALIZER & RTA';
+    }
   }
 
   // PREAMP / CONFIG çıktı görünümü
@@ -1867,21 +1871,22 @@ NG.renderControls = function() {
   if ($('#preMeterLbl')) $('#preMeterLbl').textContent = caps.isOutput ? 'OUT' : 'IN';
   if ($('#preSlidersTitle')) $('#preSlidersTitle').textContent = caps.isOutput ? 'OUTPUT PAN & ROUTING' : 'GAIN · TRIM · HPF · PAN';
   if ($('#preIdentTitle')) $('#preIdentTitle').textContent = caps.isOutput ? 'OUTPUT LABEL, ICON & COLOR' : 'CHANNEL LABEL, ICON & ASSIGN';
-  if ($('#preOutLrBox')) $('#preOutLrBox').style.display = (caps.isOutput && tgt.kind !== 'main') ? 'flex' : 'none';
+  if ($('#preOutLrBox')) $('#preOutLrBox').style.display = (caps.isOutput && caps.hasLrAssign) ? 'flex' : 'none';
   if ($('#btnReset')) $('#btnReset').textContent = caps.isOutput ? '↺ RESET OUT' : '↺ RESET CH';
 
   const panVal = Math.round(c.pan || 0);
   $$('#prePanQuick button').forEach(b => b.classList.toggle('on', +b.dataset.panq === panVal));
 
-  // BUS 1–6 Stereo Link durumu (1–2, 3–4, 5–6)
+  // BUS / MIX Stereo Link durumu (XR18/X32 tum Bus ciftleri; Qu-24 yalnizca mono MIX 1-4)
   const blBox = $('#preOutBusLinkBox');
   if (blBox) {
-    const isBus = tgt.kind === 'bus';
-    blBox.style.display = isBus ? 'flex' : 'none';
-    if (isBus) {
+    const showLink = tgt.kind === 'bus' && !!caps.hasBusLink;
+    blBox.style.display = showLink ? 'flex' : 'none';
+    if (showLink) {
       const pairIdx = Math.floor(tgt.idx / 2);
       const linked = !!(G.busLink && G.busLink[pairIdx]);
-      if ($('#preOutBusPair')) $('#preOutBusPair').textContent = `BUS ${pairIdx * 2 + 1}–${pairIdx * 2 + 2}`;
+      const pairPfx = S.mixer === 'qu24' ? 'MIX' : 'BUS';
+      if ($('#preOutBusPair')) $('#preOutBusPair').textContent = `${pairPfx} ${pairIdx * 2 + 1}–${pairIdx * 2 + 2}`;
       const blBtn = $('#preOutBusLinkBtn');
       if (blBtn) {
         blBtn.classList.toggle('on', linked);
@@ -2164,7 +2169,7 @@ function renderPages() {
 }
 
 NG.renderAll = function() {
-  renderStrips(); renderMaster(); NG.renderControls(); renderSends(); renderPages(); drawGateComp(); drawPeq();
+  renderStrips(); renderMaster(); NG.renderControls(); renderSends(); renderPages(); drawGateComp(); drawPeq(); renderQuGeq28();
   if (S.view === 'automix' && typeof NG.syncAutomixUi === 'function') NG.syncAutomixUi();
   if (S.view === 'kiosk' && NG.Access && typeof NG.Access.renderKioskPanel === 'function') NG.Access.renderKioskPanel();
 };
@@ -2620,6 +2625,251 @@ function ensurePeqBandCount(count, hasHpf = true) {
 const PEQ_RTA_BANDS = 64;
 const peqRtaCur = new Float32Array(PEQ_RTA_BANDS);
 const peqRtaSeed = Array.from({ length: PEQ_RTA_BANDS }, (_, i) => ((i * 2654435761) >>> 0) % 1000 / 1000);
+
+/* ---- Allen & Heath Qu-24 Çıkış İçi Gömülü 28-Bant GEQ + Dikey RTA ---- */
+let quEqSubMode = 'peq'; // 'peq' | 'geq'
+let quGeqSelBand = 15;   // 1 kHz
+let quGeqBuilt = false;
+const quGeqRtaCur = new Float32Array(28);
+const quGeqRtaPk = new Float32Array(28);
+const quGeqRtaSeed = Array.from({ length: 28 }, (_, i) => ((i * 2654435761) >>> 0) % 1000 / 1000);
+
+function isQu24OutputTarget() {
+  const t = getSelTarget();
+  return S.mixer === 'qu24' && (t.kind === 'main' || t.kind === 'bus');
+}
+
+function wireQuGeq28Once() {
+  if (quGeqBuilt) return;
+  const bandsEl = $('#quGeq28Bands');
+  const modeBar = $('#quEqModeBar');
+  if (!bandsEl || !modeBar) return;
+  quGeqBuilt = true;
+
+  const freqs = NG.QU24_GEQ_FREQS || Array.from({ length: 28 }, (_, i) => String(i + 1));
+  bandsEl.innerHTML = freqs.map((f, i) => `
+    <div class="qu-gb" data-qg="${i}">
+      <div class="qu-gb-track">
+        <div class="qu-gb-rail"></div>
+        <div class="qu-gb-fill"></div>
+        <div class="qu-gb-thumb"></div>
+      </div>
+      <span class="qu-gb-lbl">${f}</span>
+    </div>`).join('');
+
+  $$('[data-queq]', modeBar).forEach(b => b.onclick = () => {
+    quEqSubMode = b.dataset.queq === 'geq' ? 'geq' : 'peq';
+    renderQuGeq28();
+  });
+
+  const inBtn = $('#quGeqInBtn');
+  if (inBtn) inBtn.onclick = () => {
+    const obj = cur();
+    const g28 = NG.ensureGeq28 ? NG.ensureGeq28(obj) : null;
+    if (!g28) return;
+    g28.on = !g28.on;
+    const tgt = getSelTarget();
+    if (NG.MixerBridge && NG.MixerBridge.setQuOutGeqOn) NG.MixerBridge.setQuOutGeqOn(tgt.kind, tgt.idx, g28.on);
+    renderQuGeq28();
+  };
+
+  const rtaBtn = $('#quGeqRtaBtn');
+  if (rtaBtn) rtaBtn.onclick = () => {
+    const obj = cur();
+    const g28 = NG.ensureGeq28 ? NG.ensureGeq28(obj) : null;
+    if (!g28) return;
+    g28.rta = !g28.rta;
+    renderQuGeq28();
+  };
+
+  const flatBtn = $('#quGeqFlatBtn');
+  if (flatBtn) flatBtn.onclick = () => {
+    const obj = cur();
+    const g28 = NG.ensureGeq28 ? NG.ensureGeq28(obj) : null;
+    if (!g28) return;
+    const tgt = getSelTarget();
+    for (let i = 0; i < 28; i++) {
+      g28.bands[i] = 0;
+      if (NG.MixerBridge && NG.MixerBridge.setQuOutGeqBand) NG.MixerBridge.setQuOutGeqBand(tgt.kind, tgt.idx, i, 0);
+    }
+    renderQuGeq28();
+  };
+
+  // Parmakla 28 bant boyunca akıcı çizim (draw-with-finger) + çift tıkla 0 dB
+  let drawing = false;
+  const applyAtPoint = (clientX, clientY) => {
+    const obj = cur();
+    const g28 = NG.ensureGeq28 ? NG.ensureGeq28(obj) : null;
+    if (!g28) return;
+    const rectAll = bandsEl.getBoundingClientRect();
+    if (!rectAll.width) return;
+    const bi = clamp(Math.floor(((clientX - rectAll.left) / rectAll.width) * 28), 0, 27);
+    const bandEl = bandsEl.children[bi];
+    const trEl = bandEl && bandEl.querySelector('.qu-gb-track');
+    if (!trEl) return;
+    const tr = trEl.getBoundingClientRect();
+    const t01 = clamp(1 - (clientY - tr.top) / tr.height, 0, 1);
+    const db = Math.round((t01 * 24 - 12) * 2) / 2; // ±12 dB, 0.5 dB adım
+    g28.bands[bi] = db;
+    quGeqSelBand = bi;
+    const tgt = getSelTarget();
+    if (NG.MixerBridge && NG.MixerBridge.setQuOutGeqBand) NG.MixerBridge.setQuOutGeqBand(tgt.kind, tgt.idx, bi, db);
+    renderQuGeq28();
+  };
+
+  bandsEl.addEventListener('pointerdown', e => {
+    drawing = true;
+    bandsEl.setPointerCapture(e.pointerId);
+    applyAtPoint(e.clientX, e.clientY);
+  });
+  bandsEl.addEventListener('pointermove', e => {
+    if (!drawing) return;
+    applyAtPoint(e.clientX, e.clientY);
+  });
+  bandsEl.addEventListener('pointerup', () => { drawing = false; });
+  bandsEl.addEventListener('pointercancel', () => { drawing = false; });
+  bandsEl.addEventListener('dblclick', e => {
+    const bEl = e.target.closest('.qu-gb');
+    if (!bEl) return;
+    const bi = +bEl.dataset.qg;
+    const g28 = NG.ensureGeq28 ? NG.ensureGeq28(cur()) : null;
+    if (!g28) return;
+    g28.bands[bi] = 0;
+    quGeqSelBand = bi;
+    const tgt = getSelTarget();
+    if (NG.MixerBridge && NG.MixerBridge.setQuOutGeqBand) NG.MixerBridge.setQuOutGeqBand(tgt.kind, tgt.idx, bi, 0);
+    renderQuGeq28();
+  });
+}
+
+function renderQuGeq28() {
+  const modeBar = $('#quEqModeBar');
+  const peqWrap = $('#quPeqWrap');
+  const geqWrap = $('#quGeq28Wrap');
+  const toolsEl = $('#quGeqTools');
+  if (!modeBar || !peqWrap || !geqWrap) return;
+
+  const showSwitch = isQu24OutputTarget();
+  modeBar.classList.toggle('hidden', !showSwitch);
+
+  if (!showSwitch) {
+    peqWrap.classList.remove('hidden');
+    geqWrap.classList.add('hidden');
+    if (toolsEl) toolsEl.classList.add('hidden');
+    return;
+  }
+
+  wireQuGeq28Once();
+  const isGeq = quEqSubMode === 'geq';
+  $$('[data-queq]', modeBar).forEach(b => b.classList.toggle('on', b.dataset.queq === quEqSubMode));
+  peqWrap.classList.toggle('hidden', isGeq);
+  geqWrap.classList.toggle('hidden', !isGeq);
+  if (toolsEl) toolsEl.classList.toggle('hidden', !isGeq);
+  if (S.view === 'peq' && $('#ovTitle')) {
+    $('#ovTitle').textContent = isGeq ? '28-BAND GRAPHIC EQUALIZER & RTA' : '4-BAND PARAMETRIC EQUALIZER & RTA';
+  }
+  if (!isGeq) return;
+
+  const g28 = NG.ensureGeq28 ? NG.ensureGeq28(cur()) : null;
+  if (!g28) return;
+
+  const inBtn = $('#quGeqInBtn');
+  if (inBtn) {
+    inBtn.textContent = g28.on ? '● GEQ IN' : '○ BYPASS';
+    inBtn.classList.toggle('on-gr', !!g28.on);
+    inBtn.classList.toggle('on-rd', !g28.on);
+  }
+  const rtaBtn = $('#quGeqRtaBtn');
+  if (rtaBtn) rtaBtn.classList.toggle('on-cy', g28.rta !== false);
+
+  const freqs = NG.QU24_GEQ_FREQS || [];
+  const selDb = g28.bands[quGeqSelBand] || 0;
+  const readEl = $('#quGeqRead');
+  if (readEl) {
+    readEl.textContent = `${NG.getTargetCode(getSelTarget())} · ${freqs[quGeqSelBand] || ''} Hz: ${selDb > 0 ? '+' : ''}${selDb.toFixed(1)} dB`;
+  }
+
+  const bandsEl = $('#quGeq28Bands');
+  if (!bandsEl) return;
+  for (let i = 0; i < 28; i++) {
+    const col = bandsEl.children[i];
+    if (!col) continue;
+    const db = clamp(g28.bands[i] || 0, -12, 12);
+    const pctFromTop = ((12 - db) / 24) * 100;
+    const thumb = col.querySelector('.qu-gb-thumb');
+    const fill = col.querySelector('.qu-gb-fill');
+    col.classList.toggle('sel', i === quGeqSelBand);
+    if (thumb) thumb.style.top = pctFromTop.toFixed(1) + '%';
+    if (fill) {
+      const h = (Math.abs(db) / 24) * 100;
+      fill.classList.toggle('neg', db < 0);
+      fill.style.top = (db >= 0 ? pctFromTop : 50).toFixed(1) + '%';
+      fill.style.height = h.toFixed(1) + '%';
+    }
+  }
+}
+
+function drawQuGeq28Rta(t) {
+  const cv = $('#quGeqRtaCanvas');
+  if (!cv) return;
+  const r = cv.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const pw = Math.round(r.width * dpr);
+  const ph = Math.round(r.height * dpr);
+  if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const W = r.width, H = r.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const g28 = NG.ensureGeq28 ? NG.ensureGeq28(cur()) : null;
+  if (!g28 || g28.rta === false || !g28.on) return;
+
+  const bw = (W - 12) / 28;
+  const bottomY = H - 18;
+  const maxH = Math.max(24, H - 28);
+
+  const grad = ctx.createLinearGradient(0, bottomY, 0, bottomY - maxH);
+  grad.addColorStop(0.00, 'rgba(30, 200, 255, 0.28)');
+  grad.addColorStop(0.55, 'rgba(46, 230, 115, 0.30)');
+  grad.addColorStop(0.76, 'rgba(255, 208, 38, 0.34)');
+  grad.addColorStop(0.90, 'rgba(255, 159, 28, 0.38)');
+  grad.addColorStop(1.00, 'rgba(255, 59, 71, 0.44)');
+
+  // Dalga akışı YOK: her bant kendi yerinde dikey inip çıkar
+  const kickPulse = Math.pow(Math.max(0, Math.sin(t * 6.4)), 6) * 0.36;
+  const vocalPulse = (0.5 + 0.5 * Math.sin(t * 3.1) * Math.cos(t * 1.9)) * 0.25;
+  const hatPulse = Math.pow(Math.max(0, Math.sin(t * 12.8 + 0.7)), 8) * 0.22;
+
+  for (let i = 0; i < 28; i++) {
+    const u = i / 27;
+    const sd = quGeqRtaSeed[i];
+    const lowB = Math.exp(-Math.pow((u - 0.14) / 0.14, 2)) * (0.30 + kickPulse);
+    const midB = Math.exp(-Math.pow((u - 0.45) / 0.22, 2)) * (0.28 + vocalPulse);
+    const hiB  = Math.exp(-Math.pow((u - 0.80) / 0.16, 2)) * (0.14 + hatPulse);
+    const jit  = (Math.sin(t * (7.2 + sd * 5.8) + sd * 17.1) * 0.5 + 0.5) * 0.13;
+    const eqBias = (g28.bands[i] || 0) / 36;
+    const tgt = clamp(0.06 + lowB + midB + hiB + jit + eqBias, 0.04, 0.92);
+
+    const prev = quGeqRtaCur[i] || 0;
+    const v = tgt > prev ? (prev + (tgt - prev) * 0.46) : (prev + (tgt - prev) * 0.14);
+    quGeqRtaCur[i] = v;
+
+    if (v >= quGeqRtaPk[i]) quGeqRtaPk[i] = v;
+    else quGeqRtaPk[i] = Math.max(v, quGeqRtaPk[i] - 0.008);
+
+    const bh = v * maxH;
+    const x = 6 + i * bw + 2;
+    const w = Math.max(2, bw - 4);
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, bottomY - bh, w, bh);
+
+    const py = bottomY - quGeqRtaPk[i] * maxH;
+    ctx.fillStyle = quGeqRtaPk[i] >= 0.78 ? 'rgba(255, 84, 96, 0.72)' : 'rgba(130, 232, 255, 0.55)';
+    ctx.fillRect(x, py - 1.5, w, 1.5);
+  }
+}
 
 function buildPeq() {
   const svg = $('#peqSvg');
@@ -3528,6 +3778,10 @@ function tick(now) {
     $('#grHist').innerHTML = `<path d="${mkPath(hp)}" fill="none" stroke="#ff9f1c" stroke-width="1.8" vector-effect="non-scaling-stroke"/>`;
   }
   if (S.view === 'peq') {
+    if (isQu24OutputTarget() && quEqSubMode === 'geq') {
+      drawQuGeq28Rta(t);
+      return;
+    }
     const rects = $$('#rtaG rect'); let pk = 0, pi = 0;
     const nBars = rects.length || PEQ_RTA_BANDS;
     // Sabit yerde dikey sıçrayan müzik/vokal enerjisi (yana akan dalga yok!)
@@ -3579,9 +3833,10 @@ function wireNav() {
   $('#phBack').onclick = () => NG.setScreen('processing');
   const stepTarget = dir => {
     const t = getSelTarget();
-    if (t.kind === 'bus') selectTarget('bus', (t.idx + 6 + dir) % 6);
+    const bn = (S.buses && S.buses.length) || 6;
+    if (t.kind === 'bus') selectTarget('bus', (t.idx + bn + dir) % bn);
     else if (t.kind === 'fx') selectTarget('fx', (t.idx + 4 + dir) % 4);
-    else if (t.kind === 'main') selectTarget('bus', dir > 0 ? 0 : 5);
+    else if (t.kind === 'main') selectTarget('bus', dir > 0 ? 0 : bn - 1);
     else { const n = S.ch.length; selectTarget('ch', (S.sel + n + dir) % n); syncBank(); }
   };
   $('#prevCh').onclick = () => stepTarget(-1);

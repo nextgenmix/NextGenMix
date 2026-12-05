@@ -2173,6 +2173,10 @@ function drawFxVisual(cv, fx, idx, t) {
   ctx.fillRect(W - 18, 16, 8, grNow * (H - 28));
 }
 
+const fxGeqRtaCur = new Float32Array(31);
+const fxGeqRtaPk = new Float32Array(31);
+const fxGeqRtaSeed = Array.from({ length: 31 }, (_, i) => ((i * 2654435761) >>> 0) % 1000 / 1000);
+
 function drawGeqRta(cv, fx, t) {
   const g = prepCanvas(cv);
   if (!g) return;
@@ -2183,18 +2187,54 @@ function drawGeqRta(cv, fx, t) {
   const br = NG.MixerBridge;
   const lm = (br && br.mode === 'udp' && br.connected && br.meters && br.meters.live) ? br.meters : null;
   const bw = W / 31;
+  const bottomY = H - 18;
+  const maxH = Math.max(20, H - 26);
+
+  // Sabit tam ölçekli dB renk geçişi (altta sakin camgöbeği/yeşil, üstte amber/kırmızı)
+  const grad = ctx.createLinearGradient(0, bottomY, 0, bottomY - maxH);
+  grad.addColorStop(0.00, 'rgba(30, 200, 255, 0.28)');
+  grad.addColorStop(0.55, 'rgba(46, 230, 115, 0.30)');
+  grad.addColorStop(0.76, 'rgba(255, 208, 38, 0.34)');
+  grad.addColorStop(0.90, 'rgba(255, 159, 28, 0.38)');
+  grad.addColorStop(1.00, 'rgba(255, 59, 71, 0.44)');
+
+  // Dalga akışı YOK: her bant kendi frekans bölgesinde dikey inip çıkar
+  const kickPulse = Math.pow(Math.max(0, Math.sin(t * 6.4)), 6) * 0.36;
+  const vocalPulse = (0.5 + 0.5 * Math.sin(t * 3.1) * Math.cos(t * 1.9)) * 0.25;
+  const hatPulse = Math.pow(Math.max(0, Math.sin(t * 12.8 + 0.7)), 8) * 0.22;
+
   for (let i = 0; i < 31; i++) {
-    let v = 0;
+    let tgt = 0;
     if (lm) {
       const rIdx = Math.min(99, Math.floor((i / 31) * 100));
-      v = clamp((lm.rta[rIdx] + 75) / 70, 0.02, 0.92);
+      tgt = clamp((lm.rta[rIdx] + 75) / 70, 0.02, 0.94);
     } else {
-      const base = Math.exp(-Math.pow((i - 13) / 9, 2)) * 0.48 + 0.12;
-      v = clamp(base + 0.16 * Math.sin(t * 3.8 + i * 0.65) + 0.09 * Math.cos(t * 6.4 + i * 1.1), 0.04, 0.88);
+      const u = i / 30;
+      const sd = fxGeqRtaSeed[i];
+      const lowB = Math.exp(-Math.pow((u - 0.14) / 0.13, 2)) * (0.30 + kickPulse);
+      const midB = Math.exp(-Math.pow((u - 0.44) / 0.22, 2)) * (0.28 + vocalPulse);
+      const hiB  = Math.exp(-Math.pow((u - 0.78) / 0.16, 2)) * (0.14 + hatPulse);
+      const jit  = (Math.sin(t * (7.5 + sd * 6.0) + sd * 19.3) * 0.5 + 0.5) * 0.13;
+      tgt = clamp(0.05 + lowB + midB + hiB + jit, 0.04, 0.92);
     }
-    const bh = v * (H - 26);
-    ctx.fillStyle = v > 0.72 ? 'rgba(255, 84, 96, 0.24)' : 'rgba(230, 184, 0, 0.19)';
-    ctx.fillRect(i * bw + 2, H - 18 - bh, Math.max(2, bw - 4), bh);
+
+    const prev = fxGeqRtaCur[i] || 0;
+    const v = tgt > prev ? (prev + (tgt - prev) * 0.46) : (prev + (tgt - prev) * 0.14);
+    fxGeqRtaCur[i] = v;
+
+    if (v >= fxGeqRtaPk[i]) fxGeqRtaPk[i] = v;
+    else fxGeqRtaPk[i] = Math.max(v, fxGeqRtaPk[i] - 0.008);
+
+    const bh = v * maxH;
+    const x = i * bw + 2;
+    const w = Math.max(2, bw - 4);
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, bottomY - bh, w, bh);
+
+    // İnce tepe (peak-hold) çizgisi
+    const py = bottomY - fxGeqRtaPk[i] * maxH;
+    ctx.fillStyle = fxGeqRtaPk[i] >= 0.78 ? 'rgba(255, 84, 96, 0.72)' : 'rgba(130, 232, 255, 0.55)';
+    ctx.fillRect(x, py - 1.5, w, 1.5);
   }
 }
 

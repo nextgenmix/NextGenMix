@@ -437,9 +437,21 @@
         </div>
       </div>
 
-      <!-- ===== PEQ (XR18 / X32 + Allen & Heath Hibrit Dokunmatik PEQ) ===== -->
+      <!-- ===== PEQ (XR18 / X32 + Allen & Heath Hibrit Dokunmatik PEQ + Qu-24 28-Band GEQ) ===== -->
       <div class="view" id="v-peq">
-        <div class="qu-peq">
+        <div class="qu-eq-modebar hidden" id="quEqModeBar">
+          <div class="qu-eq-seg">
+            <button type="button" class="on" data-queq="peq">4-BAND PEQ</button>
+            <button type="button" data-queq="geq">28-BAND GEQ (31 Hz – 16 kHz)</button>
+          </div>
+          <div class="qu-eq-geqtools hidden" id="quGeqTools">
+            <span class="qu-geq-read" id="quGeqRead">1 kHz · 0.0 dB</span>
+            <button type="button" class="qu-geq-btn on-gr" id="quGeqInBtn">● GEQ IN</button>
+            <button type="button" class="qu-geq-btn on-cy" id="quGeqRtaBtn">RTA</button>
+            <button type="button" class="qu-geq-btn" id="quGeqFlatBtn">↺ FLAT 0 dB</button>
+          </div>
+        </div>
+        <div class="qu-peq" id="quPeqWrap">
           <!-- ÜST: Geniş Grafik + 31-Bant RTA + HPF & 4-Bant Sürüklenebilir Eğri -->
           <div class="qu-graph-wrap">
             <div class="qu-rta-lbl" id="peqPeak">RTA Source: CH01 · PEAK: 400 Hz</div>
@@ -508,6 +520,11 @@
               <button class="btn flat peq-flat-btn" id="eqFlat">↺ FLAT</button>
             </div>
           </div>
+        </div>
+        <div class="qu-geq28-wrap hidden" id="quGeq28Wrap">
+          <canvas id="quGeqRtaCanvas"></canvas>
+          <div class="qu-geq28-zero"><span>0 dB</span></div>
+          <div class="qu-geq28-bands" id="quGeq28Bands"></div>
         </div>
       </div>
 
