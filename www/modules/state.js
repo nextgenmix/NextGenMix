@@ -600,10 +600,10 @@ NG.applyMixerLayout = function(driverId, opts) {
       NG.S.fxRack = base4.concat(extra4);
     } else if (fam === 'qu24') {
       NG.S.fxRack = [
-        { id: 0, code: 'FX 1', quTypeId: 1, name: 'SMR LIVE · EMT 250', sub: 'CLASSIC VINTAGE', color: '#a865ff', kind: 'reverb', dual: false, active: true, mute: false, main: 2.2, p1: 24,  p2: 6400, p3: 85, damp: 48, lc: 150, width: 100, mode: 'SEND', preset: 'EMT 250',     insertA: '', insertB: '' },
-        { id: 1, code: 'FX 2', quTypeId: 0, name: 'SMR LIVE · HALL 480',sub: 'iLIVE REVERB',    color: '#c97aff', kind: 'reverb', dual: false, active: true, mute: false, main: 2.8, p1: 32,  p2: 7200, p3: 90, damp: 42, lc: 130, width: 100, mode: 'SEND', preset: 'Hall 480',    insertA: '', insertB: '' },
-        { id: 2, code: 'FX 3', quTypeId: 6, name: 'STEREO TAP DELAY',   sub: 'DELAY VOCAL',     color: '#2ee673', kind: 'delay',  dual: false, active: true, mute: false, main: 380, p1: 34,  p2: 5200, p3: 75, damp: 40, lc: 220, width: 100, mode: 'SEND', preset: 'Delay Vocal', insertA: '', insertB: '' },
-        { id: 3, code: 'FX 4', quTypeId: 9, name: 'ADT CLASSIC',        sub: 'AUTO DOUBLE TRK', color: '#1ec8ff', kind: 'mod',    dual: false, active: true, mute: false, main: 46,  p1: 28,  p2: 7600, p3: 82, damp: 20, lc: 100, width: 100, mode: 'SEND', preset: 'ADT Classic', insertA: '', insertB: '' }
+        { id: 0, code: 'FX 1', quTypeId: 0,  name: 'SMR LIVE · EMT 250',      sub: 'EMT MODEL · VINTAGE',  color: '#a865ff', kind: 'reverb', dual: false, active: true, mute: false, main: 2.2, p1: 24,  p2: 6400, p3: 85, damp: 48, lc: 150, width: 100, mode: 'SEND', preset: 'EMT 250',     insertA: '', insertB: '' },
+        { id: 1, code: 'FX 2', quTypeId: 3,  name: 'SMR LIVE · HALL 480',     sub: 'HALL MODEL · FLAGSHIP',color: '#c97aff', kind: 'reverb', dual: false, active: true, mute: false, main: 2.8, p1: 32,  p2: 7200, p3: 90, damp: 42, lc: 130, width: 100, mode: 'SEND', preset: 'Hall 480',    insertA: '', insertB: '' },
+        { id: 2, code: 'FX 3', quTypeId: 18, name: 'TAP DELAY · DELAY VOCAL', sub: 'VOCAL ECHO · TAP',     color: '#2ee673', kind: 'delay',  dual: false, active: true, mute: false, main: 380, p1: 34,  p2: 5200, p3: 75, damp: 40, lc: 220, width: 100, mode: 'SEND', preset: 'Delay Vocal', insertA: '', insertB: '' },
+        { id: 3, code: 'FX 4', quTypeId: 26, name: 'ADT · CLASSIC',           sub: 'AUTO DOUBLE TRACKER',  color: '#1ec8ff', kind: 'mod',    dual: false, active: true, mute: false, main: 46,  p1: 28,  p2: 7600, p3: 82, damp: 20, lc: 100, width: 100, mode: 'SEND', preset: 'ADT Classic', insertA: '', insertB: '' }
       ];
     } else {
       NG.S.fxRack = NG.S.fxRack.slice(0, 4);

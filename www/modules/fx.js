@@ -108,12 +108,12 @@ function getActiveFxCatalog() {
       id: it.id,
       name: it.name,
       sub: it.sub,
-      cat: it.cat === 'REVERB' ? 'reverb' : 'dlymod',
+      cat: it.cat === 'REVERB' ? 'reverb' : (it.cat === 'DELAY' ? 'delay' : 'mod'),
       kind: it.kind,
       vis: it.kind,
       tap: it.kind === 'delay',
       dual: false,
-      defMode: 'SEND',
+      defMode: it.defMode || 'SEND',
       color: it.color,
       preset: it.preset,
       vals: { main: it.main, p1: it.p1, p2: it.p2, p3: it.p3, damp: it.damp, lc: it.lc, width: it.width }
@@ -300,18 +300,20 @@ function formatInsertShort(key) {
   if (key === 'main') return 'LR';
   const [k, raw] = key.split(':');
   const idx = +raw;
-  if (k === 'bus') return 'BUS ' + (idx + 1);
+  if (k === 'bus') return NG.getBusCode ? NG.getBusCode(idx) : ('BUS ' + (idx + 1));
   if (k === 'ch') return 'CH' + String(idx + 1).padStart(2, '0');
   return 'BOŞ';
 }
 
 function getAllInsertTargetKeys() {
+  const caps = NG.getMixerCaps ? NG.getMixerCaps() : { monoCh: 16, buses: 6 };
   const list = [{ key: '', label: 'BOŞ (OFF)', group: 'off' }, { key: 'main', label: 'MAIN LR', group: 'out' }];
-  for (let i = 0; i < 6; i++) {
-    const nm = S.buses[i] ? S.buses[i].name : ('BUS ' + (i + 1));
-    list.push({ key: 'bus:' + i, label: nm === ('BUS ' + (i + 1)) ? nm : `B${i + 1} · ${nm}`, group: 'out' });
+  for (let i = 0; i < caps.buses; i++) {
+    const code = NG.getBusCode ? NG.getBusCode(i) : ('BUS ' + (i + 1));
+    const nm = S.buses[i] ? S.buses[i].name : code;
+    list.push({ key: 'bus:' + i, label: nm === code ? code : `${code} · ${nm}`, group: 'out' });
   }
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < caps.monoCh; i++) {
     const code = 'CH' + String(i + 1).padStart(2, '0');
     const nm = S.ch[i] ? S.ch[i].name : code;
     list.push({ key: 'ch:' + i, label: nm === code ? code : `${code} · ${nm}`, group: 'ch' });
@@ -827,8 +829,9 @@ NG.renderFx = function() {
   const activeCat = getActiveFxCatalog();
   const catTabs = isQu24Fx
     ? [
-        { id: 'reverb', lbl: 'iLIVE REVERB (6)' },
-        { id: 'dlymod', lbl: 'DELAY & ADT / MOD (8)' }
+        { id: 'reverb', lbl: 'iLIVE REVERB & GATED (18)' },
+        { id: 'delay',  lbl: 'TAP DELAY (8)' },
+        { id: 'mod',    lbl: 'ADT & MODULATION (10)' }
       ]
     : [
         { id: 'reverb', lbl: 'REVERB (10)' },

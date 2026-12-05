@@ -85,22 +85,57 @@ function midiIdToBusIdx(id) {
   return QU_CH.buses.indexOf(id);
 }
 
-// Allen & Heath Qu-24 iLive RackExtra FX Kütüphanesi (Kullanıcı Qu-24 Show / ROM presetleriyle birebir)
+// Allen & Heath Qu-24 Tam iLive RackExtra FX Fabrika (ROM) Kütüphanesi (36 Preset · 7 Ana Motor)
 const QU24_FX_CATALOG = [
-  { id: 0,  cat: 'REVERB',   name: 'SMR LIVE · HALL 480', sub: 'iLIVE REVERB',    color: '#c97aff', kind: 'reverb', dual: false, preset: 'Hall 480',    main: 2.8, p1: 32,  p2: 7200, p3: 90,  damp: 42, lc: 130, width: 100 },
-  { id: 1,  cat: 'REVERB',   name: 'SMR LIVE · EMT 250',  sub: 'CLASSIC VINTAGE', color: '#a865ff', kind: 'reverb', dual: false, preset: 'EMT 250',     main: 2.2, p1: 24,  p2: 6400, p3: 85,  damp: 48, lc: 150, width: 100 },
-  { id: 2,  cat: 'REVERB',   name: 'SMR LIVE · PLATE',    sub: 'VOCAL PLATE',     color: '#3498db', kind: 'reverb', dual: false, preset: 'Vocal Plate', main: 1.9, p1: 18,  p2: 8800, p3: 88,  damp: 32, lc: 160, width: 100 },
-  { id: 3,  cat: 'REVERB',   name: 'SMR LIVE · ARENA',    sub: 'LARGE HALL',      color: '#9b59b6', kind: 'reverb', dual: false, preset: 'Arena Hall',  main: 3.6, p1: 45,  p2: 6000, p3: 92,  damp: 50, lc: 120, width: 100 },
-  { id: 4,  cat: 'REVERB',   name: 'SMR LIVE · ROOM',     sub: 'WOOD ROOM',       color: '#7c8cff', kind: 'reverb', dual: false, preset: 'Wood Room',   main: 1.1, p1: 12,  p2: 7800, p3: 80,  damp: 35, lc: 110, width: 95 },
-  { id: 5,  cat: 'REVERB',   name: 'GATED VERB',          sub: '80s SNARE GATE',  color: '#e066ff', kind: 'reverb', dual: false, preset: 'Snare Gate',  main: 0.7, p1: 10,  p2: 7000, p3: 95,  damp: 25, lc: 140, width: 100 },
-  { id: 6,  cat: 'DELAY',    name: 'STEREO TAP DELAY',    sub: 'DELAY VOCAL',     color: '#2ee673', kind: 'delay',  dual: false, preset: 'Delay Vocal', main: 380, p1: 34,  p2: 5200, p3: 75,  damp: 40, lc: 220, width: 100 },
-  { id: 7,  cat: 'DELAY',    name: 'PING PONG DELAY',     sub: 'STEREO BOUNCE',   color: '#26d6a1', kind: 'delay',  dual: false, preset: 'Ping Pong',   main: 420, p1: 42,  p2: 5800, p3: 80,  damp: 36, lc: 200, width: 100 },
-  { id: 8,  cat: 'DELAY',    name: 'SLAPBACK DELAY',      sub: 'SHORT ECHO',      color: '#1abc9c', kind: 'delay',  dual: false, preset: 'Slapback',    main: 135, p1: 16,  p2: 4600, p3: 70,  damp: 45, lc: 260, width: 85 },
-  { id: 9,  cat: 'MOD',      name: 'ADT CLASSIC',         sub: 'AUTO DOUBLE TRK', color: '#1ec8ff', kind: 'mod',    dual: false, preset: 'ADT Classic', main: 46,  p1: 28,  p2: 7600, p3: 82,  damp: 20, lc: 100, width: 100 },
-  { id: 10, cat: 'MOD',      name: 'SYMPHONIC CHORUS',    sub: 'LUSH STEREO',     color: '#34d1ff', kind: 'mod',    dual: false, preset: 'Symphonic',   main: 58,  p1: 35,  p2: 8400, p3: 85,  damp: 18, lc: 90,  width: 100 },
-  { id: 11, cat: 'MOD',      name: 'CHORUS',              sub: 'CLASSIC CHORUS',  color: '#00b4d8', kind: 'mod',    dual: false, preset: 'Guitar Wide', main: 52,  p1: 40,  p2: 7200, p3: 80,  damp: 22, lc: 100, width: 100 },
-  { id: 12, cat: 'MOD',      name: 'FLANGER',             sub: 'JET SWEEP',       color: '#ff9f1c', kind: 'mod',    dual: false, preset: 'Classic Jet', main: 60,  p1: 48,  p2: 6800, p3: 78,  damp: 25, lc: 120, width: 100 },
-  { id: 13, cat: 'MOD',      name: 'PHASER',              sub: '12-STAGE PHASE',  color: '#f39c12', kind: 'mod',    dual: false, preset: 'Warm Phase',  main: 55,  p1: 42,  p2: 6200, p3: 80,  damp: 20, lc: 110, width: 100 }
+  // ---- 1) SMR LIVE · EMT PLATE (3) ----
+  { id: 0,  cat: 'REVERB', name: 'SMR LIVE · EMT 250',      sub: 'EMT MODEL · VINTAGE',    color: '#a865ff', kind: 'reverb', defMode: 'SEND',   preset: 'EMT 250',         main: 2.2, p1: 24,  p2: 6400, p3: 85, damp: 48, lc: 150, width: 100 },
+  { id: 1,  cat: 'REVERB', name: 'SMR LIVE · EMT VOCAL',    sub: 'EMT MODEL · VOCAL PLATE',color: '#b478ff', kind: 'reverb', defMode: 'SEND',   preset: 'EMT Vocal Plate', main: 1.9, p1: 20,  p2: 8200, p3: 88, damp: 34, lc: 160, width: 100 },
+  { id: 2,  cat: 'REVERB', name: 'SMR LIVE · EMT BRIGHT',   sub: 'EMT MODEL · BRIGHT',     color: '#c08dff', kind: 'reverb', defMode: 'SEND',   preset: 'EMT Bright',      main: 2.0, p1: 18,  p2: 10500,p3: 86, damp: 22, lc: 180, width: 100 },
+
+  // ---- 2) SMR LIVE · HALL (5) ----
+  { id: 3,  cat: 'REVERB', name: 'SMR LIVE · HALL 480',     sub: 'HALL MODEL · FLAGSHIP',  color: '#c97aff', kind: 'reverb', defMode: 'SEND',   preset: 'Hall 480',        main: 2.8, p1: 32,  p2: 7200, p3: 90, damp: 42, lc: 130, width: 100 },
+  { id: 4,  cat: 'REVERB', name: 'SMR LIVE · HALL 481 LIVE',sub: 'HALL MODEL · LIVE STAGE',color: '#bc6bff', kind: 'reverb', defMode: 'SEND',   preset: 'Hall 481 Live',   main: 2.5, p1: 28,  p2: 7600, p3: 88, damp: 38, lc: 140, width: 100 },
+  { id: 5,  cat: 'REVERB', name: 'SMR LIVE · CONCERT HALL', sub: 'HALL MODEL · SYMPHONIC', color: '#9b59b6', kind: 'reverb', defMode: 'SEND',   preset: 'Concert Hall',    main: 3.1, p1: 36,  p2: 6800, p3: 90, damp: 44, lc: 120, width: 100 },
+  { id: 6,  cat: 'REVERB', name: 'SMR LIVE · WARM HALL',    sub: 'HALL MODEL · DARK WARM', color: '#8e44ad', kind: 'reverb', defMode: 'SEND',   preset: 'Warm Hall',       main: 2.4, p1: 26,  p2: 5200, p3: 86, damp: 58, lc: 110, width: 95 },
+  { id: 7,  cat: 'REVERB', name: 'SMR LIVE · ARENA / CATH', sub: 'HALL MODEL · HUGE SPACE',color: '#7d3c98', kind: 'reverb', defMode: 'SEND',   preset: 'Arena Cathedral', main: 4.2, p1: 48,  p2: 5800, p3: 94, damp: 52, lc: 130, width: 100 },
+
+  // ---- 3) SMR LIVE · CLASSIC PLATE / CHAMBER (3) ----
+  { id: 8,  cat: 'REVERB', name: 'SMR LIVE · LARGE PLATE',  sub: 'CLASSIC · VOCAL & SAZ',  color: '#3498db', kind: 'reverb', defMode: 'SEND',   preset: 'Large Plate',     main: 2.1, p1: 22,  p2: 8600, p3: 88, damp: 32, lc: 150, width: 100 },
+  { id: 9,  cat: 'REVERB', name: 'SMR LIVE · CHAMBER',      sub: 'CLASSIC · LIVE CHAMBER', color: '#2980b9', kind: 'reverb', defMode: 'SEND',   preset: 'Live Chamber',    main: 1.7, p1: 16,  p2: 7400, p3: 84, damp: 40, lc: 130, width: 95 },
+  { id: 10, cat: 'REVERB', name: 'SMR LIVE · RICH VERB',    sub: 'CLASSIC · STRINGS/PIANO',color: '#5dade2', kind: 'reverb', defMode: 'SEND',   preset: 'Rich Verb',       main: 2.6, p1: 30,  p2: 8000, p3: 90, damp: 36, lc: 120, width: 100 },
+
+  // ---- 4) SMR LIVE · ROOM (3) ----
+  { id: 11, cat: 'REVERB', name: 'SMR LIVE · WOOD ROOM',    sub: 'ROOM MODEL · NATURAL',   color: '#7c8cff', kind: 'reverb', defMode: 'SEND',   preset: 'Wood Room',       main: 1.1, p1: 12,  p2: 7800, p3: 80, damp: 35, lc: 110, width: 95 },
+  { id: 12, cat: 'REVERB', name: 'SMR LIVE · DRUM ROOM',    sub: 'ROOM MODEL · PUNCHY',    color: '#6375ff', kind: 'reverb', defMode: 'SEND',   preset: 'Drum Room',       main: 0.9, p1: 10,  p2: 6800, p3: 82, damp: 42, lc: 100, width: 100 },
+  { id: 13, cat: 'REVERB', name: 'SMR LIVE · AMBIENCE',     sub: 'ROOM MODEL · SHORT AIR', color: '#8f9eff', kind: 'reverb', defMode: 'SEND',   preset: 'Small Ambience',  main: 0.6, p1: 8,   p2: 9200, p3: 75, damp: 28, lc: 150, width: 90 },
+
+  // ---- 5) GATED VERB (4 — INSERT & SEND DESTEKLİ) ----
+  { id: 14, cat: 'REVERB', name: 'GATED VERB · 80s SNARE',  sub: 'GATED · SNARE INSERT',   color: '#e066ff', kind: 'reverb', defMode: 'INSERT', preset: '80s Snare',       main: 0.7, p1: 10,  p2: 7000, p3: 95, damp: 25, lc: 140, width: 100 },
+  { id: 15, cat: 'REVERB', name: 'GATED VERB · POWERBOX',   sub: 'GATED · HEAVY DRUMS',    color: '#d94dff', kind: 'reverb', defMode: 'INSERT', preset: 'Powerbox',        main: 0.85,p1: 14,  p2: 6200, p3: 92, damp: 30, lc: 120, width: 100 },
+  { id: 16, cat: 'REVERB', name: 'GATED VERB · PANNED',     sub: 'GATED · STEREO PAN',     color: '#cc33ff', kind: 'reverb', defMode: 'SEND',   preset: 'Panned Gate',     main: 0.95,p1: 16,  p2: 7500, p3: 88, damp: 28, lc: 150, width: 120 },
+  { id: 17, cat: 'REVERB', name: 'GATED VERB · TIGHT DRUM', sub: 'GATED · SHORT TOM/SNARE',color: '#b829e6', kind: 'reverb', defMode: 'INSERT', preset: 'Tight Drum',      main: 0.45,p1: 6,   p2: 8000, p3: 90, damp: 20, lc: 160, width: 95 },
+
+  // ---- 6) STEREO TAP DELAY (8 — GLOBAL TAP TEMPO DESTEKLİ) ----
+  { id: 18, cat: 'DELAY',  name: 'TAP DELAY · DELAY VOCAL', sub: 'VOCAL ECHO · TAP TEMPO', color: '#2ee673', kind: 'delay',  defMode: 'SEND',   preset: 'Delay Vocal',     main: 380, p1: 34,  p2: 5200, p3: 75, damp: 40, lc: 220, width: 100 },
+  { id: 19, cat: 'DELAY',  name: 'TAP DELAY · 1/4 NOTE',    sub: 'QUARTER SYNC · TAP',     color: '#28d166', kind: 'delay',  defMode: 'SEND',   preset: '1/4 Tap',         main: 500, p1: 32,  p2: 5600, p3: 78, damp: 38, lc: 200, width: 100 },
+  { id: 20, cat: 'DELAY',  name: 'TAP DELAY · DOTTED 1/8',  sub: 'RHYTHMIC · BALLAD/POP',  color: '#22c25d', kind: 'delay',  defMode: 'SEND',   preset: 'Dotted 1/8',      main: 375, p1: 40,  p2: 5400, p3: 80, damp: 36, lc: 210, width: 100 },
+  { id: 21, cat: 'DELAY',  name: 'TAP DELAY · PING PONG',   sub: 'STEREO L↔R BOUNCE',      color: '#26d6a1', kind: 'delay',  defMode: 'SEND',   preset: 'Ping Pong',       main: 420, p1: 42,  p2: 5800, p3: 80, damp: 36, lc: 200, width: 110 },
+  { id: 22, cat: 'DELAY',  name: 'TAP DELAY · SLAPBACK',    sub: 'SHORT VINTAGE SLAP',     color: '#1abc9c', kind: 'delay',  defMode: 'SEND',   preset: 'Slapback',        main: 125, p1: 14,  p2: 4600, p3: 72, damp: 45, lc: 260, width: 85 },
+  { id: 23, cat: 'DELAY',  name: 'TAP DELAY · STEREO HAAS', sub: 'WIDE MICRO DELAY',       color: '#16a085', kind: 'delay',  defMode: 'INSERT', preset: 'Stereo Haas',     main: 24,  p1: 4,   p2: 9500, p3: 65, damp: 15, lc: 120, width: 130 },
+  { id: 24, cat: 'DELAY',  name: 'TAP DELAY · LONG DUB',    sub: 'HIGH FEEDBACK ECHO',     color: '#10b981', kind: 'delay',  defMode: 'SEND',   preset: 'Long Dub',        main: 620, p1: 64,  p2: 3800, p3: 82, damp: 58, lc: 280, width: 100 },
+  { id: 25, cat: 'DELAY',  name: 'TAP DELAY · WARM TAPE',   sub: 'ANALOG TAPE FILTER',     color: '#34d399', kind: 'delay',  defMode: 'SEND',   preset: 'Warm Tape',       main: 440, p1: 38,  p2: 3600, p3: 78, damp: 62, lc: 250, width: 95 },
+
+  // ---- 7) ADT, CHORUS, SYMPHONIC, FLANGER & PHASER (10) ----
+  { id: 26, cat: 'MOD',    name: 'ADT · CLASSIC',           sub: 'AUTO DOUBLE TRACKER',    color: '#1ec8ff', kind: 'mod',    defMode: 'SEND',   preset: 'ADT Classic',     main: 46,  p1: 28,  p2: 7600, p3: 82, damp: 20, lc: 100, width: 100 },
+  { id: 27, cat: 'MOD',    name: 'ADT · VOCAL THICKENER',   sub: 'DOUBLE LEAD VOCAL',      color: '#38bdf8', kind: 'mod',    defMode: 'SEND',   preset: 'Vocal Thickener', main: 38,  p1: 22,  p2: 8200, p3: 76, damp: 18, lc: 120, width: 110 },
+  { id: 28, cat: 'MOD',    name: 'ADT · WIDE GUITAR / SAZ', sub: 'STEREO INST DOUBLER',    color: '#0ea5e9', kind: 'mod',    defMode: 'INSERT', preset: 'Wide Doubler',    main: 52,  p1: 30,  p2: 7200, p3: 70, damp: 22, lc: 110, width: 125 },
+  { id: 29, cat: 'MOD',    name: 'SYMPHONIC VOX',           sub: 'iLIVE SYMPHONIC CHORUS', color: '#34d1ff', kind: 'mod',    defMode: 'SEND',   preset: 'SymphonicVox',    main: 58,  p1: 35,  p2: 8400, p3: 85, damp: 18, lc: 90,  width: 115 },
+  { id: 30, cat: 'MOD',    name: 'SYMPHONY STRINGS',        sub: 'LUSH ORCHESTRAL CHORUS', color: '#60a5fa', kind: 'mod',    defMode: 'SEND',   preset: 'SymphonyStrings', main: 64,  p1: 26,  p2: 9000, p3: 88, damp: 15, lc: 80,  width: 120 },
+  { id: 31, cat: 'MOD',    name: 'CHORUS · CLASSIC',        sub: '80s WARM ENSEMBLE',      color: '#00b4d8', kind: 'mod',    defMode: 'SEND',   preset: 'Classic Chorus',  main: 52,  p1: 40,  p2: 7200, p3: 80, damp: 22, lc: 100, width: 100 },
+  { id: 32, cat: 'MOD',    name: 'FLANGER · VINTAGE JET',   sub: 'CLASSIC STUDIO FLANGE',  color: '#ff9f1c', kind: 'mod',    defMode: 'SEND',   preset: 'Vintage Jet',     main: 62,  p1: 48,  p2: 6800, p3: 78, damp: 25, lc: 120, width: 100 },
+  { id: 33, cat: 'MOD',    name: 'FLANGER · AMBIENT SWEEP', sub: 'SUBTLE STEREO FLANGE',   color: '#ffb74d', kind: 'mod',    defMode: 'SEND',   preset: 'Ambient Flange',  main: 42,  p1: 24,  p2: 7800, p3: 72, damp: 20, lc: 110, width: 115 },
+  { id: 34, cat: 'MOD',    name: 'PHASER · 12-STAGE WARM',  sub: 'CLASSIC 12-STAGE PHASE', color: '#f39c12', kind: 'mod',    defMode: 'SEND',   preset: '12-Stage Phase',  main: 56,  p1: 42,  p2: 6400, p3: 80, damp: 20, lc: 110, width: 100 },
+  { id: 35, cat: 'MOD',    name: 'PHASER · ZERO-DEPTH',     sub: 'MANUAL OFFSET SWEEP',    color: '#e67e22', kind: 'mod',    defMode: 'INSERT', preset: 'Zero-Depth',      main: 48,  p1: 30,  p2: 6000, p3: 75, damp: 22, lc: 100, width: 100 }
 ];
 
 // Qu-24 Sahne & Türk Müziği Kanal Kütüphanesi (Kullanıcı LIBRARY/LIB000..021 paketinden)
