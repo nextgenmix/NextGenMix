@@ -12,12 +12,16 @@ import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
 import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyFactory;
 import java.security.MessageDigest;
@@ -46,6 +50,13 @@ public class MainActivity extends BridgeActivity {
     private Thread listenerThread;
     private WifiManager.MulticastLock multicastLock;
 
+    // TCP MIDI köprüsü (Allen & Heath Qu-24 / dLive — port 51325)
+    private volatile Socket tcpSocket;
+    private volatile boolean tcpConnected = false;
+    private ExecutorService tcpSendExecutor;
+    private Thread tcpReaderThread;
+    private WebView appWebView;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -54,11 +65,14 @@ public class MainActivity extends BridgeActivity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         sendExecutor = Executors.newSingleThreadExecutor();
+        tcpSendExecutor = Executors.newSingleThreadExecutor();
         acquireMulticastLock();
         ensureSocket();
 
         WebView webView = getBridge().getWebView();
+        appWebView = webView;
         webView.addJavascriptInterface(new UdpBridge(), "NativeUdp");
+        webView.addJavascriptInterface(new TcpBridge(), "NativeTcp");
         webView.addJavascriptInterface(new LicenseBridge(), "NativeLicense");
         startListener(webView);
     }
@@ -307,11 +321,115 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private synchronized void closeTcpSocketQuietly() {
+        tcpConnected = false;
+        Socket s = tcpSocket;
+        tcpSocket = null;
+        if (s != null) {
+            try { s.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    private void emitTcpState(final String state, final String msg) {
+        final WebView wv = appWebView;
+        if (wv == null) return;
+        final String safeMsg = msg == null ? "" : msg.replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ");
+        final String js = "window.onNativeTcpState && window.onNativeTcpState('" + state + "','" + safeMsg + "');";
+        runOnUiThread(() -> wv.evaluateJavascript(js, null));
+    }
+
+    public class TcpBridge {
+        @JavascriptInterface
+        public boolean isConnected() {
+            return tcpConnected && tcpSocket != null && !tcpSocket.isClosed();
+        }
+
+        @JavascriptInterface
+        public void connect(final String host, final int port) {
+            if (tcpSendExecutor == null || tcpSendExecutor.isShutdown()) return;
+            tcpSendExecutor.execute(() -> {
+                closeTcpSocketQuietly();
+                try {
+                    Socket sock = new Socket();
+                    sock.connect(new InetSocketAddress(host, port), 3500);
+                    sock.setTcpNoDelay(true);
+                    sock.setKeepAlive(true);
+                    tcpSocket = sock;
+                    tcpConnected = true;
+                    emitTcpState("connected", host + ":" + port);
+
+                    final InputStream in = sock.getInputStream();
+                    tcpReaderThread = new Thread(() -> {
+                        byte[] buf = new byte[4096];
+                        try {
+                            while (tcpConnected && tcpSocket == sock && !sock.isClosed()) {
+                                int n = in.read(buf);
+                                if (n < 0) break;
+                                if (n == 0) continue;
+                                final String b64 = Base64.encodeToString(buf, 0, n, Base64.NO_WRAP);
+                                final WebView wv = appWebView;
+                                if (wv != null) {
+                                    final String js = "window.onNativeTcpPacket && window.onNativeTcpPacket('"
+                                            + b64 + "','" + host + "'," + port + ");";
+                                    runOnUiThread(() -> wv.evaluateJavascript(js, null));
+                                }
+                            }
+                        } catch (Exception e) {
+                            if (tcpConnected) {
+                                Log.w(TAG, "TCP read ended: " + e.getMessage());
+                            }
+                        } finally {
+                            if (tcpSocket == sock) {
+                                closeTcpSocketQuietly();
+                                emitTcpState("closed", host + ":" + port);
+                            }
+                        }
+                    }, "NextGen-TCP-RX");
+                    tcpReaderThread.setDaemon(true);
+                    tcpReaderThread.start();
+                } catch (Exception e) {
+                    closeTcpSocketQuietly();
+                    Log.w(TAG, "TCP connect failed to " + host + ":" + port + " -> " + e.getMessage());
+                    emitTcpState("error", e.getMessage());
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void sendBase64(final String base64Data) {
+            if (tcpSendExecutor == null || tcpSendExecutor.isShutdown()) return;
+            tcpSendExecutor.execute(() -> {
+                Socket sock = tcpSocket;
+                if (!tcpConnected || sock == null || sock.isClosed()) return;
+                try {
+                    byte[] bytes = Base64.decode(base64Data, Base64.DEFAULT);
+                    OutputStream out = sock.getOutputStream();
+                    out.write(bytes);
+                    out.flush();
+                } catch (Exception e) {
+                    Log.w(TAG, "TCP send failed: " + e.getMessage());
+                    closeTcpSocketQuietly();
+                    emitTcpState("error", e.getMessage());
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void disconnect() {
+            closeTcpSocketQuietly();
+            emitTcpState("closed", "manual");
+        }
+    }
+
     @Override
     public void onDestroy() {
         listening = false;
+        closeTcpSocketQuietly();
         if (sendExecutor != null) {
             sendExecutor.shutdownNow();
+        }
+        if (tcpSendExecutor != null) {
+            tcpSendExecutor.shutdownNow();
         }
         if (udpSocket != null && !udpSocket.isClosed()) {
             udpSocket.close();

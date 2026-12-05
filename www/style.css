@@ -2701,11 +2701,29 @@ svg{display:block}
 .mr-btn.bus {
   border-left-color: #ff9f1c;
 }
+.mr-btn.bus.grp {
+  border-left-color: #2ee673;
+}
+.mr-btn.bus.mtx {
+  border-left-color: #1ec8ff;
+}
 .mr-btn.bus.on {
   background: linear-gradient(180deg, #ffba49 0%, #d97a00 100%);
   border-color: #ffe2ad;
   color: #231100;
   box-shadow: 0 0 8px rgba(255, 159, 28, 0.35);
+}
+.mr-btn.bus.grp.on {
+  background: linear-gradient(180deg, #3ef082 0%, #159947 100%);
+  border-color: #b7ffcf;
+  color: #04210f;
+  box-shadow: 0 0 8px rgba(46, 230, 115, 0.35);
+}
+.mr-btn.bus.mtx.on {
+  background: linear-gradient(180deg, #43d6ff 0%, #0b8fc4 100%);
+  border-color: #c2f1ff;
+  color: #031c28;
+  box-shadow: 0 0 8px rgba(30, 200, 255, 0.35);
 }
 .mr-btn.fx {
   border-left-color: #b768ff;

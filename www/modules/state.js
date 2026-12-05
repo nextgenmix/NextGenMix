@@ -20,17 +20,34 @@ NG.TAPS = ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD', 'SUBGRP'];
 NG.FX_TAPS = ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD'];
 NG.OUT_TAPS = ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD', 'POST-FD+M'];
 
+NG.QU24_BUS_CODES = [
+  'MIX 1', 'MIX 2', 'MIX 3', 'MIX 4',
+  'MIX 5-6', 'MIX 7-8', 'MIX 9-10',
+  'GRP 1-2', 'GRP 3-4',
+  'MTX 1-2', 'MTX 3-4'
+];
+
 NG.getMixerCaps = function() {
-  const id = (NG.S && NG.S.mixer === 'x32') ? 'x32' : 'xr18';
+  const id = (NG.S && (NG.S.mixer === 'x32' || NG.S.mixer === 'qu24')) ? NG.S.mixer : 'xr18';
   if (id === 'x32') {
     return { id: 'x32', monoCh: 32, auxCh: 8, totalCh: 40, buses: 16, fxSlots: 8, dcas: 8, mgs: 6, hasHwDca: true };
+  }
+  if (id === 'qu24') {
+    return { id: 'qu24', monoCh: 24, auxCh: 3, totalCh: 27, buses: 11, fxSlots: 4, dcas: 4, mgs: 4, hasHwDca: true };
   }
   return { id: 'xr18', monoCh: 16, auxCh: 1, totalCh: 17, buses: 6, fxSlots: 4, dcas: 4, mgs: 4, hasHwDca: false };
 };
 
+NG.getBusCode = function(idx) {
+  if (NG.S && NG.S.mixer === 'qu24') {
+    return NG.QU24_BUS_CODES[idx] || ('MIX ' + (idx + 1));
+  }
+  return 'BUS ' + (idx + 1);
+};
+
 NG.getDefaultName = function(kind, idx) {
   if (kind === 'ch') return NG.chCode(idx);
-  if (kind === 'bus') return 'BUS ' + (idx + 1);
+  if (kind === 'bus') return NG.getBusCode(idx);
   if (kind === 'fxsend') return 'FX' + (idx + 1) + ' SEND';
   if (kind === 'fx' || kind === 'fxrtn') return 'FX' + (idx + 1) + ' RET';
   if (kind === 'main') return 'LR';
@@ -215,6 +232,23 @@ NG.S = {
     ...Array.from({ length: 4 }, (_, k) => NG.mkCh(12 + k)),
     NG.mkCh(16, { name: 'AUX IN', icon: '🔌', color: '#c97aff', auxIn: true, usbStereo: true }),
   ],
+  qu24: {
+    midiCh: 0,
+    ioSub: 'inputs',
+    globalSrc: 'local',
+    chSrc: Array(27).fill('local'),
+    dsnakeOut: [
+      'MIX 1', 'MIX 2', 'MIX 3', 'MIX 4',
+      'MIX 5-6 L', 'MIX 5-6 R', 'MIX 7-8 L', 'MIX 7-8 R',
+      'MTX 1-2 L', 'MTX 1-2 R', 'MAIN L', 'MAIN R'
+    ],
+    quDrive: {
+      mode: 'multitrack',
+      state: 'stopped',
+      trackName: 'QU-MTK-001 (18-CH · 48kHz)',
+      elapsedSec: 0
+    }
+  }
 };
 
 // Kayıtlı Custom Layer'ları yükle / sakla (eski ch:17 referanslarını otomatik temizle)
@@ -260,13 +294,16 @@ NG.cur = () => {
   return NG.S.ch[NG.S.sel] || NG.S.ch[0];
 };
 NG.chCode = i => {
-  const monoN = NG.getMixerCaps().monoCh;
-  if (i >= monoN) return monoN === 16 ? 'AUX IN' : ('AUX ' + (i - monoN + 1));
+  const caps = NG.getMixerCaps();
+  if (i >= caps.monoCh) {
+    if (caps.id === 'qu24') return 'ST' + (i - caps.monoCh + 1);
+    return caps.monoCh === 16 ? 'AUX IN' : ('AUX ' + (i - caps.monoCh + 1));
+  }
   return 'CH' + String(i + 1).padStart(2, '0');
 };
 NG.getTargetCode = function(t) {
   const tgt = t || NG.S.selTarget || { kind: 'ch', idx: NG.S.sel };
-  if (tgt.kind === 'bus') return 'BUS ' + (tgt.idx + 1);
+  if (tgt.kind === 'bus') return NG.getBusCode(tgt.idx);
   if (tgt.kind === 'fx') return 'FX' + (tgt.idx + 1) + ' RET';
   if (tgt.kind === 'fxsend') return 'FX' + (tgt.idx + 1) + ' SEND';
   if (tgt.kind === 'main') return 'LR';
@@ -373,7 +410,7 @@ NG.getFaderMeta = function(id) {
     const bo = NG.S.buses && NG.S.buses[idx];
     const bName = (bo && bo.name && bo.name.trim()) ? bo.name.trim() : NG.getDefaultName('bus', idx);
     return {
-      id, kind: 'bus', busIdx: idx, code: 'BUS' + (idx + 1), name: bName, icon: (bo && bo.icon) || '', color: (bo && bo.color) || '#ff9f1c',
+      id, kind: 'bus', busIdx: idx, code: NG.getBusCode(idx), name: bName, icon: (bo && bo.icon) || '', color: (bo && bo.color) || '#ff9f1c',
       getDb: () => NG.G.busDb[idx],
       setDb: v => {
         NG.G.busDb[idx] = v;
@@ -505,11 +542,11 @@ NG.getAllFaderIds = function() {
   return list;
 };
 
-/* Aktif mikser sürücüsüne (XR18 17ch/6bus <-> X32 40ch/16bus/8DCA/6MG) göre dinamik ölçekleme */
+/* Aktif mikser sürücüsüne (XR18 17ch/6bus <-> X32 40ch/16bus <-> Qu-24 27ch/11bus) göre dinamik ölçekleme */
 NG._layoutCache = Object.create(null);
 NG.applyMixerLayout = function(driverId, opts) {
-  const fam = (driverId === 'x32') ? 'x32' : 'xr18';
-  const prevFam = (NG.S.mixer === 'x32') ? 'x32' : 'xr18';
+  const fam = (driverId === 'x32' || driverId === 'qu24') ? driverId : 'xr18';
+  const prevFam = (NG.S.mixer === 'x32' || NG.S.mixer === 'qu24') ? NG.S.mixer : 'xr18';
   if (fam === prevFam) return;
 
   // Önceki mikserin kanal/bus verisini hafızada sakla
@@ -547,7 +584,7 @@ NG.applyMixerLayout = function(driverId, opts) {
     NG.G.mgMute = cached.mgMute;
     NG.G.mgNames = cached.mgNames;
   } else {
-    // X32: 8 FX Slotu (FX 1–4 Send/Insert + L/R kaynak, FX 5–8 Insert-Only)
+    // X32: 8 FX Slotu · Qu-24: 4 iLive RackExtra FX · XR18: 4 FX
     if (fam === 'x32') {
       const base4 = NG.S.fxRack.slice(0, 4).map((sl, k) => Object.assign({}, sl, {
         id: k, code: 'FX ' + (k + 1), insertOnly: false,
@@ -561,6 +598,13 @@ NG.applyMixerLayout = function(driverId, opts) {
         { id: 7, code: 'FX 8', xrTypeId: 42, name: 'ULTIMO 1176',  sub: 'FET LIMITER', color: '#ff3b47', kind: 'dyn', dual: false, active: true, mute: false, main: -16,p1: 6,  p2: 10000, p3: 100, damp: 20, lc: 80, width: 100, mode: 'INSERT', insertOnly: true, preset: 'DRUM PUNCH',  insertA: 'bus:4', insertB: '' }
       ];
       NG.S.fxRack = base4.concat(extra4);
+    } else if (fam === 'qu24') {
+      NG.S.fxRack = [
+        { id: 0, code: 'FX 1', quTypeId: 1, name: 'SMR LIVE · EMT 250', sub: 'CLASSIC VINTAGE', color: '#a865ff', kind: 'reverb', dual: false, active: true, mute: false, main: 2.2, p1: 24,  p2: 6400, p3: 85, damp: 48, lc: 150, width: 100, mode: 'SEND', preset: 'EMT 250',     insertA: '', insertB: '' },
+        { id: 1, code: 'FX 2', quTypeId: 0, name: 'SMR LIVE · HALL 480',sub: 'iLIVE REVERB',    color: '#c97aff', kind: 'reverb', dual: false, active: true, mute: false, main: 2.8, p1: 32,  p2: 7200, p3: 90, damp: 42, lc: 130, width: 100, mode: 'SEND', preset: 'Hall 480',    insertA: '', insertB: '' },
+        { id: 2, code: 'FX 3', quTypeId: 6, name: 'STEREO TAP DELAY',   sub: 'DELAY VOCAL',     color: '#2ee673', kind: 'delay',  dual: false, active: true, mute: false, main: 380, p1: 34,  p2: 5200, p3: 75, damp: 40, lc: 220, width: 100, mode: 'SEND', preset: 'Delay Vocal', insertA: '', insertB: '' },
+        { id: 3, code: 'FX 4', quTypeId: 9, name: 'ADT CLASSIC',        sub: 'AUTO DOUBLE TRK', color: '#1ec8ff', kind: 'mod',    dual: false, active: true, mute: false, main: 46,  p1: 28,  p2: 7600, p3: 82, damp: 20, lc: 100, width: 100, mode: 'SEND', preset: 'ADT Classic', insertA: '', insertB: '' }
+      ];
     } else {
       NG.S.fxRack = NG.S.fxRack.slice(0, 4);
     }
@@ -588,7 +632,16 @@ NG.applyMixerLayout = function(driverId, opts) {
       }
     }
     NG.S.ch = nextCh;
-    NG.S.buses = Array.from({ length: caps.buses }, (_, bi) => NG.mkBus(bi));
+    const quBusLabels = ['MON 1', 'MON 2', 'MON 3', 'MON 4', 'IEM 5-6', 'IEM 7-8', 'STREAM 9-10', 'DRUMS GRP', 'VOCAL GRP', 'MTX 1-2 SUB', 'MTX 3-4 REC'];
+    NG.S.buses = Array.from({ length: caps.buses }, (_, bi) => {
+      const b = NG.mkBus(bi);
+      if (fam === 'qu24') {
+        b.name = quBusLabels[bi] || NG.getBusCode(bi);
+        if (bi >= 7 && bi <= 8) b.color = '#2ee673';
+        if (bi >= 9) b.color = '#1ec8ff';
+      }
+      return b;
+    });
     NG.G.busDb = Array.from({ length: caps.buses }, (_, bi) => (bi < 6 ? [0, -2, -3, -4, 0, -2][bi] : 0));
     NG.G.busMute = Array(caps.buses).fill(false);
     NG.G.busPafl = Array(caps.buses).fill(false);

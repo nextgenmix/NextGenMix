@@ -1,0 +1,607 @@
+/* =========================================================
+   NEXTGEN MIX · modules/drivers/qu24-driver.js
+   Allen & Heath Qu-24 (Chrome Edition) Tam Çift Yönlü
+   MIDI-over-TCP (Port 51325 · NRPN / Note / SysEx / MMC) Sürücüsü
+   ========================================================= */
+(() => {
+'use strict';
+const NG = window.NG = window.NG || {};
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+const SYSEX_HDR = [0xF0, 0x00, 0x00, 0x1A, 0x50, 0x11, 0x01, 0x00];
+
+// Gerçek Allen & Heath Qu-24 MIDI Kanal / Çıkış Kimlikleri (Qu MIDI Protocol V1.9)
+const QU_CH = {
+  monoBase: 0x20,   // CH01..CH24 -> 0x20..0x37
+  stBase:   0x40,   // ST1..ST3   -> 0x40..0x42
+  fxSndBase:0x00,   // FX1..4 SND -> 0x00..0x03
+  fxRetBase:0x08,   // FX1..4 RET -> 0x08..0x0B
+  dcaBase:  0x10,   // DCA 1..4   -> 0x10..0x13
+  mgBase:   0x50,   // MG 1..4    -> 0x50..0x53
+  lr:       0x67,   // Main LR
+  // 11 Çıkış Bus / Grup / Matrix sırası (state.js buses[0..10] ile 1:1)
+  buses: [
+    0x60, // 0: MIX 1 (Mono)
+    0x61, // 1: MIX 2 (Mono)
+    0x62, // 2: MIX 3 (Mono)
+    0x63, // 3: MIX 4 (Mono)
+    0x64, // 4: MIX 5-6 (Stereo)
+    0x65, // 5: MIX 7-8 (Stereo)
+    0x66, // 6: MIX 9-10 (Stereo)
+    0x68, // 7: GRP 1-2 (Stereo)
+    0x69, // 8: GRP 3-4 (Stereo)
+    0x6C, // 9: MTX 1-2 (Stereo)
+    0x6D  // 10: MTX 3-4 (Stereo)
+  ]
+};
+
+const QU_BUS_NAMES = [
+  'MIX 1', 'MIX 2', 'MIX 3', 'MIX 4',
+  'MIX 5-6', 'MIX 7-8', 'MIX 9-10',
+  'GRP 1-2', 'GRP 3-4',
+  'MTX 1-2', 'MTX 3-4'
+];
+
+// Qu-24 128 adımlı Fader Eğrisi (0x00 = -∞, 0x6B (107) = 0 dB, 0x7F (127) = +10 dB)
+function dbToQu7(db) {
+  if (db <= -90) return 0x00;
+  if (db >= 10) return 0x7F;
+  if (db >= 0) return Math.round(107 + (db / 10) * 20);        // 0..+10 dB -> 107..127
+  if (db >= -10) return Math.round(83 + ((db + 10) / 10) * 24); // -10..0 dB -> 83..107
+  if (db >= -30) return Math.round(39 + ((db + 30) / 20) * 44); // -30..-10 dB -> 39..83
+  return clamp(Math.round(1 + ((db + 60) / 30) * 38), 1, 39);   // -60..-30 dB -> 1..39
+}
+
+function qu7ToDb(v) {
+  const n = clamp(v | 0, 0, 127);
+  if (n <= 0) return -100;
+  if (n >= 107) return +((n - 107) / 20 * 10).toFixed(1);
+  if (n >= 83) return +(-10 + ((n - 83) / 24) * 10).toFixed(1);
+  if (n >= 39) return +(-30 + ((n - 39) / 44) * 20).toFixed(1);
+  return +(-60 + ((n - 1) / 38) * 30).toFixed(1);
+}
+
+function toHex(u8) {
+  return Array.from(u8).map(b => b.toString(16).toUpperCase().padStart(2, '0')).join(' ');
+}
+
+function chIdxToMidiId(chIdx0) {
+  if (chIdx0 >= 0 && chIdx0 < 24) return QU_CH.monoBase + chIdx0;
+  if (chIdx0 >= 24 && chIdx0 < 27) return QU_CH.stBase + (chIdx0 - 24);
+  return QU_CH.monoBase;
+}
+
+function midiIdToChIdx(id) {
+  if (id >= QU_CH.monoBase && id < QU_CH.monoBase + 24) return id - QU_CH.monoBase;
+  if (id >= QU_CH.stBase && id < QU_CH.stBase + 3) return 24 + (id - QU_CH.stBase);
+  return -1;
+}
+
+function busIdxToMidiId(busIdx0) {
+  return QU_CH.buses[clamp(busIdx0 | 0, 0, QU_CH.buses.length - 1)];
+}
+
+function midiIdToBusIdx(id) {
+  return QU_CH.buses.indexOf(id);
+}
+
+// Allen & Heath Qu-24 iLive RackExtra FX Kütüphanesi (Kullanıcı Qu-24 Show / ROM presetleriyle birebir)
+const QU24_FX_CATALOG = [
+  { id: 0,  cat: 'REVERB',   name: 'SMR LIVE · HALL 480', sub: 'iLIVE REVERB',    color: '#c97aff', kind: 'reverb', dual: false, preset: 'Hall 480',    main: 2.8, p1: 32,  p2: 7200, p3: 90,  damp: 42, lc: 130, width: 100 },
+  { id: 1,  cat: 'REVERB',   name: 'SMR LIVE · EMT 250',  sub: 'CLASSIC VINTAGE', color: '#a865ff', kind: 'reverb', dual: false, preset: 'EMT 250',     main: 2.2, p1: 24,  p2: 6400, p3: 85,  damp: 48, lc: 150, width: 100 },
+  { id: 2,  cat: 'REVERB',   name: 'SMR LIVE · PLATE',    sub: 'VOCAL PLATE',     color: '#3498db', kind: 'reverb', dual: false, preset: 'Vocal Plate', main: 1.9, p1: 18,  p2: 8800, p3: 88,  damp: 32, lc: 160, width: 100 },
+  { id: 3,  cat: 'REVERB',   name: 'SMR LIVE · ARENA',    sub: 'LARGE HALL',      color: '#9b59b6', kind: 'reverb', dual: false, preset: 'Arena Hall',  main: 3.6, p1: 45,  p2: 6000, p3: 92,  damp: 50, lc: 120, width: 100 },
+  { id: 4,  cat: 'REVERB',   name: 'SMR LIVE · ROOM',     sub: 'WOOD ROOM',       color: '#7c8cff', kind: 'reverb', dual: false, preset: 'Wood Room',   main: 1.1, p1: 12,  p2: 7800, p3: 80,  damp: 35, lc: 110, width: 95 },
+  { id: 5,  cat: 'REVERB',   name: 'GATED VERB',          sub: '80s SNARE GATE',  color: '#e066ff', kind: 'reverb', dual: false, preset: 'Snare Gate',  main: 0.7, p1: 10,  p2: 7000, p3: 95,  damp: 25, lc: 140, width: 100 },
+  { id: 6,  cat: 'DELAY',    name: 'STEREO TAP DELAY',    sub: 'DELAY VOCAL',     color: '#2ee673', kind: 'delay',  dual: false, preset: 'Delay Vocal', main: 380, p1: 34,  p2: 5200, p3: 75,  damp: 40, lc: 220, width: 100 },
+  { id: 7,  cat: 'DELAY',    name: 'PING PONG DELAY',     sub: 'STEREO BOUNCE',   color: '#26d6a1', kind: 'delay',  dual: false, preset: 'Ping Pong',   main: 420, p1: 42,  p2: 5800, p3: 80,  damp: 36, lc: 200, width: 100 },
+  { id: 8,  cat: 'DELAY',    name: 'SLAPBACK DELAY',      sub: 'SHORT ECHO',      color: '#1abc9c', kind: 'delay',  dual: false, preset: 'Slapback',    main: 135, p1: 16,  p2: 4600, p3: 70,  damp: 45, lc: 260, width: 85 },
+  { id: 9,  cat: 'MOD',      name: 'ADT CLASSIC',         sub: 'AUTO DOUBLE TRK', color: '#1ec8ff', kind: 'mod',    dual: false, preset: 'ADT Classic', main: 46,  p1: 28,  p2: 7600, p3: 82,  damp: 20, lc: 100, width: 100 },
+  { id: 10, cat: 'MOD',      name: 'SYMPHONIC CHORUS',    sub: 'LUSH STEREO',     color: '#34d1ff', kind: 'mod',    dual: false, preset: 'Symphonic',   main: 58,  p1: 35,  p2: 8400, p3: 85,  damp: 18, lc: 90,  width: 100 },
+  { id: 11, cat: 'MOD',      name: 'CHORUS',              sub: 'CLASSIC CHORUS',  color: '#00b4d8', kind: 'mod',    dual: false, preset: 'Guitar Wide', main: 52,  p1: 40,  p2: 7200, p3: 80,  damp: 22, lc: 100, width: 100 },
+  { id: 12, cat: 'MOD',      name: 'FLANGER',             sub: 'JET SWEEP',       color: '#ff9f1c', kind: 'mod',    dual: false, preset: 'Classic Jet', main: 60,  p1: 48,  p2: 6800, p3: 78,  damp: 25, lc: 120, width: 100 },
+  { id: 13, cat: 'MOD',      name: 'PHASER',              sub: '12-STAGE PHASE',  color: '#f39c12', kind: 'mod',    dual: false, preset: 'Warm Phase',  main: 55,  p1: 42,  p2: 6200, p3: 80,  damp: 20, lc: 110, width: 100 }
+];
+
+// Qu-24 Sahne & Türk Müziği Kanal Kütüphanesi (Kullanıcı LIBRARY/LIB000..021 paketinden)
+const QU24_CH_PRESETS = [
+  { id: 'qu-vkl1',    name: 'Qu · Vokal Ana (Vkl1)',    cat: 'Vokal',     icon: '🎤', color: '#1ec8ff', hpfOn: true,  hpf: 105, gateOn: true,  gateThr: -46, compOn: true,  compThr: -18, compRat: 3.2, compMk: 2.0, eq: [{ f: 115, g: -2.0, q: 1.4 }, { f: 360, g: -2.5, q: 1.8 }, { f: 3200, g: 2.8, q: 1.3 }, { f: 9500, g: 2.5, q: 0.9 }] },
+  { id: 'qu-baglama', name: 'Qu · Bağlama / Saz',       cat: 'Enstrüman', icon: '🪕', color: '#f5b82e', hpfOn: true,  hpf: 110, gateOn: false, gateThr: -52, compOn: true,  compThr: -16, compRat: 2.8, compMk: 1.5, eq: [{ f: 160, g: -1.8, q: 1.4 }, { f: 480, g: -2.6, q: 2.0 }, { f: 2800, g: 2.4, q: 1.5 }, { f: 8200, g: 2.2, q: 1.1 }] },
+  { id: 'qu-kanun',   name: 'Qu · Kanun (Kanunrh)',     cat: 'Enstrüman', icon: '🎼', color: '#ff9f1c', hpfOn: true,  hpf: 120, gateOn: false, gateThr: -55, compOn: true,  compThr: -17, compRat: 2.5, compMk: 1.0, eq: [{ f: 180, g: -2.0, q: 1.3 }, { f: 650, g: -1.8, q: 1.8 }, { f: 3600, g: 2.0, q: 1.4 }, { f: 10500, g: 3.0, q: 0.9 }] },
+  { id: 'qu-yanflut', name: 'Qu · Yan Flüt (Yanflt1)',  cat: 'Enstrüman', icon: '🎶', color: '#2ee673', hpfOn: true,  hpf: 180, gateOn: true,  gateThr: -48, compOn: true,  compThr: -20, compRat: 2.6, compMk: 1.5, eq: [{ f: 240, g: -2.2, q: 1.5 }, { f: 920, g: -1.5, q: 1.8 }, { f: 4200, g: 2.2, q: 1.4 }, { f: 11000, g: 2.6, q: 1.0 }] },
+  { id: 'qu-piyano',  name: 'Qu · Piyano (Emrpiano)',   cat: 'Enstrüman', icon: '🎹', color: '#c97aff', hpfOn: true,  hpf: 65,  gateOn: false, gateThr: -58, compOn: true,  compThr: -15, compRat: 2.4, compMk: 1.0, eq: [{ f: 110, g: 1.2, q: 1.1 },  { f: 320, g: -2.4, q: 1.8 }, { f: 2400, g: 1.8, q: 1.4 }, { f: 9800, g: 2.0, q: 0.9 }] },
+  { id: 'qu-gitar',   name: 'Qu · Line Gitar (Linegtr)',cat: 'Enstrüman', icon: '🎸', color: '#ff6b74', hpfOn: true,  hpf: 95,  gateOn: false, gateThr: -54, compOn: true,  compThr: -17, compRat: 3.0, compMk: 1.5, eq: [{ f: 140, g: -1.5, q: 1.4 }, { f: 420, g: -2.2, q: 1.9 }, { f: 2900, g: 2.2, q: 1.4 }, { f: 8800, g: 1.8, q: 1.0 }] },
+  { id: 'qu-headset', name: 'Qu · Headset (HeSet1)',    cat: 'Konuşma',   icon: '🎧', color: '#38bdf8', hpfOn: true,  hpf: 145, gateOn: true,  gateThr: -42, compOn: true,  compThr: -20, compRat: 3.8, compMk: 2.5, eq: [{ f: 210, g: -3.0, q: 1.8 }, { f: 680, g: -2.2, q: 2.2 }, { f: 3400, g: 2.4, q: 1.6 }, { f: 7800, g: -1.5, q: 1.4 }] },
+  { id: 'qu-kick',    name: 'Qu · Kick Drum (Kdrkc1)',  cat: 'Davul',     icon: '🥁', color: '#ff4d57', hpfOn: true,  hpf: 35,  gateOn: true,  gateThr: -34, compOn: true,  compThr: -14, compRat: 4.0, compMk: 2.5, eq: [{ f: 62,  g: 4.5, q: 1.4 },  { f: 340, g: -5.5, q: 2.2 }, { f: 2800, g: 3.0, q: 1.6 }, { f: 6200, g: 1.8, q: 1.2 }] }
+];
+
+function createQu24Driver() {
+  let midiCh = 0; // 0..15 (Qu-24 MIDI Channel 1..16, varsayılan CH 1)
+
+  // Stateful gelen MIDI akışı çözücüsü
+  const rx = {
+    inSysex: false,
+    sysex: [],
+    status: 0,
+    data: [],
+    nrpnMsb: 0,
+    nrpnLsb: 0,
+    dataMsb: 0
+  };
+
+  function getMidiCh() {
+    if (NG.S && NG.S.qu24 && typeof NG.S.qu24.midiCh === 'number') {
+      midiCh = clamp(NG.S.qu24.midiCh | 0, 0, 15);
+    }
+    return midiCh;
+  }
+
+  function buildNrpn(chId, paramId, val, aux = 0x07) {
+    const ch = getMidiCh();
+    const cc = 0xB0 | ch;
+    return new Uint8Array([
+      cc, 0x63, chId & 0x7F,
+      cc, 0x62, paramId & 0x7F,
+      cc, 0x06, val & 0x7F,
+      cc, 0x26, aux & 0x7F
+    ]);
+  }
+
+  function buildMute(chId, muted) {
+    const ch = getMidiCh();
+    return new Uint8Array([
+      0x90 | ch, chId & 0x7F, muted ? 0x7F : 0x3F,
+      0x80 | ch, chId & 0x7F, 0x00
+    ]);
+  }
+
+  function buildSysex(payload) {
+    const ch = getMidiCh();
+    return new Uint8Array([...SYSEX_HDR, ch & 0x0F, ...payload, 0xF7]);
+  }
+
+  function wrap(label, bytes, detail = '') {
+    return {
+      address: `/qu24/${label}`,
+      args: [detail || toHex(bytes)],
+      rawBytes: bytes
+    };
+  }
+
+  const drv = {
+    id: 'qu24',
+    name: 'Allen & Heath Qu-24',
+    transport: 'tcp',
+    defaultPort: 51325,
+    channels: 27,
+    monoChannels: 24,
+    stereoInputs: 3,
+    buses: 11,
+    fxSlots: 4,
+    dcas: 4,
+    mgs: 4,
+    hasHardwareDca: true,
+    busNames: QU_BUS_NAMES,
+    fxCatalog: QU24_FX_CATALOG,
+    chPresets: QU24_CH_PRESETS,
+
+    faderDbToFloat: db => dbToQu7(db) / 127,
+    floatToFaderDb: f => qu7ToDb(Math.round(clamp(f, 0, 1) * 127)),
+    dbToQu7,
+    qu7ToDb,
+
+    setMidiChannel(ch0) {
+      midiCh = clamp(ch0 | 0, 0, 15);
+    },
+
+    /* ---- Evrensel MixerBridge Adaptörü (cmdFader / cmdMute / cmdEqBand / cmdGate / cmdComp / cmdSend*) ---- */
+    cmdFader(kind, idx0, db) {
+      if (kind === 'main') return this.cmdLrFader(db);
+      if (kind === 'bus') return this.cmdBusFader(idx0, db);
+      if (kind === 'fxsend') return this.cmdFxSendFader(idx0, db);
+      if (kind === 'fx') return this.cmdFxRetFader(idx0, db);
+      return this.cmdChFader(idx0, db);
+    },
+    cmdMute(kind, idx0, muted) {
+      if (kind === 'main') return this.cmdLrMute(muted);
+      if (kind === 'bus') return this.cmdBusMute(idx0, muted);
+      if (kind === 'fxsend') return this.cmdFxSendMute(idx0, muted);
+      if (kind === 'fx') return this.cmdFxRetMute(idx0, muted);
+      return this.cmdChMute(idx0, muted);
+    },
+    cmdPan(kind, idx0, pan100) {
+      if (kind === 'ch') return this.cmdChPan(idx0, pan100);
+      const id = kind === 'main' ? QU_CH.lr : (kind === 'bus' ? busIdxToMidiId(idx0) : QU_CH.fxRetBase + clamp(idx0, 0, 3));
+      const v = clamp(Math.round(((pan100 + 100) / 200) * 0x4A), 0, 0x4A);
+      return wrap(`${kind}/${idx0 + 1}/pan`, buildNrpn(id, 0x16, v, 0x07), `PAN ${Math.round(pan100)}`);
+    },
+    cmdPreampGain(chIdx0, db) { return this.cmdChGain(chIdx0, db); },
+    cmdUsbTrim(chIdx0, db) { return this.cmdChGain(chIdx0, db); },
+    cmdPhantom(chIdx0, on) { return this.cmdChPhantom(chIdx0, on); },
+    cmdPhase(chIdx0, inv) { return this.cmdChPhase(chIdx0, inv); },
+    cmdHpfOn(chIdx0, on) { return this.cmdChHpfOn(chIdx0, on); },
+    cmdHpfFreq(chIdx0, hz) { return this.cmdChHpfFreq(chIdx0, hz); },
+    cmdInputSource(chIdx0, isUsb) { return this.cmdChInputSource(chIdx0, isUsb ? 'usb' : 'local'); },
+    cmdChannelName(kind, idx0, n) { return kind === 'ch' ? this.cmdChName(idx0, n) : null; },
+    cmdChannelColor() { return null; },
+    cmdMainAssign(kind, idx0, on) { return kind === 'ch' ? this.cmdChLrAssign(idx0, on) : null; },
+    cmdMuteGroup(mgIdx0, muted) { return this.cmdMgMute(mgIdx0, muted); },
+    cmdChMuteGroupMask(chIdx0, mgArr) {
+      const out = [];
+      (mgArr || []).forEach((on, k) => { if (k < 4) out.push(this.cmdChMgAssign(chIdx0, k, !!on)); });
+      return out;
+    },
+    cmdChDcaMask(chIdx0, dcaArr) {
+      const out = [];
+      (dcaArr || []).forEach((on, k) => { if (k < 4) out.push(this.cmdChDcaAssign(chIdx0, k, !!on)); });
+      return out;
+    },
+    cmdEqOn(kind, idx0, on) {
+      const id = kind === 'ch' ? chIdxToMidiId(idx0) : (kind === 'main' ? QU_CH.lr : (kind === 'bus' ? busIdxToMidiId(idx0) : QU_CH.fxRetBase + clamp(idx0, 0, 3)));
+      return wrap(`${kind}/${idx0 + 1}/peq/on`, buildNrpn(id, 0x11, on ? 1 : 0, 0x07), on ? 'PEQ IN' : 'PEQ OUT');
+    },
+    cmdEqBand(kind, idx0, bIdx0, p) {
+      const out = [];
+      if (!p) return out;
+      if (typeof p.f === 'number') out.push(this.cmdChEqBand(idx0, bIdx0, 'f', p.f));
+      if (typeof p.q === 'number') out.push(this.cmdChEqBand(idx0, bIdx0, 'q', p.q));
+      if (typeof p.g === 'number') out.push(this.cmdChEqBand(idx0, bIdx0, 'g', p.g));
+      return out;
+    },
+    cmdGate(chIdx0, p) {
+      const out = [];
+      if (!p) return out;
+      if ('on' in p) out.push(this.cmdChGate(chIdx0, 'on', !!p.on));
+      if ('thr' in p) out.push(this.cmdChGate(chIdx0, 'thr', p.thr));
+      if ('range' in p) out.push(this.cmdChGate(chIdx0, 'range', p.range));
+      if ('att' in p) out.push(this.cmdChGate(chIdx0, 'atk', p.att));
+      if ('hold' in p) out.push(this.cmdChGate(chIdx0, 'hold', p.hold));
+      if ('rel' in p) out.push(this.cmdChGate(chIdx0, 'rel', p.rel));
+      return out;
+    },
+    cmdComp(kind, idx0, p) {
+      const out = [];
+      if (!p) return out;
+      if ('on' in p) out.push(this.cmdChComp(idx0, 'on', !!p.on));
+      if ('thr' in p) out.push(this.cmdChComp(idx0, 'thr', p.thr));
+      if ('ratio' in p) out.push(this.cmdChComp(idx0, 'rat', p.ratio));
+      if ('att' in p) out.push(this.cmdChComp(idx0, 'atk', p.att));
+      if ('rel' in p) out.push(this.cmdChComp(idx0, 'rel', p.rel));
+      if ('makeup' in p) out.push(this.cmdChComp(idx0, 'makeup', p.makeup));
+      return out;
+    },
+    cmdSendLevel(kind, chIdx0, num, db) {
+      if (num >= 1 && num <= 11) return this.cmdChBusSend(chIdx0, num - 1, db);
+      if (num >= 12 && num <= 15) return this.cmdChFxSend(chIdx0, num - 12, db);
+      return this.cmdChBusSend(chIdx0, 0, db);
+    },
+    cmdSendOn(kind, chIdx0, num, on) {
+      if (num >= 1 && num <= 11) return this.cmdChBusSendOn(chIdx0, num - 1, on);
+      return null;
+    },
+    cmdSendTap(kind, chIdx0, num, tap) {
+      const id = chIdxToMidiId(chIdx0);
+      const dest = num >= 1 && num <= 11 ? busIdxToMidiId(num - 1) : QU_CH.fxSndBase;
+      const isPre = String(tap || '').toUpperCase().includes('PRE');
+      return wrap(`ch/${chIdx0 + 1}/mix/${num}/pre`, buildNrpn(id, 0x50, isPre ? 1 : 0, dest), isPre ? 'PRE' : 'POST');
+    },
+    meterSubscribeCmds() { return []; },
+    buildSyncQueries() { return { wave1: this.buildSyncWave1(), wave2: this.buildSyncWave2() }; },
+
+    /* ---- Handshake / Keep-Alive / All Call ---- */
+    handshakeCmd() {
+      // Qu-24 System State Request (All Call) SysEx
+      return wrap('sysex/all-call', buildSysex([0x10, 0x00]), 'ALL CALL');
+    },
+    keepAliveCmd() {
+      return wrap('keepalive', new Uint8Array([0xFE]), '0xFE ACTIVE SENSING');
+    },
+
+    /* ---- Kanal Komutları ---- */
+    cmdChFader(chIdx0, db) {
+      const id = chIdxToMidiId(chIdx0);
+      return wrap(`ch/${chIdx0 + 1}/fader`, buildNrpn(id, 0x17, dbToQu7(db), 0x07), `${db <= -95 ? '-inf' : db.toFixed(1)} dB`);
+    },
+    cmdChMute(chIdx0, muted) {
+      const id = chIdxToMidiId(chIdx0);
+      return wrap(`ch/${chIdx0 + 1}/mute`, buildMute(id, !!muted), muted ? 'MUTE ON' : 'MUTE OFF');
+    },
+    cmdChPan(chIdx0, pan100) {
+      const id = chIdxToMidiId(chIdx0);
+      const v = clamp(Math.round(((pan100 + 100) / 200) * 0x4A), 0, 0x4A);
+      return wrap(`ch/${chIdx0 + 1}/pan`, buildNrpn(id, 0x16, v, 0x07), `PAN ${Math.round(pan100)}`);
+    },
+    cmdChGain(chIdx0, gainDb) {
+      const id = chIdxToMidiId(chIdx0);
+      const v = clamp(Math.round(((gainDb + 5) / 65) * 127), 0, 127);
+      return wrap(`ch/${chIdx0 + 1}/gain`, buildNrpn(id, 0x19, v, 0x07), `${gainDb.toFixed(1)} dB`);
+    },
+    cmdChPhantom(chIdx0, on) {
+      const id = chIdxToMidiId(chIdx0);
+      return wrap(`ch/${chIdx0 + 1}/48v`, buildNrpn(id, 0x69, on ? 1 : 0, 0x07), on ? '+48V ON' : '+48V OFF');
+    },
+    cmdChPhase(chIdx0, invert) {
+      const id = chIdxToMidiId(chIdx0);
+      return wrap(`ch/${chIdx0 + 1}/pol`, buildNrpn(id, 0x12, invert ? 1 : 0, 0x07), invert ? 'POL INV' : 'POL NORM');
+    },
+    cmdChHpfOn(chIdx0, on) {
+      const id = chIdxToMidiId(chIdx0);
+      return wrap(`ch/${chIdx0 + 1}/hpf/on`, buildNrpn(id, 0x14, on ? 1 : 0, 0x07), on ? 'HPF IN' : 'HPF OUT');
+    },
+    cmdChHpfFreq(chIdx0, hz) {
+      const id = chIdxToMidiId(chIdx0);
+      const t = Math.log(clamp(hz, 20, 400) / 20) / Math.log(400 / 20);
+      return wrap(`ch/${chIdx0 + 1}/hpf/f`, buildNrpn(id, 0x13, Math.round(t * 127), 0x07), `${Math.round(hz)} Hz`);
+    },
+    cmdChLrAssign(chIdx0, on) {
+      const id = chIdxToMidiId(chIdx0);
+      return wrap(`ch/${chIdx0 + 1}/lr`, buildNrpn(id, 0x18, on ? 1 : 0, 0x07), on ? 'LR ON' : 'LR OFF');
+    },
+    cmdChEqOn(chIdx0, on) {
+      const id = chIdxToMidiId(chIdx0);
+      return wrap(`ch/${chIdx0 + 1}/peq/on`, buildNrpn(id, 0x11, on ? 1 : 0, 0x07), on ? 'PEQ IN' : 'PEQ OUT');
+    },
+    cmdChEqBand(chIdx0, bandIdx0, prop, val) {
+      const id = chIdxToMidiId(chIdx0);
+      const b = clamp(bandIdx0 | 0, 0, 3);
+      // Qu PEQ NRPN: band 0..3 -> Freq (0x01 + b*3), Width (0x02 + b*3), Gain (0x03 + b*3)
+      let paramId = 0x01 + b * 3;
+      let v = 64;
+      if (prop === 'f') {
+        paramId = 0x01 + b * 3;
+        v = clamp(Math.round((Math.log(clamp(val, 20, 20000) / 20) / Math.log(1000)) * 127), 0, 127);
+      } else if (prop === 'q') {
+        paramId = 0x02 + b * 3;
+        v = clamp(Math.round((Math.log(clamp(val, 0.3, 10) / 0.3) / Math.log(10 / 0.3)) * 127), 0, 127);
+      } else {
+        paramId = 0x03 + b * 3;
+        v = clamp(Math.round(((clamp(val, -15, 15) + 15) / 30) * 127), 0, 127);
+      }
+      return wrap(`ch/${chIdx0 + 1}/peq/${b + 1}/${prop}`, buildNrpn(id, paramId, v, 0x07), `${prop}=${val}`);
+    },
+    cmdChGate(chIdx0, prop, val) {
+      const id = chIdxToMidiId(chIdx0);
+      const map = { on: 0x46, thr: 0x41, range: 0x42, atk: 0x43, hold: 0x44, rel: 0x45 };
+      const pid = map[prop] || 0x41;
+      let v = 0;
+      if (prop === 'on') v = val ? 1 : 0;
+      else if (prop === 'thr') v = clamp(Math.round(((val + 72) / 90) * 127), 0, 127);
+      else if (prop === 'range') v = clamp(Math.round((val / 60) * 127), 0, 127);
+      else v = clamp(Math.round((val / 1000) * 127), 0, 127);
+      return wrap(`ch/${chIdx0 + 1}/gate/${prop}`, buildNrpn(id, pid, v, 0x07), `${prop}=${val}`);
+    },
+    cmdChComp(chIdx0, prop, val) {
+      const id = chIdxToMidiId(chIdx0);
+      const map = { on: 0x66, thr: 0x61, rat: 0x62, atk: 0x63, rel: 0x64, makeup: 0x65 };
+      const pid = map[prop] || 0x61;
+      let v = 0;
+      if (prop === 'on') v = val ? 1 : 0;
+      else if (prop === 'thr') v = clamp(Math.round(((val + 46) / 64) * 127), 0, 127);
+      else if (prop === 'rat') v = clamp(Math.round(((val - 1) / 19) * 127), 0, 127);
+      else if (prop === 'makeup') v = clamp(Math.round((val / 24) * 127), 0, 127);
+      else v = clamp(Math.round((val / 500) * 127), 0, 127);
+      return wrap(`ch/${chIdx0 + 1}/comp/${prop}`, buildNrpn(id, pid, v, 0x07), `${prop}=${val}`);
+    },
+    cmdChBusSend(chIdx0, busIdx0, db) {
+      const id = chIdxToMidiId(chIdx0);
+      const dest = busIdxToMidiId(busIdx0);
+      return wrap(`ch/${chIdx0 + 1}/mix/${busIdx0 + 1}`, buildNrpn(id, 0x20, dbToQu7(db), dest), `${QU_BUS_NAMES[busIdx0] || 'MIX'} ${db <= -95 ? '-inf' : db.toFixed(1)} dB`);
+    },
+    cmdChBusSendOn(chIdx0, busIdx0, on) {
+      const id = chIdxToMidiId(chIdx0);
+      const dest = busIdxToMidiId(busIdx0);
+      return wrap(`ch/${chIdx0 + 1}/mix/${busIdx0 + 1}/on`, buildNrpn(id, 0x55, on ? 1 : 0, dest), on ? 'ON' : 'OFF');
+    },
+    cmdChFxSend(chIdx0, fxIdx0, db) {
+      const id = chIdxToMidiId(chIdx0);
+      const dest = QU_CH.fxSndBase + clamp(fxIdx0 | 0, 0, 3);
+      return wrap(`ch/${chIdx0 + 1}/fx/${fxIdx0 + 1}`, buildNrpn(id, 0x20, dbToQu7(db), dest), `FX${fxIdx0 + 1} ${db <= -95 ? '-inf' : db.toFixed(1)} dB`);
+    },
+    cmdChName(chIdx0, name) {
+      const id = chIdxToMidiId(chIdx0);
+      const clean = String(name || '').slice(0, 6);
+      const ascii = Array.from(clean).map(ch => ch.charCodeAt(0) & 0x7F);
+      return wrap(`ch/${chIdx0 + 1}/name`, buildSysex([0x02, id, ...ascii, 0x00]), clean);
+    },
+    cmdChInputSource(chIdx0, srcMode) {
+      // 0 = Local XLR, 1 = dSNAKE, 2 = USB-B / Qu-Drive
+      const id = chIdxToMidiId(chIdx0);
+      const code = srcMode === 'usb' || srcMode === 2 ? 2 : (srcMode === 'dsnake' || srcMode === 1 ? 1 : 0);
+      return wrap(`ch/${chIdx0 + 1}/source`, buildNrpn(id, 0x32, code, 0x07), code === 2 ? 'USB/Qu-Drive' : (code === 1 ? 'dSNAKE' : 'LOCAL'));
+    },
+
+    /* ---- Çıkışlar: Main LR, Mix 1-10, Grp 1-4, Matrix 1-4, FX ---- */
+    cmdLrFader(db) {
+      return wrap('lr/fader', buildNrpn(QU_CH.lr, 0x17, dbToQu7(db), 0x07), `${db <= -95 ? '-inf' : db.toFixed(1)} dB`);
+    },
+    cmdLrMute(muted) {
+      return wrap('lr/mute', buildMute(QU_CH.lr, !!muted), muted ? 'MUTE ON' : 'MUTE OFF');
+    },
+    cmdBusFader(busIdx0, db) {
+      const id = busIdxToMidiId(busIdx0);
+      return wrap(`mix/${busIdx0 + 1}/fader`, buildNrpn(id, 0x17, dbToQu7(db), 0x07), `${QU_BUS_NAMES[busIdx0]} ${db <= -95 ? '-inf' : db.toFixed(1)} dB`);
+    },
+    cmdBusMute(busIdx0, muted) {
+      const id = busIdxToMidiId(busIdx0);
+      return wrap(`mix/${busIdx0 + 1}/mute`, buildMute(id, !!muted), muted ? 'MUTE ON' : 'MUTE OFF');
+    },
+    cmdFxSendFader(fxIdx0, db) {
+      const id = QU_CH.fxSndBase + clamp(fxIdx0 | 0, 0, 3);
+      return wrap(`fxsend/${fxIdx0 + 1}/fader`, buildNrpn(id, 0x17, dbToQu7(db), 0x07), `${db <= -95 ? '-inf' : db.toFixed(1)} dB`);
+    },
+    cmdFxSendMute(fxIdx0, muted) {
+      const id = QU_CH.fxSndBase + clamp(fxIdx0 | 0, 0, 3);
+      return wrap(`fxsend/${fxIdx0 + 1}/mute`, buildMute(id, !!muted), muted ? 'MUTE ON' : 'MUTE OFF');
+    },
+    cmdFxRetFader(fxIdx0, db) {
+      const id = QU_CH.fxRetBase + clamp(fxIdx0 | 0, 0, 3);
+      return wrap(`fxret/${fxIdx0 + 1}/fader`, buildNrpn(id, 0x17, dbToQu7(db), 0x07), `${db <= -95 ? '-inf' : db.toFixed(1)} dB`);
+    },
+    cmdFxRetMute(fxIdx0, muted) {
+      const id = QU_CH.fxRetBase + clamp(fxIdx0 | 0, 0, 3);
+      return wrap(`fxret/${fxIdx0 + 1}/mute`, buildMute(id, !!muted), muted ? 'MUTE ON' : 'MUTE OFF');
+    },
+
+    /* ---- 4 DCA & 4 Mute Group ---- */
+    cmdDcaFader(dcaIdx0, db) {
+      const id = QU_CH.dcaBase + clamp(dcaIdx0 | 0, 0, 3);
+      return wrap(`dca/${dcaIdx0 + 1}/fader`, buildNrpn(id, 0x17, dbToQu7(db), 0x07), `DCA${dcaIdx0 + 1} ${db <= -95 ? '-inf' : db.toFixed(1)} dB`);
+    },
+    cmdDcaMute(dcaIdx0, muted) {
+      const id = QU_CH.dcaBase + clamp(dcaIdx0 | 0, 0, 3);
+      return wrap(`dca/${dcaIdx0 + 1}/mute`, buildMute(id, !!muted), muted ? 'MUTE ON' : 'MUTE OFF');
+    },
+    cmdChDcaAssign(chIdx0, dcaIdx0, on) {
+      const id = chIdxToMidiId(chIdx0);
+      return wrap(`ch/${chIdx0 + 1}/dca/${dcaIdx0 + 1}`, buildNrpn(id, 0x40, on ? 1 : 0, QU_CH.dcaBase + clamp(dcaIdx0 | 0, 0, 3)), on ? 'ASSIGN' : 'OFF');
+    },
+    cmdMgMute(mgIdx0, muted) {
+      const id = QU_CH.mgBase + clamp(mgIdx0 | 0, 0, 3);
+      return wrap(`mg/${mgIdx0 + 1}/mute`, buildMute(id, !!muted), muted ? 'MG ON' : 'MG OFF');
+    },
+    cmdChMgAssign(chIdx0, mgIdx0, on) {
+      const id = chIdxToMidiId(chIdx0);
+      return wrap(`ch/${chIdx0 + 1}/mg/${mgIdx0 + 1}`, buildNrpn(id, 0x5C, on ? 1 : 0, QU_CH.mgBase + clamp(mgIdx0 | 0, 0, 3)), on ? 'ASSIGN' : 'OFF');
+    },
+
+    /* ---- Qu-24 100 Sahne Recall (Program Change 0..99) ---- */
+    cmdSnapshotLoad(idx1) {
+      const ch = getMidiCh();
+      const s = clamp((idx1 | 0) - 1, 0, 99);
+      const bytes = new Uint8Array([0xB0 | ch, 0x00, 0x00, 0xC0 | ch, s]);
+      return wrap(`scene/recall/${s + 1}`, bytes, `SCENE ${s + 1}`);
+    },
+
+    /* ---- Qu-Drive 18-Kanallı Multitrack / Stereo Kayıt & Oynatma (MMC) ---- */
+    cmdQuDrive(action, mode = 'multitrack') {
+      const mmcMap = { stop: 0x01, play: 0x02, ff: 0x04, rew: 0x05, rec: 0x06, pause: 0x09 };
+      const code = mmcMap[action] || 0x01;
+      const bytes = new Uint8Array([0xF0, 0x7F, 0x7F, 0x06, code, 0xF7]);
+      return wrap(`qudrive/${mode}/${action}`, bytes, `QU-DRIVE ${mode.toUpperCase()} ${action.toUpperCase()}`);
+    },
+
+    /* ---- Gelen TCP MIDI Byte Akışı Çözücüsü ---- */
+    parseStream(u8, S, G) {
+      if (!u8 || !u8.length) return { changed: false, events: [] };
+      let changed = false;
+      const events = [];
+
+      const applyMidiMsg = (st, d1, d2) => {
+        const type = st & 0xF0;
+        // Note On Mute
+        if (type === 0x90 && d2 > 0) {
+          const muted = d2 >= 0x40;
+          const chI = midiIdToChIdx(d1);
+          if (chI >= 0 && S.ch[chI]) { S.ch[chI].mute = muted; changed = true; events.push(`CH${chI + 1} MUTE=${muted ? 1 : 0}`); return; }
+          if (d1 === QU_CH.lr) { G.mmute = muted; changed = true; events.push(`LR MUTE=${muted ? 1 : 0}`); return; }
+          const bI = midiIdToBusIdx(d1);
+          if (bI >= 0) { G.busMute[bI] = muted; changed = true; events.push(`${QU_BUS_NAMES[bI]} MUTE=${muted ? 1 : 0}`); return; }
+          if (d1 >= QU_CH.dcaBase && d1 < QU_CH.dcaBase + 4) { G.dcaMute[d1 - QU_CH.dcaBase] = muted; changed = true; return; }
+          if (d1 >= QU_CH.mgBase && d1 < QU_CH.mgBase + 4) { G.mgMute[d1 - QU_CH.mgBase] = muted; changed = true; return; }
+        }
+        // Control Change (NRPN)
+        if (type === 0xB0) {
+          if (d1 === 0x63) rx.nrpnMsb = d2;
+          else if (d1 === 0x62) rx.nrpnLsb = d2;
+          else if (d1 === 0x06) rx.dataMsb = d2;
+          else if (d1 === 0x26) {
+            const chId = rx.nrpnMsb, param = rx.nrpnLsb, val = rx.dataMsb, aux = d2;
+            const chI = midiIdToChIdx(chId);
+            if (param === 0x17) {
+              const db = qu7ToDb(val);
+              if (chI >= 0 && S.ch[chI]) { S.ch[chI].db = db; changed = true; events.push(`CH${chI + 1} FADER=${db}dB`); }
+              else if (chId === QU_CH.lr) { G.mdb = db; changed = true; events.push(`LR FADER=${db}dB`); }
+              else {
+                const bI = midiIdToBusIdx(chId);
+                if (bI >= 0) { G.busDb[bI] = db; changed = true; events.push(`${QU_BUS_NAMES[bI]} FADER=${db}dB`); }
+                else if (chId >= QU_CH.dcaBase && chId < QU_CH.dcaBase + 4) { G.dcaDb[chId - QU_CH.dcaBase] = db; changed = true; }
+                else if (chId >= QU_CH.fxSndBase && chId < QU_CH.fxSndBase + 4) { G.fxSendDb[chId - QU_CH.fxSndBase] = db; changed = true; }
+                else if (chId >= QU_CH.fxRetBase && chId < QU_CH.fxRetBase + 4) { G.fxDb[chId - QU_CH.fxRetBase] = db; changed = true; }
+              }
+            } else if (param === 0x20 && chI >= 0 && S.ch[chI]) {
+              const db = qu7ToDb(val);
+              const bI = midiIdToBusIdx(aux);
+              if (bI >= 0 && S.ch[chI].sends.bus[bI]) { S.ch[chI].sends.bus[bI].db = db; changed = true; }
+              else if (aux >= QU_CH.fxSndBase && aux < QU_CH.fxSndBase + 4 && S.ch[chI].sends.fx[aux]) { S.ch[chI].sends.fx[aux].db = db; changed = true; }
+            } else if (param === 0x16 && chI >= 0 && S.ch[chI]) {
+              S.ch[chI].pan = Math.round((val / 0x4A) * 200 - 100); changed = true;
+            } else if (param === 0x19 && chI >= 0 && S.ch[chI]) {
+              S.ch[chI].gain = +((val / 127) * 65 - 5).toFixed(1); changed = true;
+            } else if (param === 0x69 && chI >= 0 && S.ch[chI]) {
+              S.ch[chI].phantom = !!val; changed = true;
+            } else if (param === 0x12 && chI >= 0 && S.ch[chI]) {
+              S.ch[chI].phase = !!val; changed = true;
+            } else if (param === 0x14 && chI >= 0 && S.ch[chI]) {
+              S.ch[chI].hpfOn = !!val; changed = true;
+            } else if (param === 0x11 && chI >= 0 && S.ch[chI]) {
+              S.ch[chI].eqOn = !!val; changed = true;
+            }
+          }
+        }
+      };
+
+      const applySysex = (buf) => {
+        // Qu-24 Channel Name response: F0 00 00 1A 50 11 01 00 N 02 <chId> <ascii...> F7
+        if (buf.length > 12 && buf[1] === 0x00 && buf[2] === 0x00 && buf[3] === 0x1A && buf[4] === 0x50 && buf[5] === 0x11 && buf[9] === 0x02) {
+          const chId = buf[10];
+          const chI = midiIdToChIdx(chId);
+          if (chI >= 0 && S.ch[chI]) {
+            let nm = '';
+            for (let i = 11; i < buf.length - 1; i++) {
+              if (buf[i] === 0) break;
+              nm += String.fromCharCode(buf[i]);
+            }
+            if (nm.trim()) { S.ch[chI].name = nm.trim(); changed = true; events.push(`CH${chI + 1} NAME="${nm.trim()}"`); }
+          }
+        }
+      };
+
+      for (let i = 0; i < u8.length; i++) {
+        const b = u8[i];
+        if (b >= 0xF8) continue; // Active Sensing (0xFE) / Clock ignore
+        if (b === 0xF0) { rx.inSysex = true; rx.sysex = [0xF0]; continue; }
+        if (b === 0xF7) {
+          if (rx.inSysex) { rx.sysex.push(0xF7); applySysex(rx.sysex); rx.inSysex = false; rx.sysex = []; }
+          continue;
+        }
+        if (rx.inSysex) { rx.sysex.push(b); continue; }
+        if (b & 0x80) {
+          rx.status = b;
+          rx.data = [];
+          continue;
+        }
+        if (!rx.status) continue;
+        rx.data.push(b);
+        const type = rx.status & 0xF0;
+        const need = (type === 0xC0 || type === 0xD0) ? 1 : 2;
+        if (rx.data.length >= need) {
+          applyMidiMsg(rx.status, rx.data[0], rx.data[1] || 0);
+          rx.data = [];
+        }
+      }
+
+      return { changed, events };
+    },
+
+    /* ---- İlk Senkronizasyon (All Call + İsim Sorguları) ---- */
+    buildSyncWave1() {
+      return [this.handshakeCmd()];
+    },
+    buildSyncWave2() {
+      const cmds = [];
+      for (let i = 0; i < 24; i++) {
+        cmds.push(wrap(`ch/${i + 1}/get-name`, buildSysex([0x01, QU_CH.monoBase + i]), `GET NAME CH${i + 1}`));
+      }
+      for (let i = 0; i < 3; i++) {
+        cmds.push(wrap(`st/${i + 1}/get-name`, buildSysex([0x01, QU_CH.stBase + i]), `GET NAME ST${i + 1}`));
+      }
+      return cmds;
+    }
+  };
+
+  NG.qu24 = drv;
+  if (NG.Drivers) NG.Drivers.register('qu24', drv);
+}
+
+createQu24Driver();
+})();

@@ -34,7 +34,7 @@
   const CONSOLE_PROFILES = [
     { id: "xr18", label: "BEHRINGER XR18 / MR18", port: 10024, ready: true,  srList: ["48 kHz", "44.1 kHz"] },
     { id: "x32",  label: "BEHRINGER X32 / M32",   port: 10023, ready: true,  srList: ["48 kHz", "44.1 kHz"] },
-    { id: "qu24", label: "ALLEN & HEATH QU-24",   port: 51325, ready: false, srList: ["48 kHz"] },
+    { id: "qu24", label: "ALLEN & HEATH QU-24",   port: 51325, ready: true,  srList: ["48 kHz"] },
     { id: "wing", label: "BEHRINGER WING",        port: 2223,  ready: false, srList: ["48 kHz", "44.1 kHz"] },
     { id: "demo", label: "OFFLINE DEMO (XR18)",   port: 10024, ready: true,  srList: ["48 kHz", "44.1 kHz"] }
   ];
@@ -667,6 +667,27 @@
                   ${["X-USB", "X-DANTE", "X-LIVE", "X-MADI"].map((c) => `
                     <button class="${(S.x32Io.cardType || "X-USB") === c ? "on" : ""}" data-stact="sys-x32-card" data-val="${c}">${c}</button>
                   `).join("")}
+                </div>
+              </div>
+            ` : ""}
+
+            ${activeProf.id === "qu24" && S.qu24 ? `
+              <div class="st-x32-hwrow st-qu24-hwrow">
+                <div class="st-sublbl">QU-24 MIDI CHANNEL (TCP PORT 51325) · AKTİF: CH ${(S.qu24.midiCh || 0) + 1}</div>
+                <div class="st-x32-pills">
+                  <button data-stact="sys-qu24-midich" data-val="dec">− CH</button>
+                  ${[0, 1, 2, 3, 15].map((ch0) => `
+                    <button class="${(S.qu24.midiCh || 0) === ch0 ? "on" : ""}" data-stact="sys-qu24-midich" data-val="${ch0}">CH ${ch0 + 1}</button>
+                  `).join("")}
+                  <button data-stact="sys-qu24-midich" data-val="inc">+ CH</button>
+                </div>
+                <div class="st-sublbl" style="margin-top:3px;">GLOBAL SOURCE &amp; QU-DRIVE 18-CH KISAYOLU</div>
+                <div class="st-x32-pills">
+                  ${[["local", "LOCAL XLR"], ["dsnake", "dSNAKE"], ["usb", "USB / VSC"]].map(([k, lbl]) => `
+                    <button class="${(S.qu24.globalSrc || "local") === k ? "on" : ""}" data-stact="sys-qu24-src" data-val="${k}">${lbl}</button>
+                  `).join("")}
+                  <button class="${S.qu24.quDrive && S.qu24.quDrive.state === "playing" ? "on" : ""}" data-stact="sys-qu24-drive" data-val="play">▶ PLAY</button>
+                  <button data-stact="sys-qu24-drive" data-val="stop">⏹ STOP</button>
                 </div>
               </div>
             ` : ""}
@@ -1681,6 +1702,45 @@
         if (S.x32Io && val) {
           S.x32Io.cardType = val;
           toast(`Expansion Card: ${val}`);
+        }
+        break;
+
+      case "sys-qu24-midich":
+        if (S.qu24) {
+          let nextCh = S.qu24.midiCh || 0;
+          if (val === "dec") nextCh = (nextCh + 15) % 16;
+          else if (val === "inc") nextCh = (nextCh + 1) % 16;
+          else nextCh = Math.max(0, Math.min(15, Number(val) || 0));
+          S.qu24.midiCh = nextCh;
+          if (NG.MixerBridge && typeof NG.MixerBridge.setQuMidiChannel === "function") {
+            NG.MixerBridge.setQuMidiChannel(nextCh);
+          }
+          toast(`Qu-24 MIDI Kanalı: CH ${nextCh + 1}`);
+        }
+        break;
+
+      case "sys-qu24-src":
+        if (S.qu24 && val) {
+          S.qu24.globalSrc = val;
+          const cnt = val === "usb" ? 18 : 27;
+          for (let i = 0; i < cnt; i++) {
+            S.qu24.chSrc[i] = val;
+            if (S.ch[i]) S.ch[i].src = val === "usb" ? "USB B" : (val === "dsnake" ? "dSNAKE" : "LOCAL XLR");
+            if (NG.MixerBridge && typeof NG.MixerBridge.setQuChInputSource === "function") {
+              NG.MixerBridge.setQuChInputSource(i, val);
+            }
+          }
+          toast(`Qu-24 Global Source: ${val.toUpperCase()}`);
+        }
+        break;
+
+      case "sys-qu24-drive":
+        if (S.qu24 && S.qu24.quDrive && val) {
+          S.qu24.quDrive.state = val === "play" ? "playing" : "stopped";
+          if (NG.MixerBridge && typeof NG.MixerBridge.setQuDriveTransport === "function") {
+            NG.MixerBridge.setQuDriveTransport(val, S.qu24.quDrive.mode || "multitrack");
+          }
+          toast(`Qu-Drive 18-CH: ${val.toUpperCase()}`);
         }
         break;
 

@@ -505,10 +505,12 @@ function rebuildMixRail() {
 
   addDiv();
 
-  // 2) BUS 1–N (XR18: 6 Bus · X32: 16 Bus)
+  // 2) BUS 1–N (XR18: 6 Bus · X32: 16 Bus · Qu-24: MIX 1–10, GRP 1–4, MTX 1–4)
   for (let i = 0; i < caps.buses; i++) {
     const mt = 'bus' + i;
-    mkBtn('BUS ' + (i + 1), 'bus', mt, () => {
+    const bCode = NG.getBusCode ? NG.getBusCode(i) : ('BUS ' + (i + 1));
+    const bCls = (caps.id === 'qu24' && i >= 9) ? 'bus mtx' : ((caps.id === 'qu24' && i >= 7) ? 'bus grp' : 'bus');
+    mkBtn(bCode, bCls, mt, () => {
       if (S.screen !== 'processing') {
         G.mTarget = mt;
         G.lastSendTarget = mt;
@@ -1001,14 +1003,16 @@ function sendRow(kind, k) {
   const r = document.createElement('div');
   r.className = 'srow' + (kind === 'fx' ? ' fxr' : '');
   const targetId = kind === 'bus' ? ('bus' + k) : ('fx' + k);
-  const sendNum = kind === 'bus' ? (k + 1) : (7 + k);
+  const busN = NG.getMixerCaps ? NG.getMixerCaps().buses : 6;
+  const sendNum = kind === 'bus' ? (k + 1) : (busN + 1 + k);
   const tapOpts = kind === 'bus' ? (NG.TAPS || ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD', 'SUBGRP'])
                                  : (NG.FX_TAPS || ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD']);
   const dotsHtml = tapOpts.map((_, idx) => `<i data-d="${idx}"></i>`).join('');
   const busLbl = (S.buses && S.buses[k] && S.buses[k].name) ? S.buses[k].name : (BUS_NAMES[k] || ('MIX BUS ' + (k + 1)));
+  const busCode = NG.getBusCode ? NG.getBusCode(k) : ('BUS ' + (k + 1));
   const titleHtml = kind === 'bus'
-    ? `<span>BUS ${k + 1}<i class="s-link-tag hidden">ST</i></span><small>${busLbl}</small>`
-    : `<span>FX ${k + 1}</span><small>${FX_NAMES[k][0]}</small>`;
+    ? `<span>${busCode}<i class="s-link-tag hidden">ST</i></span><small>${busLbl}</small>`
+    : `<span>FX ${k + 1}</span><small>${(S.fxRack && S.fxRack[k] && S.fxRack[k].name) || FX_NAMES[k][0]}</small>`;
 
   r.innerHTML = `<button type="button" class="nm" title="Sends on Fader hedefi seç">${titleHtml}</button>`
     + `<div class="twheel t-pre" title="Sağa/sola kaydır veya oklarla çevir">`
@@ -3131,7 +3135,7 @@ function selectMixer(id) {
   } else {
     if (NG.MixerBridge) {
       NG.MixerBridge.driverId = d.id;
-      NG.MixerBridge.port = d.portNum || (d.id === 'x32' ? 10023 : 10024);
+      NG.MixerBridge.port = d.portNum || (d.id === 'x32' ? 10023 : (d.id === 'qu24' ? 51325 : 10024));
       if (typeof NG.MixerBridge._save === 'function') NG.MixerBridge._save();
     }
     if (typeof NG.applyMixerLayout === 'function') NG.applyMixerLayout(d.id);

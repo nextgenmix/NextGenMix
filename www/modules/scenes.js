@@ -849,8 +849,39 @@ function buildPresetEqSvg(p) {
     </svg>`;
 }
 
+function getVisiblePresets(st) {
+  if (S.mixer === 'qu24' && NG.qu24 && Array.isArray(NG.qu24.chPresets)) {
+    const quList = NG.qu24.chPresets.map((qp, idx) => ({
+      id: 'QU' + String(idx + 1).padStart(2, '0'),
+      name: qp.name,
+      cat: qp.cat || 'Qu-24 Lib',
+      locked: true,
+      time: 'Qu-24 ROM',
+      note: 'Qu-24 sahne / enstrüman kütüphanesi (LIBRARY/LIB000..021).',
+      data: {
+        lc: !!qp.hpfOn,
+        lcFreq: qp.hpf || 100,
+        gate: { on: !!qp.gateOn, thr: qp.gateThr || -48, range: 24, att: 6, hold: 120, rel: 280 },
+        comp: { on: !!qp.compOn, thr: qp.compThr || -18, ratio: qp.compRat || 3, makeup: qp.compMk || 1.5, att: 12, rel: 140 },
+        eq: {
+          on: true,
+          bands: (qp.eq || []).map((b, bi) => ({
+            n: ['1·LF', '2·LM', '3·HM', '4·HF'][bi] || ('B' + (bi + 1)),
+            on: true, f: b.f, g: b.g, q: b.q,
+            shape: bi === 0 ? 'lshelf' : (bi === 3 ? 'hshelf' : 'bell')
+          }))
+        }
+      }
+    }));
+    return quList.concat(st.presets);
+  }
+  return st.presets;
+}
+
 function buildPresetsHtml(st) {
-  const p = st.presets[st.presetSel] || st.presets[0];
+  const visPresets = getVisiblePresets(st);
+  const selIdx = clamp(st.presetSel || 0, 0, Math.max(0, visPresets.length - 1));
+  const p = visPresets[selIdx] || visPresets[0];
   const tgtIdx = clamp(st.targetCh || 0, 0, S.ch.length - 1);
   const tgtCh = S.ch[tgtIdx] || S.ch[0];
   const blkDefs = [
@@ -864,7 +895,7 @@ function buildPresetsHtml(st) {
   return `
     <div class="sc-col-left">
       <div class="sc-top-bar">
-        <b class="sc-sec-title">🎚 CHANNEL PRESET KÜTÜPHANESİ (${st.presets.length})</b>
+        <b class="sc-sec-title">🎚 ${S.mixer === 'qu24' ? 'QU-24 + ' : ''}CHANNEL PRESET KÜTÜPHANESİ (${visPresets.length})</b>
         <button type="button" class="sc-new-btn" id="cpSaveNew">+ ${chCode(tgtIdx)}'DEN KAYDET</button>
       </div>
       <div class="sc-table-wrap">
@@ -873,8 +904,8 @@ function buildPresetsHtml(st) {
             <tr><th>NO</th><th>PRESET ADI</th><th>KATEGORİ</th><th>KAYNAK</th></tr>
           </thead>
           <tbody>
-            ${st.presets.map((item, idx) => `
-              <tr class="${idx === st.presetSel ? 'sel' : ''}" data-cprow="${idx}">
+            ${visPresets.map((item, idx) => `
+              <tr class="${idx === selIdx ? 'sel' : ''}" data-cprow="${idx}">
                 <td class="mono">${item.id}</td>
                 <td>${item.locked ? '🔒 ' : ''}${esc(item.name)}</td>
                 <td>${esc(item.cat)}</td>
@@ -895,7 +926,7 @@ function buildPresetsHtml(st) {
         <div class="cp-ch-strip">
           ${S.ch.map((ch, ci) => `
             <button type="button" class="cp-ch-btn ${ci === tgtIdx ? 'on' : ''}" data-cptgt="${ci}" title="${chCode(ci)} · ${esc(ch.name)}">
-              ${ci >= 16 ? 'AUX' : String(ci + 1).padStart(2, '0')}
+              ${chCode(ci).replace(/^CH/, '')}
             </button>
           `).join('')}
         </div>
@@ -1212,7 +1243,8 @@ function wireScenesEvents(root, st) {
     $$('[data-cprow]', root).forEach(tr => tr.onclick = () => { st.presetSel = +tr.dataset.cprow; NG.renderScenes(); });
     $$('[data-cpblk]', root).forEach(b => b.onclick = () => { st.presetBlocks[b.dataset.cpblk] = !st.presetBlocks[b.dataset.cpblk]; NG.renderScenes(); });
 
-    const selP = st.presets[st.presetSel];
+    const visPresets = getVisiblePresets(st);
+    const selP = visPresets[clamp(st.presetSel || 0, 0, Math.max(0, visPresets.length - 1))];
     if (selP && !selP.locked) {
       if ($('#cpNameIn', root)) $('#cpNameIn', root).onchange = e => { selP.name = e.target.value.trim() || selP.name; saveScenesLocal(); NG.renderScenes(); };
       if ($('#cpNoteIn', root)) $('#cpNoteIn', root).onchange = e => { selP.note = e.target.value; saveScenesLocal(); };
@@ -1226,13 +1258,14 @@ function wireScenesEvents(root, st) {
         id, name: c.name + ' Preseti', cat: 'Özel Kanal', locked: false,
         time: nowTimeStr(), note: `${chCode(tgtIdx)} kanalından kaydedildi.`, fullCh: deepClone(c)
       });
-      st.presetSel = st.presets.length - 1;
+      st.presetSel = getVisiblePresets(st).length - 1;
       saveScenesLocal();
       NG.renderScenes();
     };
 
     $('#cpApplyBtn', root).onclick = () => {
-      const p = st.presets[st.presetSel];
+      const pList = getVisiblePresets(st);
+      const p = pList[clamp(st.presetSel || 0, 0, Math.max(0, pList.length - 1))];
       const tgtIdx = clamp(st.targetCh || 0, 0, S.ch.length - 1);
       const c = S.ch[tgtIdx];
       if (!p || !c) return;
@@ -1255,10 +1288,12 @@ function wireScenesEvents(root, st) {
     };
 
     $('#cpDelBtn', root).onclick = () => {
-      const p = st.presets[st.presetSel];
+      const pList = getVisiblePresets(st);
+      const p = pList[clamp(st.presetSel || 0, 0, Math.max(0, pList.length - 1))];
       if (!p || p.locked || st.presets.length <= 1) return;
-      st.presets.splice(st.presetSel, 1);
-      st.presetSel = clamp(st.presetSel, 0, st.presets.length - 1);
+      const realIdx = st.presets.indexOf(p);
+      if (realIdx >= 0) st.presets.splice(realIdx, 1);
+      st.presetSel = clamp(st.presetSel, 0, getVisiblePresets(st).length - 1);
       saveScenesLocal();
       NG.renderScenes();
     };

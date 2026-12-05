@@ -102,8 +102,29 @@ let fxAnimRaf = 0;
 let grHistory = Array.from({ length: 4 }, () => new Array(48).fill(0));
 let initialInsertSynced = false;
 
+function getActiveFxCatalog() {
+  if (S.mixer === 'qu24' && NG.qu24 && Array.isArray(NG.qu24.fxCatalog)) {
+    return NG.qu24.fxCatalog.map(it => ({
+      id: it.id,
+      name: it.name,
+      sub: it.sub,
+      cat: it.cat === 'REVERB' ? 'reverb' : 'dlymod',
+      kind: it.kind,
+      vis: it.kind,
+      tap: it.kind === 'delay',
+      dual: false,
+      defMode: 'SEND',
+      color: it.color,
+      preset: it.preset,
+      vals: { main: it.main, p1: it.p1, p2: it.p2, p3: it.p3, damp: it.damp, lc: it.lc, width: it.width }
+    }));
+  }
+  return FX_CATALOG;
+}
+
 function findCatalogById(id) {
-  return FX_CATALOG.find(item => item.id === id) || FX_CATALOG[0];
+  const list = getActiveFxCatalog();
+  return list.find(item => item.id === id) || list[0];
 }
 
 /* Her efekt türü için gerçekçi 12 Front Panel parametresi + 4 anahtar */
@@ -384,7 +405,8 @@ function selectFxType(slotIdx, typeId) {
   const fx = S.fxRack[slotIdx];
   if (!fx) return;
   const cat = findCatalogById(typeId);
-  fx.xrTypeId = cat.id;
+  if (S.mixer === 'qu24') fx.quTypeId = cat.id;
+  else fx.xrTypeId = cat.id;
   fx.name = cat.name;
   fx.sub = cat.sub;
   fx.kind = cat.kind;
@@ -393,11 +415,16 @@ function selectFxType(slotIdx, typeId) {
   fx.dual = !!cat.dual;
   fx.color = cat.color;
   fx.dynStyle = cat.dynStyle || '';
-  fx.mode = cat.defMode || 'SEND';
-  const prList = PRESETS_BY_KIND[fx.kind];
-  if (prList && prList[0]) {
-    fx.preset = prList[0].name;
-    Object.assign(fx, prList[0].vals);
+  fx.mode = fx.insertOnly ? 'INSERT' : (cat.defMode || 'SEND');
+  if (cat.vals) {
+    fx.preset = cat.preset || cat.name;
+    Object.assign(fx, cat.vals);
+  } else {
+    const prList = PRESETS_BY_KIND[fx.kind];
+    if (prList && prList[0]) {
+      fx.preset = prList[0].name;
+      Object.assign(fx, prList[0].vals);
+    }
   }
   delete fx.ext;
   ensureFxState(fx);
@@ -796,20 +823,29 @@ NG.renderFx = function() {
   }
 
   /* ===== Efekt Kataloğu Seçici Modalı ===== */
-  const catTabs = [
-    { id: 'reverb', lbl: 'REVERB (10)' },
-    { id: 'dlymod', lbl: 'DELAY & MOD (13)' },
-    { id: 'geq',    lbl: 'GEQ / TruEQ (4)' },
-    { id: 'dyn',    lbl: 'DYNAMICS & AMP (13)' }
-  ];
-  const filteredCatalog = FX_CATALOG.filter(item => item.cat === pickerCat);
+  const isQu24Fx = S.mixer === 'qu24';
+  const activeCat = getActiveFxCatalog();
+  const catTabs = isQu24Fx
+    ? [
+        { id: 'reverb', lbl: 'iLIVE REVERB (6)' },
+        { id: 'dlymod', lbl: 'DELAY & ADT / MOD (8)' }
+      ]
+    : [
+        { id: 'reverb', lbl: 'REVERB (10)' },
+        { id: 'dlymod', lbl: 'DELAY & MOD (13)' },
+        { id: 'geq',    lbl: 'GEQ / TruEQ (4)' },
+        { id: 'dyn',    lbl: 'DYNAMICS & AMP (13)' }
+      ];
+  if (!catTabs.some(t => t.id === pickerCat)) pickerCat = catTabs[0].id;
+  const filteredCatalog = activeCat.filter(item => item.cat === pickerCat);
+  const activeTypeId = isQu24Fx ? fx.quTypeId : fx.xrTypeId;
   const pickerHtml = pickerOpen ? `
     <div class="fx-picker-backdrop" id="fxPickerBackdrop">
       <div class="fx-picker-modal">
         <div class="fx-pk-head">
           <div>
-            <b>${fx.code} · XR18 EFEKT TİPİ SEÇ (/fx/${idx + 1}/type)</b>
-            <span>Gerçek Behringer XR18 efekt motoru kataloğu · Send veya Insert otomatik önerilir</span>
+            <b>${fx.code} · ${isQu24Fx ? 'A&H QU-24 iLIVE RACKEXTRA FX SEÇ' : (S.mixer === 'x32' ? 'X32 EFEKT TİPİ SEÇ' : 'XR18 EFEKT TİPİ SEÇ') + ` (/fx/${idx + 1}/type)`}</b>
+            <span>${isQu24Fx ? 'Allen & Heath Qu-24 gerçek ROM FX kütüphanesi (SMR Live, EMT 250, Hall 480, Tap Delay, ADT Classic)' : 'Gerçek Behringer efekt motoru kataloğu · Send veya Insert otomatik önerilir'}</span>
           </div>
           <button type="button" class="fx-btn-sm" id="fxPickerClose">✕ KAPAT</button>
         </div>
@@ -818,7 +854,7 @@ NG.renderFx = function() {
         </div>
         <div class="fx-pk-grid">
           ${filteredCatalog.map(item => `
-            <button type="button" class="fx-pk-item ${fx.xrTypeId === item.id ? 'on' : ''}" data-pkid="${item.id}" style="--ic:${item.color}">
+            <button type="button" class="fx-pk-item ${activeTypeId === item.id ? 'on' : ''}" data-pkid="${item.id}" style="--ic:${item.color}">
               <div class="fx-pk-itop">
                 <b>${item.name}</b>
                 <div class="fx-pk-badges">
@@ -1113,7 +1149,7 @@ function wireFxEvents(root, idx) {
   // Üst bar: Efekt Seçici Modalı
   const openPk = $('#fxOpenPicker', root);
   if (openPk) openPk.onclick = () => {
-    const curCat = findCatalogById(fx.xrTypeId);
+    const curCat = findCatalogById(S.mixer === 'qu24' ? fx.quTypeId : fx.xrTypeId);
     pickerCat = curCat ? curCat.cat : 'reverb';
     pickerOpen = true;
     NG.renderFx();

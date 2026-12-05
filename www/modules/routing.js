@@ -71,6 +71,38 @@ function renderBotRail() {
       return;
     }
 
+    if (S.mixer === 'qu24' && S.qu24) {
+      const sub = S.qu24.ioSub || 'inputs';
+      rail.innerHTML = `
+        <div class="rt-rtitle">QU-24 I/O<br>dSNAKE</div>
+        <button class="rb cyan ${sub === 'inputs' ? 'on' : ''}" data-quio="inputs">INPUTS<br>(1–24 · ST)</button>
+        <button class="rb amber ${sub === 'dsnake' ? 'on' : ''}" data-quio="dsnake">dSNAKE<br>&amp; ME-1</button>
+        <button class="rb ${sub === 'qudrive' ? 'on' : ''}" data-quio="qudrive">Qu-DRIVE<br>18-CH</button>
+        <div class="grow"></div>
+        <button class="rb amber o2" id="rtQuLocal">1:1<br>LOCAL</button>
+        <button class="rb cyan o2" id="rtQuDsnake">dSNAKE<br>STAGEBOX</button>
+        <button class="rb o2" id="rtQuUsb">Qu-DRIVE<br>USB VSC</button>`;
+      $$('[data-quio]', rail).forEach(b => b.onclick = () => {
+        S.qu24.ioSub = b.dataset.quio;
+        NG.renderRouting();
+      });
+      const applyAllQuSrc = (mode, count, lbl) => {
+        S.qu24.globalSrc = mode;
+        for (let i = 0; i < count; i++) {
+          S.qu24.chSrc[i] = mode;
+          if (S.ch[i]) S.ch[i].src = mode === 'usb' ? 'USB B' : (mode === 'dsnake' ? 'dSNAKE' : 'LOCAL XLR');
+          if (NG.MixerBridge && NG.MixerBridge.setQuChInputSource) NG.MixerBridge.setQuChInputSource(i, mode);
+        }
+        if (typeof NG.showToast === 'function') NG.showToast(`✓ Qu-24 Girişler → ${lbl}`);
+        NG.renderRouting();
+        if (NG.renderAll) NG.renderAll();
+      };
+      $('#rtQuLocal', rail).onclick = () => applyAllQuSrc('local', 27, 'LOCAL XLR (1–24 · ST1–3)');
+      $('#rtQuDsnake', rail).onclick = () => applyAllQuSrc('dsnake', 27, 'dSNAKE STAGEBOX (AR2412/AB168)');
+      $('#rtQuUsb', rail).onclick = () => applyAllQuSrc('usb', 18, 'Qu-DRIVE / USB-B 18-CH VSC');
+      return;
+    }
+
     rail.innerHTML = `
       <div class="rt-rtitle">I/O PATCH<br>ALT MENÜ</div>
       <button class="rb cyan ${S.rt.ioSub === 'inputs' ? 'on' : ''}" data-iosub="inputs">INPUTS<br>(1–16·AUX)</button>
@@ -400,8 +432,210 @@ function renderX32IoScreen(center) {
   });
 }
 
+const QU_DSNAKE_OUT_OPTS = [
+  'MIX 1', 'MIX 2', 'MIX 3', 'MIX 4',
+  'MIX 5-6 L', 'MIX 5-6 R', 'MIX 7-8 L', 'MIX 7-8 R', 'MIX 9-10 L', 'MIX 9-10 R',
+  'GRP 1-2 L', 'GRP 1-2 R', 'GRP 3-4 L', 'GRP 3-4 R',
+  'MTX 1-2 L', 'MTX 1-2 R', 'MTX 3-4 L', 'MTX 3-4 R',
+  'MAIN L', 'MAIN R'
+];
+let quRecArmUntil = 0;
+let quOutPickIdx = -1;
+
+function renderQu24IoScreen(center) {
+  const qu = S.qu24;
+  const sub = qu.ioSub || 'inputs';
+  const shell = document.createElement('div');
+  shell.className = 'rt-io-shell rt-qu-wrap';
+
+  if (sub === 'inputs') {
+    shell.innerHTML = `
+      <div class="rt-x32-head">
+        <div>
+          <b>QU-24 INPUT SOURCE PATCH · CH 01–24 &amp; ST 1–3</b>
+          <small>NRPN 0x32 · Her kanal için Local XLR, dSNAKE Stagebox veya USB-B / Qu-Drive kaynağını tek dokunuşla seçin</small>
+        </div>
+      </div>
+      <div class="rt-qu-ingrid">
+        ${S.ch.map((c, i) => {
+          const cur = (qu.chSrc && qu.chSrc[i]) || 'local';
+          return `
+            <div class="rt-qu-inrow" style="--sc:${c.color || '#1ec8ff'}">
+              <div class="rt-qu-inlbl"><b>${chCode(i)}</b><span>${c.name || chCode(i)}</span></div>
+              <div class="rt-qu-srcbtns">
+                <button type="button" class="${cur === 'local' ? 'on-loc' : ''}" data-qusrc="${i}:local">LOCAL</button>
+                <button type="button" class="${cur === 'dsnake' ? 'on-dsn' : ''}" data-qusrc="${i}:dsnake">dSNAKE</button>
+                <button type="button" class="${cur === 'usb' ? 'on-usb' : ''}" data-qusrc="${i}:usb">USB</button>
+              </div>
+            </div>`;
+        }).join('')}
+      </div>`;
+    $$('[data-qusrc]', shell).forEach(btn => btn.onclick = () => {
+      const [idxStr, mode] = btn.dataset.qusrc.split(':');
+      const idx = +idxStr;
+      qu.chSrc[idx] = mode;
+      if (S.ch[idx]) S.ch[idx].src = mode === 'usb' ? 'USB B' : (mode === 'dsnake' ? 'dSNAKE' : 'LOCAL XLR');
+      if (NG.MixerBridge && NG.MixerBridge.setQuChInputSource) NG.MixerBridge.setQuChInputSource(idx, mode);
+      NG.renderRouting();
+      if (NG.renderAll) NG.renderAll();
+    });
+  } else if (sub === 'dsnake') {
+    shell.innerHTML = `
+      <div class="rt-x32-head">
+        <div>
+          <b>dSNAKE STAGEBOX OUTPUTS (AR2412 / AB168 / AR84) &amp; ME-1 PERSONAL MONITOR</b>
+          <small>Sahnede bağlı dSNAKE stagebox XLR çıkışlarını Mix 1–10, Grp 1–4, Matrix 1–4 veya Main LR'ye atayın</small>
+        </div>
+      </div>
+      <div class="rt-qu-dsplit">
+        <div class="rt-qu-dcol">
+          <div class="rt-qu-dtitle">dSNAKE XLR OUTPUTS (OUT 1–12)</div>
+          <div class="rt-qu-outgrid">
+            ${qu.dsnakeOut.map((val, oi) => `
+              <button type="button" class="rt-qu-outcard" data-quout="${oi}">
+                <span>dSNAKE OUT ${oi + 1}</span>
+                <b>${val}</b>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+        <div class="rt-qu-dcol">
+          <div class="rt-qu-dtitle">MATRIX 1–4 &amp; ME-1 MONITOR BUS</div>
+          <div class="rt-qu-infocard">
+            <div class="rt-qu-irow"><span>MTX 1-2 (SUB / FOAYE)</span><b>${(S.buses[9] && S.buses[9].name) || 'MTX 1-2'}</b></div>
+            <div class="rt-qu-irow"><span>MTX 3-4 (YAYIN / KAYIT)</span><b>${(S.buses[10] && S.buses[10].name) || 'MTX 3-4'}</b></div>
+            <div class="rt-qu-irow"><span>ME-1 PERSONAL MONITOR</span><b>40-CH Direct Out · Post-Preamp</b></div>
+            <div class="rt-qu-irow"><span>dSNAKE PORT HIZI</span><b>48 kHz · Cat5e (120m max)</b></div>
+            <div class="rt-qu-irow"><span>MIDI CHANNEL (TCP 51325)</span><b>CH ${(qu.midiCh || 0) + 1}</b></div>
+          </div>
+        </div>
+      </div>
+      ${quOutPickIdx >= 0 ? `
+        <div class="rt-x32-modal-bd" id="rtQuModal">
+          <div class="rt-x32-modal">
+            <div class="rt-x32-mh">
+              <b>dSNAKE OUT ${quOutPickIdx + 1} KAYNAK SEÇ</b>
+              <button type="button" class="rt-x32-mclose" id="rtQuModalClose">✕ KAPAT</button>
+            </div>
+            <div class="rt-x32-mgrid">
+              ${QU_DSNAKE_OUT_OPTS.map(opt => `
+                <button type="button" class="${qu.dsnakeOut[quOutPickIdx] === opt ? 'on' : ''}" data-quoutpick="${opt}">${opt}</button>
+              `).join('')}
+            </div>
+          </div>
+        </div>` : ''}`;
+    $$('[data-quout]', shell).forEach(b => b.onclick = () => { quOutPickIdx = +b.dataset.quout; NG.renderRouting(); });
+    const closeM = $('#rtQuModalClose', shell);
+    if (closeM) closeM.onclick = () => { quOutPickIdx = -1; NG.renderRouting(); };
+    const bd = $('#rtQuModal', shell);
+    if (bd) bd.onclick = e => { if (e.target === bd) { quOutPickIdx = -1; NG.renderRouting(); } };
+    $$('[data-quoutpick]', shell).forEach(b => b.onclick = () => {
+      qu.dsnakeOut[quOutPickIdx] = b.dataset.quoutpick;
+      quOutPickIdx = -1;
+      NG.renderRouting();
+    });
+  } else {
+    const qd = qu.quDrive || (qu.quDrive = { mode: 'multitrack', state: 'stopped', trackName: 'QU-MTK-001 (18-CH · 48kHz)', elapsedSec: 0 });
+    const armed = Date.now() < quRecArmUntil;
+    const isRec = qd.state === 'recording';
+    const isPlay = qd.state === 'playing';
+    const isPause = qd.state === 'paused';
+    const usbCount = (qu.chSrc || []).slice(0, 18).filter(s => s === 'usb').length;
+    const stLabel = isRec ? '● KAYITTA (18-CH WAV)' : (isPlay ? '▶ OYNATILIYOR' : (isPause ? '⏸ DURAKLATILDI' : '⏹ DURDURULDU · HAZIR'));
+
+    shell.innerHTML = `
+      <div class="rt-x32-head">
+        <div>
+          <b>QU-DRIVE · 18-KANALLI MULTITRACK &amp; STEREO USB KAYIT / OYNATMA</b>
+          <small>Doğrudan Qu-24 ön panel USB diskine 48 kHz 24-bit WAV kayıt ve tek tuşla 18 kanallı Virtual Soundcheck</small>
+        </div>
+      </div>
+      <div class="rt-qd-shell">
+        <div class="rt-qd-top">
+          <div class="rt-qd-mode">
+            <button type="button" class="${qd.mode === 'multitrack' ? 'on' : ''}" data-qdmode="multitrack">🎚 18-CH MULTITRACK (48 kHz)</button>
+            <button type="button" class="${qd.mode === 'stereo' ? 'on' : ''}" data-qdmode="stereo">💿 2-CH STEREO WAV (LR)</button>
+          </div>
+          <div class="rt-qd-status ${isRec ? 'rec' : (isPlay ? 'play' : '')}">${stLabel}</div>
+        </div>
+
+        <div class="rt-qd-track">
+          <span>AKTİF KAYIT / PARÇA</span>
+          <b>${qd.mode === 'multitrack' ? 'QU-MTK-001 · 18-CH MULTITRACK (CH 01–18)' : 'QU-ST-001 · MAIN LR STEREO WAV'}</b>
+          <em>USB VSC Aktif Kanal: ${usbCount} / 18</em>
+        </div>
+
+        <div class="rt-qd-transport">
+          <button type="button" class="rt-qd-btn" data-qdact="stop">⏹ STOP</button>
+          <button type="button" class="rt-qd-btn play ${isPlay ? 'on' : ''}" data-qdact="play">▶ PLAY</button>
+          <button type="button" class="rt-qd-btn ${isPause ? 'on' : ''}" data-qdact="pause">⏸ PAUSE</button>
+          <button type="button" class="rt-qd-btn rec ${isRec ? 'on' : (armed ? 'arm' : '')}" data-qdact="rec">
+            ${isRec ? '● KAYITTA' : (armed ? '⚠ TEKRAR DOKUN · BAŞLAT' : '● REC (ÇİFT DOKUN)')}
+          </button>
+        </div>
+
+        <div class="rt-qd-vsc">
+          <div>
+            <b>⚡ 18-CH VIRTUAL SOUNDCHECK (CH 01–18)</b>
+            <span>Kayıttaki 18 kanalı tek tuşla Qu-Drive USB'den dinleyin veya canlı sahne için Local XLR'ye dönün</span>
+          </div>
+          <div class="rt-qd-vscbtns">
+            <button type="button" class="${usbCount >= 18 ? 'on' : ''}" id="rtQdVscOn">USB 18-CH VSC AÇ</button>
+            <button type="button" class="${usbCount === 0 ? 'on' : ''}" id="rtQdVscOff">CANLI LOCAL XLR</button>
+          </div>
+        </div>
+      </div>`;
+
+    $$('[data-qdmode]', shell).forEach(b => b.onclick = () => {
+      qd.mode = b.dataset.qdmode;
+      NG.renderRouting();
+    });
+    $$('[data-qdact]', shell).forEach(b => b.onclick = () => {
+      const act = b.dataset.qdact;
+      if (act === 'rec' && qd.state !== 'recording') {
+        if (Date.now() > quRecArmUntil) {
+          quRecArmUntil = Date.now() + 4000;
+          NG.renderRouting();
+          setTimeout(() => { if (S.screen === 'routing') NG.renderRouting(); }, 4100);
+          return;
+        }
+        quRecArmUntil = 0;
+        qd.state = 'recording';
+      } else if (act === 'play') { qd.state = 'playing'; quRecArmUntil = 0; }
+      else if (act === 'pause') { qd.state = 'paused'; quRecArmUntil = 0; }
+      else { qd.state = 'stopped'; quRecArmUntil = 0; }
+      if (NG.MixerBridge && NG.MixerBridge.setQuDriveTransport) NG.MixerBridge.setQuDriveTransport(act, qd.mode);
+      if (typeof NG.showToast === 'function') NG.showToast(`Qu-Drive (${qd.mode === 'multitrack' ? '18-CH' : 'Stereo'}): ${act.toUpperCase()}`);
+      NG.renderRouting();
+    });
+    $('#rtQdVscOn', shell).onclick = () => {
+      for (let i = 0; i < 18; i++) {
+        qu.chSrc[i] = 'usb';
+        if (S.ch[i]) S.ch[i].src = 'USB B';
+        if (NG.MixerBridge && NG.MixerBridge.setQuChInputSource) NG.MixerBridge.setQuChInputSource(i, 'usb');
+      }
+      if (typeof NG.showToast === 'function') NG.showToast('✓ CH 01–18 → Qu-Drive 18-CH VSC Aktif');
+      NG.renderRouting();
+      if (NG.renderAll) NG.renderAll();
+    };
+    $('#rtQdVscOff', shell).onclick = () => {
+      for (let i = 0; i < 18; i++) {
+        qu.chSrc[i] = 'local';
+        if (S.ch[i]) S.ch[i].src = 'LOCAL XLR';
+        if (NG.MixerBridge && NG.MixerBridge.setQuChInputSource) NG.MixerBridge.setQuChInputSource(i, 'local');
+      }
+      if (typeof NG.showToast === 'function') NG.showToast('✓ CH 01–18 → Canlı Local XLR');
+      NG.renderRouting();
+      if (NG.renderAll) NG.renderAll();
+    };
+  }
+
+  center.appendChild(shell);
+}
+
 function renderIoScreen(center) {
   if (S.mixer === 'x32') { renderX32IoScreen(center); return; }
+  if (S.mixer === 'qu24' && S.qu24) { renderQu24IoScreen(center); return; }
   const mixerLabels = {
     xr18: ['XR18 · LOCAL XLR (1–16) & AUX', 'XR18 · USB 2.0 RETURN (1–18)'],
     x32:  ['X32 · LOCAL / AES50-A (1–32)', 'X32 · CARD / USB RETURN (1–32)'],
