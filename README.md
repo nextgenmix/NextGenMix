@@ -10,6 +10,7 @@
 |--------|-------|
 | **`www/`** | Dokunmatik HTML/CSS/JS arayüzü (`Processing`, `Routing`, `FX`, `Scenes`, `Tools`, `Setup`, `Access`) |
 | **`www/modules/state.js`** | Merkezi mikser durumu (16 mono kanal + 1 stereo `AUX IN`, çıkış DSP yapıları, Custom Layer `localStorage` kalıcılığı) |
+| **`www/modules/i18n.js`** | 5 dilli canlı çeviri motoru (**`EN` varsayılan**, `TR`, `DE`, `ES`, `FR`, `ngmix_lang`), pro-audio teknik kısaltmalarını uluslararası standartta korur |
 | **`www/modules/osc.js`** | Saf binary OSC encode/decode ve sürücü kayıt defteri (`NG.Drivers`) |
 | **`www/modules/drivers/xr18-driver.js`** | Behringer XR18 / MR18 tam çift yönlü OSC sürücüsü (4 segmentli fader eğrisi, 6 bantlı Output PEQ, 23 kaynaklı Gate/Comp Key, 40 FX, 64-Snapshot, Sample Rate, canlı metre/RTA/Automix çözücüsü) |
 | **`www/modules/license.js`** | Çevrimdışı cihaz-kilitli **ECDSA P-256** lisans doğrulama (`NG.License`, Android `NativeLicense` & Web Crypto uyumlu) |
@@ -29,9 +30,10 @@ Masaüstü tarayıcıda açıldığında `NativeUdp` bulunmadığı için uygula
 ## Tamamlanan Özellikler
 
 ### 1. Processing & Qu-MixPad Stili Sağ Dock
-- **2 Sütunlu Sabit Sağ Dock**: Stereo `L / R` segmentli LED çıkış metresi (`PAFL` otomatik geçişli + `SOF`), seçili çıkışa göre renklenen bağımsız Master Fader ve 15 tuşlu dikey `LR / BUS 1–6 / FX1–4 SND & RET` seçicisi.
-- **Alt Fader Bankası**: `INPUTS` (`CH01–16` + `AUX IN`), `MIX` (`BUS 1–6` + `LR`), `FX` (`FX1–4 RET` & `SEND`), fadersiz akıllı `MG` kartları, `DCAs` + canlı **`SPILL`** + inline grup düzenleyici (`#v-grpedit`), `CUSTOM 1–3`.
-- **DSP Ekranları**: `CH VIEW`, `PREAMP / CONFIG` (çıkışlarda tek sayfa sola hizalı `CONFIG` + 2×2 Insert FX), **4/6 bantlı PEQ + RTA**, 3 sütunlu **GATE** (5 XR18 modu + 23 Key Source), 3 sütunlu **COMP** (Soft-Knee/Limiter + 23 Key Source), **SENDS** (4 segment eğri + Tap çarkı + Bus Stereo Link), **16-CH AUTOMIX (Gain Sharing)** (`/meters/7`) ve **`PEQ / GATE / COMP` Copy / Paste / Reset**.
+- **2 Sütunlu Sabit Sağ Dock**: Stereo `L / R` segmentli LED çıkış metresi (`PAFL` otomatik geçişli + `SOF`), içinde canlı stereo **`L | R`** sabit dB ölçekli çubuklar ve uzatılmış **`C`** Kompresör GR göstergeli bağımsız Master Fader (`108 px`) ve 15 tuşlu dikey `LR / BUS 1–6 / FX1–4 SND & RET` seçicisi.
+- **Alt Fader Bankası**: `INPUTS` (`CH01–16` + `AUX IN`), `MIX` (`BUS 1–6` + `LR`), `FX` (`FX1–4 RET` & `SEND`), fadersiz akıllı `MG` kartları, `DCAs` + canlı **`SPILL`** + inline grup düzenleyici (`#v-grpedit`), `CUSTOM 1–3`. Sabit tam ölçekli dB renk geçişli (`yeşil → amber → kırmızı`) sinyal çubukları ve `C` etiketli uzatılmış Kompresör GR (`70 px` kanal / `96 px` Bus & LR).
+- **DSP Ekranları**: `CH VIEW`, `PREAMP / CONFIG` (çıkışlarda tek sayfa sola hizalı `CONFIG` + 2×2 Insert FX), **4/6 bantlı PEQ + 64-bant ince barlı sabit dB RTA**, 3 sütunlu **GATE** (5 XR18 modu + dokunmatik yüzer pencereli 23 Key Source), 3 sütunlu **COMP** (Soft-Knee/Limiter + dokunmatik yüzer pencereli 23 Key Source), **SENDS** (4 segment eğri + Tap çarkı + Bus Stereo Link), **16-CH AUTOMIX (Gain Sharing)** (`/meters/7`) ve **`PEQ / GATE / COMP` Copy / Paste / Reset**.
+- **Simetrik Üst Menü & Eşit Fader Ufku**: Üst sekmeler ana çalışma alanının tam ortasında hizalıdır; `Processing`, `Routing → Custom Layer` ve `FX Rack` alt fader panelleri aynı yükseklikte (`~350 px`) hizalıdır.
 
 ### 2. Routing
 - **I/O PATCH**: `CH01–16` + tek stereo `AUX IN (17/18 ST)`, `AUX OUT 1–6` kalıcı tap seçici, `USB 18x18 SENDS`.
@@ -40,7 +42,7 @@ Masaüstü tarayıcıda açıldığında `NativeUdp` bulunmadığı için uygula
 
 ### 3. FX Rack (`www/modules/fx.js`)
 - **40 Gerçek XR18 Efekti** (`/fx/1..4/type`): Reverb (10), Delay & Mod (13), GEQ/TruEQ (4), Dynamics & Amp (13: LA-2A, 1176, Combinator, Precision Limiter, DeEsser, Guitar Amp vb.).
-- **23 Canlı 60fps Canvas Animasyon**, fırçalanmış metal LED halkalı encoder'lar, belirgin gömülü `EFEKT SEÇ`, **31 bant çizilebilir GEQ + canlı RTA** (`SIDE A/B`, `LINK A=B`, `FLAT 0 dB`).
+- **23 Canlı 60fps Canvas Animasyon**, büyütülmüş fırçalanmış metal LED halkalı encoder'lar, belirgin gömülü `SELECT FX`, tek `⚙ FRONT PANEL` geçişi, `FX ACTIVE / FX MUTE / RESET` kısayolları ve **31 bant çizilebilir GEQ + canlı RTA** (`SIDE A/B` dokunmatik yüzer hedef penceresi, `LINK A=B`, `FLAT 0 dB`).
 - **Gerçek `SEND | INSERT` + Dual A/B Insert** dokunmatik hedef ızgarası ve yalnızca 4 tempo efektinde açılan koşullu **`⏱ TAP · BPM`**.
 
 ### 4. Scenes & Evrensel Cue List (`www/modules/scenes.js`)
@@ -53,8 +55,8 @@ Masaüstü tarayıcıda açıldığında `NativeUdp` bulunmadığı için uygula
 - **TÖREN / PLAY**: Tablet yerel müzik + ağ PC URL çalar, çift dokunma korumalı **`🔒 TÖREN KİLİDİ`**, çoklu kanal oto-susturma matrisi ve çift dokunma korumalı **18-CH Virtual Soundcheck (`TÜMÜ USB ↔ TÜMÜ ANALOG`)**.
 - **HAT / KABLO**: Gerçek `1 kHz` Loopback Hat Kontrolü + XLR/TRS/TS pin rehberi ve `■ TEST / SES DURDUR`.
 
-### 6. Setup / Access, Kafe Kiosk & Lisans (`www/modules/settings.js`, `license.js`)
-- **SYSTEM SETUP**: Gerçek XR18 `48 kHz / 44.1 kHz` (`/config/audio/sr`), Keep Screen Awake, Hassas Fader Modu, Çift-Tık 0 dB aç/kapa, Tam Ekran, çift onaylı `FACTORY INIT`.
+### 6. Setup / Access, Çoklu Dil, Kafe Kiosk & Lisans (`www/modules/settings.js`, `i18n.js`, `license.js`)
+- **SYSTEM SETUP**: **5 dilli anlık dil seçici (`EN` varsayılan, `TR`, `DE`, `ES`, `FR`)**, onaylı/uyarılı mikser sürücü seçici, gerçek XR18 `48 kHz / 44.1 kHz` (`/config/audio/sr`), Keep Screen Awake, Hassas Fader Modu, Çift-Tık 0 dB aç/kapa, Tam Ekran, çift onaylı `FACTORY INIT`.
 - **NETWORK & OSC**: Gerçek `/xinfo` UDP tarama, son IP kısayolları, dokunmatik IP/Port tuş takımı ve canlı **`TX / RX` OSC Trafik Monitörü**.
 - **SHOW & BACKUP**: Gerçek tablet yerel yedek listesi + tüm mikser, Scenes/Cue ve kullanıcı profilleri dahil tek dosya **`.json` Export / Import**.
 - **USER ACCESS (Kafe / Kiosk Yetki Sistemi)**: Çoklu `ADMIN / SENIOR / JUNIOR` profilleri (Ana Admin `1985` asla düşmez/silinmez), kullanıcı bazlı gizlenen ekranlar/DSP/kanallar, **`maxFaderDb` ses tavanı** (UI + OSC), ve DSP'siz sade **Kafe Kontrol Paneli** (`🎸 KONSER BİTİŞİ · AUX HARİÇ SUSTUR` çift onaylı makrosu).
@@ -63,7 +65,7 @@ Masaüstü tarayıcıda açıldığında `NativeUdp` bulunmadığı için uygula
 ### 7. Cep Telefonu Yatay Modu (`www/modules/mobile.js`, `mobile.css`) & Multi-Touch Fader
 - **Gerçek Çoklu Dokunma (Multi-Touch) Faderlar**: `pointerId` izolasyonu sayesinde Android tablet ve telefonda aynı anda birden fazla fader bağımsız ve pürüzsüz kontrol edilir.
 - **iPhone SE (`667×375`) Dahil Otomatik & Manuel Telefon Düzeni**: Ekran boyutuna göre otomatik (`≤ 540px` yükseklik veya `≤ 940px` genişlik) ya da `Setup → SYSTEM SETUP → EKRAN DÜZENİ (OTO | TABLET | TELEFON)`; tablet görünümüne (`1280×800`) dokunmaz.
-- **Tam Boy Fader ↔ Akıllı 2 Sayfalı DSP**: `🎛 DSP` / `🎚 FADER` geçişi, yalnızca telefonda aktif **`◀ 1/2 ▸`** DSP sayfa okları (`CH VIEW`, `PREAMP`, `PEQ`, `GATE`, `COMP`, `SENDS`), başlık çubuğunda hızlı `PEQ/GATE/COMP IN` bypass ve katlanabilir 2 sütunlu sağ **`MIX ▾`** çekmecesi.
+- **Tam Boy Fader ↔ Akıllı 2 Sayfalı DSP**: `🎛 DSP` / `🎚 FADER` geçişi, yalnızca telefonda aktif **`◀ 1/2 ▸`** DSP sayfa okları (`CH VIEW`, `PREAMP`, `PEQ`, `GATE`, `COMP`, `SENDS`), başlık çubuğunda hızlı `PEQ/GATE/COMP IN` bypass, tam boy sağ **Master LR Fader** (kanal içi stereo `L | R` metre + alt `PAFL/SOF`), katlanabilir 2 sütunlu sağ **`MIX ▾`** çekmecesi ve kompakt dokunmatik modal/`Scenes` düzeni.
 - **Telefona Özel FX & Sekme Düzeni**: Altta 4 yatay FX Rack slotu, solda **`FX DÜZENLE`** + **`EFEKTİ KANALA UYGULA (1–8 / 9–16)`** dinamik banka seçici, kaydırılabilir 2 sütunlu **Front Panel**, dengeli `Routing → Custom Layer`, tam boy `Recall Safe`, taşmasız `Show/XR18` ve `Tools` ekranları.
 
 ---

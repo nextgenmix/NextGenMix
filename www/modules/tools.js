@@ -1263,10 +1263,16 @@
           const ri = Math.min(99, Math.floor((i / RTA_N) * 100));
           tgt = clamp((lm.rta[ri] + 75) / 70, 0.02, 0.96);
         } else {
-          // Gerçekçi sahne spektrumu + hafif 1.9kHz / 3.4kHz tepe simülasyonu
-          const bell = Math.exp(-Math.pow((i - 26) / 17, 2)) * 0.52 + 0.12;
-          const ring = Math.exp(-Math.pow((i - 42) / 1.4, 2)) * (0.28 + 0.12 * Math.sin(t * 2.2));
-          tgt = clamp(bell + ring + 0.12 * Math.sin(t * 4.1 + i * 0.5) + 0.07 * Math.cos(t * 7.3 + i * 1.1), 0.04, 0.95);
+          // Gerçekçi sahne spektrumu (yana kaymayan, yerinde dikey sıçrayan müzik + hafif 2.0 kHz feedback tepe)
+          const logF = Math.log10(f);
+          const kickP = Math.pow(Math.max(0, Math.sin(t * 6.2)), 6) * 0.30;
+          const voxP = (0.5 + 0.5 * Math.sin(t * 2.9) * Math.cos(t * 1.7)) * 0.22;
+          const sub = Math.exp(-Math.pow((logF - 1.82) / 0.17, 2)) * (0.26 + kickP);
+          const mid = Math.exp(-Math.pow((logF - 2.65) / 0.38, 2)) * (0.36 + voxP);
+          const ring = Math.exp(-Math.pow((i - 42) / 1.4, 2)) * (0.28 + 0.10 * Math.sin(t * 2.2));
+          const seed = (((i * 2654435761) >>> 0) % 1000) / 1000;
+          const jitter = (Math.random() - 0.38) * 0.12 + Math.sin(t * (3.2 + seed * 5.2) + seed * 17) * 0.05;
+          tgt = clamp(0.08 + sub + mid + ring + jitter, 0.04, 0.95);
         }
         // Aktif AFS notch filtreleri spektrumda gerçekten keser
         if (fb.enabled) {
@@ -1285,16 +1291,22 @@
     }
 
     const bw = W / RTA_N;
+    const barGrad = ctx.createLinearGradient(0, H, 0, 14);
+    barGrad.addColorStop(0.00, "rgba(30, 200, 255, 0.82)");
+    barGrad.addColorStop(0.56, "rgba(46, 230, 115, 0.86)");
+    barGrad.addColorStop(0.76, "rgba(255, 208, 38, 0.90)");
+    barGrad.addColorStop(0.88, "rgba(255, 159, 28, 0.94)");
+    barGrad.addColorStop(0.96, "rgba(255, 59, 71, 0.98)");
     for (let i = 0; i < RTA_N; i++) {
       const v = rtaCur[i];
       const bh = v * (H - 14);
       const x = i * bw + 1;
       const w = Math.max(2, bw - 2);
-      ctx.fillStyle = i === maxI ? "#ff4757" : (v > 0.72 ? "#ff9f1c" : "#1ec8ffaa");
+      ctx.fillStyle = barGrad;
       ctx.fillRect(x, H - bh, w, bh);
       if (rta.peakHold) {
         const py = H - rtaPeak[i] * (H - 14);
-        ctx.fillStyle = i === maxI ? "#ff9aa2" : "#ffe082";
+        ctx.fillStyle = rtaPeak[i] >= 0.84 ? "#ff5a67" : (rtaPeak[i] >= 0.68 ? "#ffb84d" : "#7ee6ff");
         ctx.fillRect(x, py - 2, w, 2);
       }
     }

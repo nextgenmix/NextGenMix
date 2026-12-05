@@ -268,6 +268,7 @@ NG.buildStrips = function() {
     if (meta.kind === 'ch') el.dataset.i = meta.chIdx;
     if (meta.kind === 'fx' || meta.kind === 'fxsend') el.classList.add('fx-strip');
     if (meta.kind === 'bus') el.classList.add('bus-strip');
+    if (meta.kind === 'main') el.classList.add('main-strip');
     if (meta.kind === 'dca' && G.dcaSpill === meta.dcaIdx) el.classList.add('spill-master');
 
     let ticks = '';
@@ -284,7 +285,7 @@ NG.buildStrips = function() {
       <div class="fbody">
         <div class="lside"><span class="dcasq">DCA</span><span class="mgsq">MG</span></div>
         <div class="ftrack"><div class="groove"><div class="fill"></div></div>${ticks}<div class="cap"><i></i></div></div>
-        <div class="side"><div class="gr"><u></u></div><div class="gwrap"><span class="g-lbl">G</span><div class="gsq"><s></s></div></div><div class="chid">${stripCode}</div></div>
+        <div class="side"><div class="cwrap"><span class="c-lbl">C</span><div class="gr"><u></u></div></div><div class="gwrap"><span class="g-lbl">G</span><div class="gsq"><s></s></div></div><div class="chid">${stripCode}</div></div>
       </div>
       <div class="dbv"></div>${botBtnHtml}`;
     box.appendChild(el);
@@ -1637,7 +1638,7 @@ function renderStrips() {
     $('.dbv', el).style.color = (isSofCh || isSofBusFxRet || isFxKind || isBusKind) ? '' : (isSel ? 'var(--cy)' : (mt ? '' : '#fff'));
 
     const gWrap = $('.gwrap', el);
-    const grEl = $('.gr', el);
+    const cWrap = $('.cwrap', el);
     const dcaEl = $('.dcasq', el);
     const mgEl = $('.mgsq', el);
 
@@ -1648,7 +1649,10 @@ function renderStrips() {
         gWrap.style.visibility = isAux ? 'hidden' : 'visible';
         gWrap.classList.toggle('on', !isAux && !!c.gate.on);
       }
-      if (grEl) grEl.style.visibility = isAux ? 'hidden' : 'visible';
+      if (cWrap) {
+        cWrap.style.visibility = isAux ? 'hidden' : 'visible';
+        cWrap.classList.toggle('on', !isAux && !!c.comp.on);
+      }
       if (dcaEl) {
         const hasDca = c.dca.some(Boolean);
         dcaEl.classList.toggle('on', hasDca);
@@ -1661,8 +1665,14 @@ function renderStrips() {
       }
     } else {
       const hasComp = (meta.kind === 'bus' || meta.kind === 'main');
+      const compOn = meta.kind === 'bus'
+        ? !!(S.buses && S.buses[meta.busIdx] && S.buses[meta.busIdx].comp.on)
+        : (meta.kind === 'main' ? !!(S.mainLr && S.mainLr.comp.on) : false);
       if (gWrap) gWrap.style.visibility = 'hidden';
-      if (grEl) grEl.style.visibility = hasComp ? 'visible' : 'hidden';
+      if (cWrap) {
+        cWrap.style.visibility = hasComp ? 'visible' : 'hidden';
+        cWrap.classList.toggle('on', hasComp && compOn);
+      }
       if (dcaEl) { dcaEl.classList.remove('on', 'act'); }
       if (mgEl) { mgEl.classList.remove('on', 'act'); }
     }
@@ -1711,6 +1721,11 @@ function renderMaster() {
   $('#mRead').textContent = dbTxt(db) + ' · ' + shortLbl;
   $('#mMute').classList.toggle('on', muted);
 
+  const mCompWrap = $('#mCompWrap');
+  if (mCompWrap) {
+    const mCompOn = (isMain && S.mainLr && S.mainLr.comp.on) || (isBus && S.buses && S.buses[idx] && S.buses[idx].comp.on);
+    mCompWrap.classList.toggle('on', !!mCompOn);
+  }
   const mPaflBtn = $('#mPafl');
   if (mPaflBtn) mPaflBtn.classList.toggle('on', !!G.mpafl);
   const mPaflPhBtn = $('#mPaflPh');
@@ -2581,11 +2596,15 @@ function ensurePeqBandCount(count, hasHpf = true) {
   if (hpBtn) hpBtn.style.display = curPeqHasHpf ? '' : 'none';
 }
 
+const PEQ_RTA_BANDS = 64;
+const peqRtaCur = new Float32Array(PEQ_RTA_BANDS);
+const peqRtaSeed = Array.from({ length: PEQ_RTA_BANDS }, (_, i) => ((i * 2654435761) >>> 0) % 1000 / 1000);
+
 function buildPeq() {
   const svg = $('#peqSvg');
-  svg.innerHTML = `<g id="gridG"></g><g id="rtaG" opacity="0.38"></g><path id="hpfAreaP" fill="rgba(122,184,217,0.14)"/><path id="hpfLineP" fill="none" stroke="#7ab8d9" stroke-width="1.8" stroke-dasharray="5 3" vector-effect="non-scaling-stroke"/><g id="bandFillsG"></g><g id="bandStrokesG"></g><path id="eqLineP" fill="none" stroke="#eaff38" stroke-width="2.4" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><g id="nodesG"></g>`;
+  svg.innerHTML = `<defs><linearGradient id="peqRtaGrad" gradientUnits="userSpaceOnUse" x1="0" y1="220" x2="0" y2="12"><stop offset="0%" stop-color="#1ec8ff"/><stop offset="56%" stop-color="#2ee673"/><stop offset="76%" stop-color="#ffd026"/><stop offset="88%" stop-color="#ff9f1c"/><stop offset="96%" stop-color="#ff3b47"/></linearGradient></defs><g id="gridG"></g><g id="rtaG" opacity="0.46"></g><path id="hpfAreaP" fill="rgba(122,184,217,0.14)"/><path id="hpfLineP" fill="none" stroke="#7ab8d9" stroke-width="1.8" stroke-dasharray="5 3" vector-effect="non-scaling-stroke"/><g id="bandFillsG"></g><g id="bandStrokesG"></g><path id="eqLineP" fill="none" stroke="#eaff38" stroke-width="2.4" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><g id="nodesG"></g>`;
   const rg = $('#rtaG');
-  for (let i = 0; i < 31; i++) { const r = document.createElementNS(NS, 'rect'); r.setAttribute('rx', '1.5'); r.setAttribute('fill', '#e6b800'); rg.appendChild(r); }
+  for (let i = 0; i < PEQ_RTA_BANDS; i++) { const r = document.createElementNS(NS, 'rect'); r.setAttribute('rx', '1'); r.setAttribute('fill', 'url(#peqRtaGrad)'); rg.appendChild(r); }
   ensurePeqBandCount(4, true);
 
   $$('#peqShapes .qu-shp').forEach(btn => {
@@ -2782,7 +2801,12 @@ function layoutPeq() {
          `<text x="6" y="${y - 4}" fill="${isZero ? '#d8ecff' : '#8fa6bd'}" font-size="${isZero ? '10' : '9.5'}" font-weight="900">${isZero ? '0 dB' : (g > 0 ? '+' + g : g)}</text>`;
   });
   $('#gridG').innerHTML = h;
-  $$('#rtaG rect').forEach((r2, i) => { r2.setAttribute('width', Math.max(3, PW / 31 - 3)); r2.setAttribute('x', i * PW / 31 + 1.5); });
+  const rtaGrad = $('#peqRtaGrad');
+  if (rtaGrad) { rtaGrad.setAttribute('y1', String(PH - 16)); rtaGrad.setAttribute('y2', '10'); }
+  const rtaStep = PW / PEQ_RTA_BANDS;
+  const rtaGap = rtaStep >= 9 ? 2.4 : 1.6;
+  const rtaW = Math.max(2, rtaStep - rtaGap);
+  $$('#rtaG rect').forEach((r2, i) => { r2.setAttribute('width', rtaW.toFixed(2)); r2.setAttribute('x', (i * rtaStep + rtaGap * 0.5).toFixed(2)); });
   drawPeq();
 }
 
@@ -3188,7 +3212,7 @@ function tick(now) {
     if (!meta || meta.kind === 'blank' || meta.kind === 'mg') return;
     if (meta.kind === 'ch') {
       const c = S.ch[meta.chIdx];
-      $('.fill', el).style.height = (c._lv * 94) + '%';
+      $('.fill', el).style.setProperty('--lv', (c._lv * 96).toFixed(1) + '%');
       // 12 dB ölçekli kompresör GR göstergesi
       $('.gr u', el).style.height = c.comp.on ? clamp(c._gr / 12, 0, 1) * 100 + '%' : '0';
       // Gate aç-kapa perde efekti (G harfi üstte, kutu içinde kırmızı dolgu)
@@ -3207,12 +3231,12 @@ function tick(now) {
         else if (meta.kind === 'fx' || meta.kind === 'fxsend') lv = dbToMeter01(lm.fx[meta.fxIdx] ?? -90);
         else if (meta.kind === 'main') { lv = dbToMeter01(Math.max(lm.lr[0], lm.lr[1])); outGr = lm.lrCompGr || 0; }
       }
-      $('.fill', el).style.height = (lv * 92) + '%';
+      $('.fill', el).style.setProperty('--lv', (lv * 96).toFixed(1) + '%');
       const grU = $('.gr u', el);
       if (grU) grU.style.height = clamp(outGr / 12, 0, 1) * 100 + '%';
     } else {
       const lv = meta.getMute() || S.safeMute ? 0 : clamp(0.45 + 0.25 * Math.sin(t * 2.5), 0.1, 0.9);
-      $('.fill', el).style.height = (lv * 90) + '%';
+      $('.fill', el).style.setProperty('--lv', (lv * 94).toFixed(1) + '%');
       const grU = $('.gr u', el);
       if (grU) {
         let outGr = 0;
@@ -3300,11 +3324,11 @@ function tick(now) {
   const mfSigEl = $('#mfSig');
   const mfSigREl = $('#mfSigR');
   if (mp.type === 'main') {
-    if (mfSigEl) mfSigEl.style.height = (lrL * 96).toFixed(1) + '%';
-    if (mfSigREl) mfSigREl.style.height = (lrR * 96).toFixed(1) + '%';
+    if (mfSigEl) mfSigEl.style.setProperty('--lv', (lrL * 96).toFixed(1) + '%');
+    if (mfSigREl) mfSigREl.style.setProperty('--lv', (lrR * 96).toFixed(1) + '%');
   } else {
-    if (mfSigEl) mfSigEl.style.height = (mfLv * 96).toFixed(1) + '%';
-    if (mfSigREl) mfSigREl.style.height = '0%';
+    if (mfSigEl) mfSigEl.style.setProperty('--lv', (mfLv * 96).toFixed(1) + '%');
+    if (mfSigREl) mfSigREl.style.setProperty('--lv', '0%');
   }
   const mGrEl = $('#mGr');
   if (mGrEl) mGrEl.style.height = (mGrRatio * 100) + '%';
@@ -3381,24 +3405,40 @@ function tick(now) {
   }
   if (S.view === 'peq') {
     const rects = $$('#rtaG rect'); let pk = 0, pi = 0;
+    const nBars = rects.length || PEQ_RTA_BANDS;
+    // Sabit yerde dikey sıçrayan müzik/vokal enerjisi (yana akan dalga yok!)
+    const kickPulse = Math.pow(Math.max(0, Math.sin(t * 6.4)), 6) * 0.34;
+    const vocalPulse = (0.5 + 0.5 * Math.sin(t * 3.1) * Math.cos(t * 1.9)) * 0.24;
+    const hatPulse = Math.pow(Math.max(0, Math.sin(t * 12.8 + 0.7)), 8) * 0.22;
     rects.forEach((rc, i) => {
-      let v = 0;
+      let tgt = 0;
       if (G.rta) {
         if (isLiveUdp && lm && lm.live) {
-          // XR18 100-bant RTA'yı 31 ekrana eşle
-          const rIdx = Math.min(99, Math.floor((i / 31) * 100));
-          v = clamp((lm.rta[rIdx] + 75) / 70, 0.02, 0.96);
+          // XR18 100-bant RTA'yı 64 ince bara (1/6 oktav) yüksek çözünürlükle eşle
+          const rIdx = Math.min(99, Math.floor((i / nBars) * 100));
+          tgt = clamp((lm.rta[rIdx] + 75) / 70, 0.02, 0.96);
         } else {
-          const f = 20 * Math.pow(10, i * 0.1), base = Math.exp(-Math.pow((i - 14) / 8, 2)) * 0.45 + 0.12;
-          v = clamp(base + 0.18 * Math.sin(t * 4.2 + i * 0.7) + 0.1 * Math.cos(t * 7.1 + i * 1.3) + eqResp(f) / 40, 0.04, 0.92);
+          const f = 20 * Math.pow(1000, (i + 0.5) / nBars);
+          const logF = Math.log10(f); // ~1.30 (20Hz) .. 4.30 (20kHz)
+          // Doğal sahne müzik/vokal spektrumu (yerinde duran frekans bölgeleri)
+          const sub = Math.exp(-Math.pow((logF - 1.82) / 0.16, 2)) * (0.28 + kickPulse);
+          const lowMid = Math.exp(-Math.pow((logF - 2.45) / 0.24, 2)) * (0.36 + vocalPulse * 0.85);
+          const pres = Math.exp(-Math.pow((logF - 3.22) / 0.28, 2)) * (0.30 + vocalPulse);
+          const air = Math.exp(-Math.pow((logF - 3.92) / 0.22, 2)) * (0.14 + hatPulse);
+          const jitter = (Math.random() - 0.35) * 0.14 + Math.sin(t * (3.5 + peqRtaSeed[i] * 5.5) + peqRtaSeed[i] * 19) * 0.06;
+          tgt = clamp(0.08 + sub + lowMid + pres + air + jitter + eqResp(f) / 36, 0.03, 0.95);
         }
       }
+      // Gerçek RTA balistiği: hızlı yükselme (attack), yumuşak düşme (decay)
+      const prev = peqRtaCur[i] || 0;
+      const v = tgt > prev ? (prev + (tgt - prev) * 0.48) : (prev + (tgt - prev) * 0.15);
+      peqRtaCur[i] = v;
       if (v > pk) { pk = v; pi = i; }
-      const hh = v * (PH - 22); rc.setAttribute('y', PH - 16 - hh); rc.setAttribute('height', Math.max(0, hh));
+      const hh = v * (PH - 22); rc.setAttribute('y', (PH - 16 - hh).toFixed(1)); rc.setAttribute('height', Math.max(0, hh).toFixed(1));
     });
-    rects.forEach((rc, i) => rc.setAttribute('fill', i === pi ? '#ff3b47' : '#e6b800'));
-    const f = 20 * Math.pow(10, pi * 0.1);
-    $('#peqPeak').textContent = G.rta ? `RTA Source: ${NG.getTargetCode(getSelTarget())} · PEAK: ${hz(f)} (${(-30 + pk * 25).toFixed(1)} dB)` : 'RTA KAPALI';
+    rects.forEach((rc, i) => rc.setAttribute('fill', (i === pi && pk >= 0.78) ? '#ff3b47' : 'url(#peqRtaGrad)'));
+    const f = 20 * Math.pow(1000, (pi + 0.5) / nBars);
+    $('#peqPeak').textContent = G.rta ? `RTA 64-Band · ${NG.getTargetCode(getSelTarget())} · PEAK: ${hz(f)} (${(-30 + pk * 25).toFixed(1)} dB)` : 'RTA OFF';
   }
 }
 

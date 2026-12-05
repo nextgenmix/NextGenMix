@@ -795,7 +795,7 @@ svg{display:block}
 .fbody{position:relative;flex:1;display:flex;align-items:stretch;justify-content:center;gap:2px;min-height:0;padding:2px}
 .ftrack{position:relative;flex:1 1 auto;min-width:34px;max-width:44px;margin:0 auto;touch-action:none;cursor:ns-resize}
 .groove{position:absolute;left:50%;top:4px;bottom:4px;width:7px;transform:translateX(-50%);border-radius:3.5px;background:#04080c;border:1px solid #1b2a3c;box-shadow:inset 0 1px 4px rgba(0,0,0,.85);overflow:hidden;z-index:1}
-.groove .fill{position:absolute;left:0;right:0;bottom:0;width:100%;border-radius:2px;background:linear-gradient(0deg,#16c95b 0%,#39f068 68%,#ffd026 86%,#ff3b47 96%);height:30%}
+.groove .fill{position:absolute;left:0;right:0;bottom:0;width:100%;height:100%;border-radius:2px;background:linear-gradient(0deg,#16c95b 0%,#2ee673 66%,#ffd026 78%,#ff9f1c 88%,#ff3b47 95%);clip-path:inset(calc(100% - var(--lv, 0%)) 0 0 0);will-change:clip-path}
 .tk{position:absolute;left:2px;width:10px;border-top:1.2px solid var(--line);font-size:7.5px;color:var(--mu2);font-family:var(--mono);transform:translateY(-.7px);z-index:0}
 .tk.z{border-color:var(--cy);color:var(--cy);font-weight:900;width:13px}
 .tk.z b{position:absolute;top:-11px;left:0;font-weight:900;font-size:7.5px}
@@ -851,8 +851,8 @@ svg{display:block}
 .mscale span.z{color:var(--cy)}
 .ftrack.master{flex:0 0 34px;width:34px;height:100%;margin:0 auto;position:relative;background:#04080c;border:1px solid #1f3145;border-radius:4px;box-shadow:inset 0 2px 5px rgba(0,0,0,.85)}
 .ftrack.master::before{display:none}
-.lr-inner{position:absolute;left:50%;transform:translateX(-50%);top:4px;bottom:4px;width:10px;display:flex;gap:2px;align-items:flex-end;pointer-events:none;z-index:1}
-.lr-inner i{flex:1;height:12%;background:linear-gradient(to top,#2ee673 0%,#2ee673 72%,#ffb81c 88%,#ff3b47 100%);border-radius:2px}
+.lr-inner{position:absolute;left:50%;transform:translateX(-50%);top:4px;bottom:4px;width:10px;display:flex;gap:2px;align-items:stretch;pointer-events:none;z-index:1}
+.lr-inner i{flex:1;height:100%;background:linear-gradient(to top,#16c95b 0%,#2ee673 66%,#ffd026 78%,#ff9f1c 88%,#ff3b47 95%);border-radius:2px;clip-path:inset(calc(100% - var(--lv, 0%)) 0 0 0);will-change:clip-path}
 .ftrack.master .cap{left:50%;width:32px;height:44px;margin-left:0;transform:translate(-50%,-50%);border-color:var(--mc,#38c9ff);z-index:4}
 .mgr{width:18px;flex:none;display:flex;flex-direction:column;align-items:center;gap:3px;min-height:0;padding-top:10px;padding-bottom:4px}
 .mgr .grtrack{flex:0 0 72px;height:72px;width:7px;border-radius:3.5px;background:#04080c;border:1px solid var(--line2);position:relative;overflow:hidden;margin:0 auto}
@@ -1570,15 +1570,49 @@ svg{display:block}
   align-items: center !important;
   justify-content: flex-start !important;
   gap: 0 !important;
-  padding: 16px 0 3px !important;
+  padding: 5px 0 3px !important;
+}
+
+.strip .cwrap {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  gap: 2px !important;
+  flex: none !important;
+}
+
+.strip .c-lbl,
+#master .mcwrap .c-lbl {
+  font-family: var(--mono) !important;
+  font-size: 9px !important;
+  font-weight: 800 !important;
+  line-height: 1 !important;
+  color: #9cb4cc !important;
+  transition: color .12s !important;
+}
+
+.strip .cwrap.on .c-lbl,
+#master .mcwrap.on .c-lbl {
+  color: #ff9f1c !important;
 }
 
 .strip .gr {
-  flex: 0 0 44px !important;
-  height: 44px !important;
-  max-height: 44px !important;
+  flex: 0 0 70px !important;
+  height: 70px !important;
+  max-height: 70px !important;
   width: 6px !important;
   margin: 0 auto !important;
+}
+
+.strip.bus-strip .gwrap,
+.strip.main-strip .gwrap {
+  display: none !important;
+}
+.strip.bus-strip .gr,
+.strip.main-strip .gr {
+  flex: 0 0 96px !important;
+  height: 96px !important;
+  max-height: 96px !important;
 }
 
 .strip .gwrap {
@@ -1586,7 +1620,7 @@ svg{display:block}
   flex-direction: column !important;
   align-items: center !important;
   gap: 2px !important;
-  margin-top: 10px !important;
+  margin-top: 6px !important;
   flex: none !important;
 }
 
@@ -2965,17 +2999,25 @@ svg{display:block}
 #master .mgr {
   width: 14px !important;
   flex: 0 0 14px !important;
-  justify-content: flex-end !important;
+  justify-content: flex-start !important;
+  padding-top: 4px !important;
   gap: 3px !important;
+}
+#master .mcwrap {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  gap: 2px !important;
+  flex: none !important;
 }
 #master .mgr .grtrack {
   width: 6px !important;
-  flex: 1 1 auto !important;
-  height: auto !important;
-  max-height: 76px !important;
+  flex: 0 0 108px !important;
+  height: 108px !important;
+  max-height: 108px !important;
 }
-#master[data-mtype="fx"] #mGrWrap,
-#master[data-mtype="fxret"] #mGrWrap {
+#master[data-mtype="fx"] #mCompWrap,
+#master[data-mtype="fxret"] #mCompWrap {
   visibility: hidden !important;
 }
 #master .mgr .vlab {
