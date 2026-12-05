@@ -54,6 +54,7 @@
   flex: 1 1 auto !important;
   min-width: 0 !important;
   gap: 4px !important;
+  padding-left: 0 !important;
   padding-right: 0 !important;
   justify-content: flex-start !important;
   overflow-x: auto !important;
@@ -117,30 +118,14 @@
 }
 
 /* ---------- 2) SAĞ MASTER SÜTUNU + KATLANABİLİR MIX ÇEKMECESİ ---------- */
+/* Telefonda üst LR metre gizlenir; Master fader tam boya uzar ve LR stereo L/R çubuklarını kanal içinde gösterir */
 #app.is-phone #masterTop {
-  right: 4px !important;
-  top: 44px !important;
-  width: 66px !important;
-  height: 92px !important;
-  min-height: 0 !important;
-  max-height: 92px !important;
-  bottom: auto !important;
-  padding: 3px !important;
-  gap: 2px !important;
-  overflow: hidden !important;
+  display: none !important;
 }
-#app.is-phone #masterTop .mm-head { flex: 0 0 14px !important; }
-#app.is-phone #masterTop .mm-body { flex: 1 1 0 !important; min-height: 0 !important; overflow: hidden !important; }
-#app.is-phone #masterTop .mm-src,
-#app.is-phone #masterTop .mm-clip { font-size: 7px !important; padding: 0 3px !important; }
-#app.is-phone #masterTop .mm-scale { display: none !important; }
-#app.is-phone #masterTop .mm-col em { font-size: 7px !important; line-height: 1 !important; }
-#app.is-phone #masterTop .mm-foot { flex: 0 0 18px !important; gap: 2px !important; }
-#app.is-phone #masterTop .mm-btn { font-size: 7px !important; padding: 0 2px !important; height: 18px !important; }
 
 #app.is-phone #master {
   right: 4px !important;
-  top: 140px !important;
+  top: 44px !important;
   bottom: 4px !important;
   width: 66px !important;
   height: auto !important;
@@ -154,8 +139,21 @@
 #app.is-phone #master .m-left { width: 16px !important; }
 #app.is-phone #master .mscale span { font-size: 6.5px !important; }
 #app.is-phone #master .mgr { width: 10px !important; overflow: hidden !important; }
-#app.is-phone #master .mgr .vlab { font-size: 6.5px !important; }
+#app.is-phone #master .mgr .vlab { display: none !important; }
 #app.is-phone #master .mread { height: 18px !important; font-size: 7.6px !important; }
+#app.is-phone #master .mf-ph-foot {
+  display: flex !important;
+  gap: 2px !important;
+  flex: 0 0 20px !important;
+  width: 100% !important;
+}
+#app.is-phone #master .mf-ph-foot .mm-btn {
+  flex: 1 1 0 !important;
+  height: 20px !important;
+  font-size: 7.2px !important;
+  padding: 0 2px !important;
+  border-radius: 4px !important;
+}
 
 /* #mixRail varsayılan olarak gizli; ph-mix-open olunca sağdan 2 sütunlu çekmece açılır */
 #app.is-phone #mixRail {
@@ -951,6 +949,53 @@
   grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   gap: 5px !important;
 }
+#app.is-phone .cue-card {
+  padding: 5px 7px !important;
+  gap: 2px !important;
+}
+#app.is-phone .cue-c-name { font-size: 10.5px !important; }
+#app.is-phone .cue-go-cluster {
+  align-items: center !important;
+  gap: 4px !important;
+}
+#app.is-phone .cue-btn-go {
+  flex: 1.35 1 0 !important;
+  width: auto !important;
+  height: 34px !important;
+  font-size: 10.5px !important;
+  padding: 0 6px !important;
+}
+#app.is-phone .cue-btn-prev,
+#app.is-phone .cue-btn-undo {
+  flex: 0.85 1 0 !important;
+  width: auto !important;
+  height: 34px !important;
+  font-size: 8.5px !important;
+  padding: 0 4px !important;
+}
+#app.is-phone .cue-clock-box {
+  padding: 4px 6px !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 6px !important;
+}
+#app.is-phone .cue-clock-box b { font-size: 11px !important; }
+#app.is-phone .cue-clock-btns { width: auto !important; }
+#app.is-phone .cue-clock-btns button { min-width: 26px !important; height: 22px !important; }
+#app.is-phone .sc-go-btn,
+#app.is-phone .sc-undo-btn {
+  height: 32px !important;
+  font-size: 9.5px !important;
+}
+#app.is-phone .sc-cbtn {
+  height: 28px !important;
+  font-size: 8.5px !important;
+}
+#app.is-phone .sc-num-badge,
+#app.is-phone .sc-name-in {
+  height: 28px !important;
+  font-size: 10px !important;
+}
 #app.is-phone .cue-body {
   flex-direction: column !important;
   gap: 6px !important;
@@ -1129,6 +1174,55 @@
 #app.is-phone #settingsScreen .usr-chgrid {
   grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
 }
+
+/* ---------- 7) TELEFONDA MİKSER SEÇİM MODALI (#modal) ---------- */
+#app.is-phone #modal {
+  padding: 6px !important;
+  align-items: center !important;
+}
+#app.is-phone #modal .mwin {
+  max-width: 96vw !important;
+  max-height: 92vh !important;
+  padding: 8px 10px !important;
+  gap: 7px !important;
+  overflow-y: auto !important;
+}
+#app.is-phone #modal .mhead {
+  position: sticky !important;
+  top: -8px !important;
+  z-index: 4 !important;
+  background: #0d1722 !important;
+  margin: -8px -10px 0 !important;
+  padding: 7px 10px !important;
+  border-bottom: 1px solid #1e3248 !important;
+  font-size: 11px !important;
+}
+#app.is-phone #modal .mtabs {
+  padding-bottom: 6px !important;
+  gap: 4px !important;
+}
+#app.is-phone #modal .mtabs button {
+  height: 26px !important;
+  font-size: 9px !important;
+}
+#app.is-phone #modal .devs {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 6px !important;
+}
+#app.is-phone #modal .dev {
+  padding: 6px 7px !important;
+  gap: 3px !important;
+}
+#app.is-phone #modal .dev .pic {
+  display: none !important;
+}
+#app.is-phone #modal .dev b { font-size: 10.5px !important; }
+#app.is-phone #modal .dev .btn { height: 24px !important; font-size: 9px !important; }
+#app.is-phone #modal .manual { padding: 7px !important; gap: 6px !important; }
+#app.is-phone #modal .mrow2 { flex-wrap: wrap !important; gap: 6px !important; }
+#app.is-phone #modal .mrow2 input,
+#app.is-phone #modal .mrow2 .ro,
+#app.is-phone #modal .mrow2 .btn { height: 28px !important; font-size: 11px !important; }
 
 /* Ultra-kompakt telefonlar (iPhone SE 667x375 gibi < 760px genişlik) */
 @media (max-width: 760px) {

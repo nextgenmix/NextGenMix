@@ -336,14 +336,14 @@
 
 /* ---------- 3) Quick View Üst Hero Kartı (Modern LED-Halkalı Dial + Canlı Canvas) ---------- */
 .fx-hero-card {
-  flex: 0 0 218px;
+  flex: 1 1 0;
+  min-height: 210px;
   background: linear-gradient(180deg, #0f1722 0%, #090f17 100%);
   border: 1px solid #1e2e40;
   border-radius: 8px;
   padding: 8px 10px;
   display: flex;
   gap: 10px;
-  min-height: 0;
 }
 
 .fx-dials-zone {
@@ -530,8 +530,8 @@
 
 /* ---------- 5A) SEND Modu Alt Kanal Faderları ---------- */
 .fx-sends-card {
-  flex: 1;
-  min-height: 0;
+  flex: 0 0 47.4%;
+  min-height: 260px;
   background: #090f17;
   border: 1px solid #1b2a3b;
   border-radius: 8px;
@@ -666,8 +666,8 @@
 
 /* ---------- 5B) INSERT Modu Hedef Yönlendirme Paneli (Stereo / Dual A-B) ---------- */
 .fx-ins-panel {
-  flex: 1;
-  min-height: 0;
+  flex: 0 0 47.4%;
+  min-height: 260px;
   display: grid;
   grid-template-columns: 1fr;
   gap: 8px;
@@ -1025,6 +1025,54 @@
 .fx-ins-mini .fx-ins-sel {
   height: 24px;
   font-size: 9px;
+}
+.fx-ins-pickbtn {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 5px;
+  background: #070f18;
+  border: 1.2px solid #2a4159;
+  color: #dcebf8;
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  cursor: pointer;
+}
+.fx-ins-pickbtn:hover { border-color: var(--cy); color: #fff; }
+.fx-ins-pickbtn.linked {
+  background: #092230;
+  border-color: var(--cy);
+  color: #7ee3ff;
+}
+.fx-ins-pickbtn span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fx-ins-pickbtn em {
+  font-style: normal;
+  opacity: 0.85;
+  flex: none;
+}
+.fx-ins-modal {
+  width: 680px;
+  max-width: 94%;
+  max-height: 88vh;
+  overflow-y: auto;
+  border-color: var(--am);
+}
+.fx-ins-modal-chgrid {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 6px !important;
+}
+.fx-ins-modal-chgrid .fx-ins-chbtn {
+  min-height: 36px;
 }
 
 /* ---------- 7) FRONT PANEL (12 GERÇEK PARAMETRE + 4 ANAHTAR) ---------- */

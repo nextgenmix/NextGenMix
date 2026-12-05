@@ -199,7 +199,7 @@
     ? savedAcc.activeUserId
     : "u-foh";
 
-  const initConsoleIdx = (typeof savedSys.consoleIndex === "number" && CONSOLE_PROFILES[savedSys.consoleIndex]) ? savedSys.consoleIndex : 0;
+  const initConsoleIdx = (typeof savedSys.consoleIndex === "number" && CONSOLE_PROFILES[savedSys.consoleIndex] && CONSOLE_PROFILES[savedSys.consoleIndex].ready) ? savedSys.consoleIndex : 0;
 
   const ST = (S.settings = S.settings || {
     activeTab: "system",
@@ -211,6 +211,7 @@
     oscLogPaused: false,
     system: {
       consoleIndex: initConsoleIdx,
+      activeConsoleIndex: initConsoleIdx,
       consoleModel: CONSOLE_PROFILES[initConsoleIdx].label,
       sampleRate: savedSys.sampleRate === "44.1 kHz" ? "44.1 kHz" : "48 kHz",
       keepAwake: savedSys.keepAwake !== false,
@@ -582,16 +583,34 @@
     const br = NG.MixerBridge;
     const total = CONSOLE_PROFILES.length;
     const cur = sys.consoleIndex % total;
+    const actIdx = (typeof sys.activeConsoleIndex === "number" ? sys.activeConsoleIndex : 0) % total;
     const prevIdx = (cur - 1 + total) % total;
     const nextIdx = (cur + 1) % total;
     const prof = CONSOLE_PROFILES[cur];
+    const activeProf = CONSOLE_PROFILES[actIdx];
+    const isSameAsActive = cur === actIdx;
 
     const info = br && br.mixerInfo;
-    const hwModel = (info && info.model) ? info.model : (prof.ready ? "XR18" : prof.label);
+    const hwModel = (info && info.model) ? info.model : (activeProf.id === "demo" ? "DEMO" : "XR18");
     const hwFw = (info && info.firmware) ? `v${info.firmware}` : (br && br.mode === "demo" ? "DEMO" : "—");
     const usbCount = Array.isArray(S.ch) ? S.ch.filter((c) => c.src === "USB B").length : 0;
     const resetArmed = Date.now() < ST.resetArmedUntil;
     const isFs = Boolean(document.fullscreenElement);
+
+    const consoleBarHtml = !prof.ready
+      ? `<div class="st-hw-bar warn">
+          <span>⚠ <b>${esc(prof.label)}</b> sürücüsü yakında eklenecek! Aktif mikser hâlâ <b>${esc(activeProf.label)}</b>.</span>
+          <button class="st-dev-btn am" data-stact="sys-revert-console">↩ GERİ DÖN</button>
+        </div>`
+      : (!isSameAsActive
+        ? `<div class="st-hw-bar pending">
+            <span>Seçilen mikseri aktif etmek için onaylayın: <b>${esc(prof.label)}</b></span>
+            <button class="st-dev-btn cy" data-stact="sys-apply-console">✓ ONAYLA &amp; UYGULA</button>
+          </div>`
+        : `<div class="st-hw-bar active">
+            <span>✓ AKTİF MİKSER SÜRÜCÜSÜ: <b>${esc(activeProf.label)}</b></span>
+            <span class="st-pill ok">ONAYLI</span>
+          </div>`);
 
     return `
       <div class="st-sys-wrap">
@@ -623,11 +642,13 @@
                   <span>FW: <b>${esc(hwFw)}</b></span>
                 </div>
                 <div class="st-hw-mini">
-                  <span>PORT: <b>UDP ${prof.port}</b></span>
+                  <span>PORT: <b>UDP ${activeProf.port}</b></span>
                   <span>GİRİŞ: <b>${usbCount >= 16 ? "18-CH USB" : (usbCount > 0 ? `${usbCount} USB` : "ANALOG")}</b></span>
                 </div>
               </div>
             </div>
+
+            ${consoleBarHtml}
 
             <div class="ng-meta-pair" style="margin-top:auto;">
               <div class="ng-meta-cell ok"><span>MOTOR</span><b>NextGen OS 1.0</b></div>
@@ -642,6 +663,14 @@
             </div>
 
             <div class="st-sys-rows">
+              <div class="st-sys-row">
+                <span>DİL (LANGUAGE)</span>
+                <div style="display:flex;gap:3px;flex-shrink:0;">
+                  ${(NG.I18n ? NG.I18n.LANGS : [{ code: "en", short: "EN", name: "English" }, { code: "tr", short: "TR", name: "Türkçe" }]).map((lg) => `
+                    <button class="${(NG.I18n ? NG.I18n.get() : "en") === lg.code ? "on" : ""}" style="min-width:34px;padding:0 5px;" data-stact="sys-lang" data-val="${lg.code}" title="${lg.name}">${lg.short}</button>
+                  `).join("")}
+                </div>
+              </div>
               <div class="st-sys-row">
                 <span>EKRAN DÜZENİ (TABLET / CEP TELEFONU MODU)</span>
                 <div style="display:flex;gap:3px;flex-shrink:0;">
@@ -1177,6 +1206,7 @@
 
     bindSettingsEvents();
     updateTopAccessBadge();
+    if (NG.I18n && typeof NG.I18n.apply === "function") NG.I18n.apply(host);
   }
 
   /* =========================================================
@@ -1365,11 +1395,6 @@
   function stepConsoleWheel(dir) {
     const total = CONSOLE_PROFILES.length;
     ST.system.consoleIndex = (ST.system.consoleIndex + dir + total) % total;
-    const p = CONSOLE_PROFILES[ST.system.consoleIndex];
-    ST.system.consoleModel = p.label;
-    ST.network.port = String(p.port);
-    if (NG.MixerBridge) NG.MixerBridge.driverId = p.id;
-    saveSysPrefs(ST.system);
     renderSettingsScreen();
   }
 
@@ -1500,6 +1525,27 @@
         if (NG.MixerBridge && typeof NG.MixerBridge.clearTrafficLog === "function") NG.MixerBridge.clearTrafficLog();
         break;
 
+      case "sys-apply-console": {
+        const p = CONSOLE_PROFILES[sys.consoleIndex % CONSOLE_PROFILES.length];
+        if (!p || !p.ready) {
+          toast(`⚠ ${p ? p.label : "Bu mikser"} sürücüsü henüz hazır değil`);
+          break;
+        }
+        sys.activeConsoleIndex = sys.consoleIndex % CONSOLE_PROFILES.length;
+        sys.consoleModel = p.label;
+        net.port = String(p.port);
+        if (NG.MixerBridge) NG.MixerBridge.driverId = p.id;
+        const mn = $("mixname");
+        if (mn) mn.textContent = p.id === "demo" ? "DEMO" : p.id.toUpperCase();
+        saveSysPrefs({ ...sys, consoleIndex: sys.activeConsoleIndex });
+        toast(`✓ Aktif mikser onaylandı: ${p.label}`);
+        break;
+      }
+
+      case "sys-revert-console":
+        sys.consoleIndex = typeof sys.activeConsoleIndex === "number" ? sys.activeConsoleIndex : 0;
+        break;
+
       case "sys-sr-pick":
         sys.sampleRate = val;
         saveSysPrefs(sys);
@@ -1524,6 +1570,14 @@
       case "sys-dblzero":
         sys.dblTapZero = !sys.dblTapZero;
         saveSysPrefs(sys);
+        break;
+
+      case "sys-lang":
+        if (NG.I18n && val) {
+          NG.I18n.set(val);
+          const lg = NG.I18n.LANGS.find((l) => l.code === val);
+          toast(`🌐 ${lg ? lg.name : val.toUpperCase()}`);
+        }
         break;
 
       case "sys-layout":

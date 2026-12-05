@@ -363,8 +363,8 @@
 
 /* ================= 2) SÜRÜKLE-BIRAK CUSTOM KATMAN ================= */
 .rt-pool-card {
-  flex: 0 0 46%;
-  min-height: 210px;
+  flex: 0 0 52%;
+  min-height: 220px;
   border-color: #593d18;
 }
 .rt-filter-grp {

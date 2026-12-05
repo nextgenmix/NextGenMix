@@ -611,17 +611,19 @@ function buildStatic() {
     }
   }
   const mPaflBtn = $('#mPafl');
-  if (mPaflBtn) {
-    mPaflBtn.onclick = () => {
-      G.mpafl = !G.mpafl;
-      renderMaster();
-      renderStrips();
-    };
-  }
+  const mPaflPhBtn = $('#mPaflPh');
+  const toggleMainPafl = e => {
+    if (e) e.stopPropagation();
+    G.mpafl = !G.mpafl;
+    renderMaster();
+    renderStrips();
+  };
+  if (mPaflBtn) mPaflBtn.onclick = toggleMainPafl;
+  if (mPaflPhBtn) mPaflPhBtn.onclick = toggleMainPafl;
   const masterPanel = $('#master');
   if (masterPanel) {
     masterPanel.addEventListener('click', e => {
-      if (e.target.closest('#mMute,#mTrack')) return;
+      if (e.target.closest('#mMute,#mTrack,.mf-ph-foot')) return;
       openActiveMasterDsp();
     });
   }
@@ -714,7 +716,8 @@ function buildStatic() {
     }
     renderMaster(); renderStrips();
   };
-  $('#sendsFdr').onclick = () => {
+  const toggleSof = e => {
+    if (e) e.stopPropagation();
     if (!isSofTarget(G.mTarget)) {
       G.mTarget = isSofTarget(G.lastSendTarget) ? G.lastSendTarget : 'bus0';
       G.sendsFdr = true;
@@ -727,6 +730,10 @@ function buildStatic() {
     renderStrips();
     renderSends();
   };
+  const sofTop = $('#sendsFdr');
+  const sofPh = $('#sendsFdrPh');
+  if (sofTop) sofTop.onclick = toggleSof;
+  if (sofPh) sofPh.onclick = toggleSof;
 
   const syncChMg = () => { if (NG.MixerBridge) NG.MixerBridge.setChMuteGroups(S.sel, cur().mg); };
 
@@ -1293,44 +1300,121 @@ function populateKeySourceMenu(menu, curVal) {
   menu.innerHTML = items.map(it => `<button data-v="${it.v}" class="${it.v === normCur ? 'sel' : ''}">${it.lbl}</button>`).join('');
 }
 
+function ensureScPickModal() {
+  let m = $('#scPickModal');
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'scPickModal';
+    m.className = 'scpk-back hidden';
+    m.addEventListener('click', e => {
+      if (e.target === m) m.classList.add('hidden');
+    });
+    document.body.appendChild(m);
+  }
+  return m;
+}
+
+function openScPickModal(cfg) {
+  const modal = ensureScPickModal();
+  const curVal = String(getP(cfg.path) || (cfg.dynamicKey ? 'SELF' : 'HPF')).replace(/^MIX(\d+)$/, 'BUS$1');
+  const tgt = getSelTarget();
+  const chTitle = (tgt.kind === 'ch' && S.ch[tgt.idx])
+    ? `${chCode(tgt.idx)} · ${S.ch[tgt.idx].name}`
+    : (tgt.kind === 'main' ? 'MAIN LR' : `${tgt.kind.toUpperCase()} ${tgt.idx + 1}`);
+
+  const applyPick = val => {
+    setP(cfg.path, val);
+    if (NG.MixerBridge) NG.MixerBridge.syncControlPath(tgt.idx, cfg.path, val, tgt.kind);
+    const lblEl = document.querySelector(cfg.lbl);
+    if (lblEl) lblEl.textContent = (cfg.dynamicKey ? getKeySourceLabel(val) : val) + ' ▾';
+    modal.classList.add('hidden');
+    NG.renderAll();
+  };
+
+  if (cfg.dynamicKey) {
+    const chCards = Array.from({ length: 16 }, (_, i) => {
+      const code = 'CH' + String(i + 1).padStart(2, '0');
+      const ch = S.ch[i];
+      const nm = (ch && ch.name) ? ch.name : code;
+      const col = (ch && ch.color) || '#2ee673';
+      return `<button type="button" class="scpk-ch${curVal === code ? ' on' : ''}" data-v="${code}" style="--cc:${col}">
+        <b>${code}</b><span>${esc(nm)}</span>
+      </button>`;
+    }).join('');
+    const busCards = Array.from({ length: 6 }, (_, b) => {
+      const code = 'BUS' + (b + 1);
+      const nm = BUS_NAMES[b] || ('BUS ' + (b + 1));
+      return `<button type="button" class="scpk-bus${curVal === code ? ' on' : ''}" data-v="${code}">
+        <b>BUS ${b + 1}</b><span>${esc(nm)}</span>
+      </button>`;
+    }).join('');
+
+    modal.innerHTML = `
+      <div class="scpk-win" role="dialog" aria-modal="true">
+        <div class="scpk-head">
+          <div>
+            <b>🎯 ${cfg.title}</b>
+            <small>${esc(chTitle)} · 23 XR18 Sidechain / Key Kaynağı</small>
+          </div>
+          <button type="button" class="scpk-x" id="scpkClose">✕</button>
+        </div>
+        <button type="button" class="scpk-self${curVal === 'SELF' ? ' on' : ''}" data-v="SELF">
+          ● SELF — KENDİ KANAL SİNYALİ (${esc(chTitle)})
+        </button>
+        <div class="scpk-sub">GİRİŞ KANALLARI (CH01 – CH16)</div>
+        <div class="scpk-chgrid">${chCards}</div>
+        <div class="scpk-sub">MONİTÖR / AUX BUS (BUS 1 – 6)</div>
+        <div class="scpk-busgrid">${busCards}</div>
+      </div>`;
+  } else {
+    const fltDescs = {
+      HPF: 'High Pass · Basları keser, tiz/vokal tetikler',
+      LPF: 'Low Pass · Tizleri keser, kick/bas tetikler',
+      BPF: 'Band Pass · Sadece seçili frekans bandı',
+      PEAK: 'Bell / Peak · Dar merkez frekans vurgusu'
+    };
+    modal.innerHTML = `
+      <div class="scpk-win compact" role="dialog" aria-modal="true">
+        <div class="scpk-head">
+          <div>
+            <b>🎚 ${cfg.title}</b>
+            <small>${esc(chTitle)} · Sidechain Filtre Tipi</small>
+          </div>
+          <button type="button" class="scpk-x" id="scpkClose">✕</button>
+        </div>
+        <div class="scpk-fltgrid">
+          ${cfg.items.map(v => `
+            <button type="button" class="scpk-flt${curVal === v ? ' on' : ''}" data-v="${v}">
+              <b>${v}</b>
+              <small>${fltDescs[v] || v}</small>
+            </button>`).join('')}
+        </div>
+      </div>`;
+  }
+
+  modal.classList.remove('hidden');
+  const closeBtn = $('#scpkClose', modal);
+  if (closeBtn) closeBtn.onclick = () => modal.classList.add('hidden');
+  modal.querySelectorAll('[data-v]').forEach(btn => {
+    btn.onclick = () => applyPick(btn.dataset.v);
+  });
+}
+
 function initDropdownsAndCompPages() {
   const ddData = {
-    scType:  { path: 'comp.scType',  lbl: '#scTypeLbl', items: ['HPF', 'LPF', 'BPF', 'PEAK'] },
-    scKey:   { path: 'comp.key',     lbl: '#scKeyLbl',  dynamicKey: true },
-    gateFlt: { path: 'gate.fltType', lbl: '#gFlt',      items: ['HPF', 'LPF', 'BPF', 'PEAK'] },
-    gateKey: { path: 'gate.keySrc',  lbl: '#gKey',      dynamicKey: true }
+    scType:  { path: 'comp.scType',  lbl: '#scTypeLbl', title: 'COMP · SIDECHAIN FILTER TYPE', items: ['HPF', 'LPF', 'BPF', 'PEAK'] },
+    scKey:   { path: 'comp.key',     lbl: '#scKeyLbl',  title: 'COMP · SIDECHAIN / KEY SOURCE', dynamicKey: true },
+    gateFlt: { path: 'gate.fltType', lbl: '#gFlt',      title: 'GATE · KEY FILTER TYPE',       items: ['HPF', 'LPF', 'BPF', 'PEAK'] },
+    gateKey: { path: 'gate.keySrc',  lbl: '#gKey',      title: 'GATE · SIDECHAIN / KEY SOURCE', dynamicKey: true }
   };
-  Object.entries(ddData).forEach(([k, cfg]) => {
-    const menu = document.getElementById('dd-' + k);
-    if (!menu) return;
-    if (cfg.dynamicKey) {
-      populateKeySourceMenu(menu, getP(cfg.path));
-    } else {
-      menu.innerHTML = cfg.items.map(v => `<button data-v="${v}">${v}</button>`).join('');
-    }
-    menu.addEventListener('click', e => {
-      const btn = e.target.closest('button'); if (!btn) return;
-      const val = btn.dataset.v; setP(cfg.path, val);
-      if (NG.MixerBridge) NG.MixerBridge.syncControlPath(S.sel, cfg.path, val);
-      document.querySelector(cfg.lbl).textContent = (cfg.dynamicKey ? getKeySourceLabel(val) : val) + ' ▾';
-      menu.querySelectorAll('button').forEach(b => b.classList.toggle('sel', b.dataset.v === val));
-      menu.classList.remove('open'); NG.renderAll();
-    });
-  });
   document.addEventListener('click', e => {
     const trigger = e.target.closest('.dd-btn');
-    document.querySelectorAll('.dd-menu').forEach(m => {
-      if (trigger && m.id === 'dd-' + trigger.dataset.dd) {
-        const opening = !m.classList.contains('open');
-        if (opening && (trigger.dataset.dd === 'gateKey' || trigger.dataset.dd === 'scKey')) {
-          const path = trigger.dataset.dd === 'gateKey' ? 'gate.keySrc' : 'comp.key';
-          populateKeySourceMenu(m, getP(path));
-        }
-        m.classList.toggle('open');
-      } else {
-        m.classList.remove('open');
-      }
-    });
+    if (!trigger) return;
+    const cfg = ddData[trigger.dataset.dd];
+    if (!cfg) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openScPickModal(cfg);
   });
   const compPrev = $('#compPrev'), compNext = $('#compNext');
   if (compPrev && compNext) {
@@ -1629,6 +1713,8 @@ function renderMaster() {
 
   const mPaflBtn = $('#mPafl');
   if (mPaflBtn) mPaflBtn.classList.toggle('on', !!G.mpafl);
+  const mPaflPhBtn = $('#mPaflPh');
+  if (mPaflPhBtn) mPaflPhBtn.classList.toggle('on', !!G.mpafl);
 
   const anyPafl = !!(G.mpafl || S.ch.some(ch => ch.pafl) || G.busPafl.some(Boolean) || G.fxPafl.some(Boolean) || (G.fxSendPafl && G.fxSendPafl.some(Boolean)));
   const srcLbl = $('#mmSrcLbl');
@@ -1637,16 +1723,16 @@ function renderMaster() {
     srcLbl.classList.toggle('pafl-on', anyPafl);
   }
 
-  const sofBtn = $('#sendsFdr');
-  if (sofBtn) {
-    const active = isSofTarget(mt);
-    G.sendsFdr = active;
-    sofBtn.classList.toggle('on', active);
-    sofBtn.classList.toggle('sof-fx-btn', active && isFx);
-    sofBtn.classList.toggle('sof-bus-btn', active && isBus);
-    sofBtn.textContent = active ? (isFx ? `F${idx + 1}` : `B${idx + 1}`) : 'SOF';
-    sofBtn.title = active ? `Sends on Fader Aktif (${label}) · Çıkmak için tıkla` : 'Sends on Fader';
-  }
+  const activeSof = isSofTarget(mt);
+  G.sendsFdr = activeSof;
+  [$('#sendsFdr'), $('#sendsFdrPh')].forEach(sofBtn => {
+    if (!sofBtn) return;
+    sofBtn.classList.toggle('on', activeSof);
+    sofBtn.classList.toggle('sof-fx-btn', activeSof && isFx);
+    sofBtn.classList.toggle('sof-bus-btn', activeSof && isBus);
+    sofBtn.textContent = activeSof ? (isFx ? `F${idx + 1}` : `B${idx + 1}`) : 'SOF';
+    sofBtn.title = activeSof ? `Sends on Fader Aktif (${label}) · Çıkmak için tıkla` : 'Sends on Fader';
+  });
 }
 
 NG.renderControls = function() {
@@ -2914,6 +3000,10 @@ function selectMixer(id) {
 
 function wireModal() {
   $('#mixchip').onclick = () => {
+    if (NG.Access && !NG.Access.canScreen('setup')) {
+      showCprToast('🔒 Mikser seçimi aktif profilde kilitlidir');
+      return;
+    }
     if (NG.MixerBridge && NG.MixerBridge.host) $('#ipIn').value = NG.MixerBridge.host;
     renderDevs(activeDevFilter);
     $('#modal').classList.remove('hidden');
@@ -3208,7 +3298,14 @@ function tick(now) {
   if (clipEl) clipEl.classList.toggle('on', nowMs < pk.clipUntil);
 
   const mfSigEl = $('#mfSig');
-  if (mfSigEl) mfSigEl.style.height = (mfLv * 96) + '%';
+  const mfSigREl = $('#mfSigR');
+  if (mp.type === 'main') {
+    if (mfSigEl) mfSigEl.style.height = (lrL * 96).toFixed(1) + '%';
+    if (mfSigREl) mfSigREl.style.height = (lrR * 96).toFixed(1) + '%';
+  } else {
+    if (mfSigEl) mfSigEl.style.height = (mfLv * 96).toFixed(1) + '%';
+    if (mfSigREl) mfSigREl.style.height = '0%';
+  }
   const mGrEl = $('#mGr');
   if (mGrEl) mGrEl.style.height = (mGrRatio * 100) + '%';
 

@@ -505,6 +505,7 @@ function buildSlimBar(key, label, val, min, max, txt, col) {
 
 /* ---------------- Ana Render ---------------- */
 let fxPhoneMode = 'edit'; // 'edit' | 'sends' (yalnızca cep telefonu modunda aktif)
+let insPickSide = null;   // null | 'A' | 'B' (GEQ dokunmatik insert hedef modalı)
 
 function getFxSendBanks() {
   const total = Array.isArray(S.ch) ? S.ch.length : 17;
@@ -637,16 +638,18 @@ NG.renderFx = function() {
         <div class="fx-geq-route">
           <div class="fx-ins-mini">
             <label>${fx.dual ? 'SIDE A (L) INSERT:' : 'STEREO INSERT HEDEFİ:'}</label>
-            <select class="fx-ins-sel" data-insside="A">
-              ${targets.map(t => `<option value="${t.key}" ${t.key === selTargetA ? 'selected' : ''}>${t.label}</option>`).join('')}
-            </select>
+            <button type="button" class="fx-ins-pickbtn ${selTargetA ? 'linked' : ''}" data-insopen="A">
+              <span>${(targets.find(t => t.key === selTargetA) || { label: '— OFF —' }).label}</span>
+              <em>▾</em>
+            </button>
           </div>
           ${fx.dual ? `
             <div class="fx-ins-mini">
               <label>SIDE B (R) INSERT:</label>
-              <select class="fx-ins-sel" data-insside="B">
-                ${targets.map(t => `<option value="${t.key}" ${t.key === selTargetB ? 'selected' : ''}>${t.label}</option>`).join('')}
-              </select>
+              <button type="button" class="fx-ins-pickbtn ${selTargetB ? 'linked' : ''}" data-insopen="B">
+                <span>${(targets.find(t => t.key === selTargetB) || { label: '— OFF —' }).label}</span>
+                <em>▾</em>
+              </button>
             </div>` : ''}
           <button type="button" class="fx-btn-sm ${fx.active ? 'on-gr' : 'on-rd'}" id="fxGeqActiveBtn">${fx.active ? '● GEQ IN' : '○ BYPASS'}</button>
         </div>
@@ -742,15 +745,16 @@ NG.renderFx = function() {
 
         <div class="fx-dials-zone">
           <div class="fx-dials-row">
-            ${buildModernDialHtml(dials[0], 78)}
-            ${buildModernDialHtml(dials[1], 62)}
-            ${buildModernDialHtml(dials[2], 62)}
-            ${buildModernDialHtml(dials[3], 62)}
+            ${buildModernDialHtml(dials[0], 86)}
+            ${buildModernDialHtml(dials[1], 70)}
+            ${buildModernDialHtml(dials[2], 70)}
+            ${buildModernDialHtml(dials[3], 70)}
           </div>
           <div class="fx-hero-acts">
             ${fx.tap ? `<button type="button" class="fx-btn-sm on-cy" id="fxTapBtn">⏱ TAP · ${tapBpm} BPM</button>` : ''}
             <button type="button" class="fx-btn-sm ${fx.active ? 'on-gr' : 'on-rd'}" id="fxQuickBypass">${fx.active ? '● FX ACTIVE' : '○ BYPASS'}</button>
-            <button type="button" class="fx-btn-sm" id="fxQuickFrontBtn">⚙ İNCE AYARLAR</button>
+            <button type="button" class="fx-btn-sm ${fx.mute ? 'on-rd' : ''}" id="fxQuickMute">${fx.mute ? '🔇 MUTED' : '🔇 FX MUTE'}</button>
+            <button type="button" class="fx-btn-sm" id="fxQuickReset" title="Efekti varsayılan ayarlara sıfırla">↺ RESET</button>
           </div>
         </div>
 
@@ -832,6 +836,48 @@ NG.renderFx = function() {
       ` : ''}
     </aside>`;
 
+  /* ===== GEQ Dokunmatik Insert Hedef Seçici Modalı ===== */
+  let insModalHtml = '';
+  if (insPickSide === 'A' || insPickSide === 'B') {
+    const curInsKey = insPickSide === 'B' ? (fx.insertB || '') : (fx.insertA || '');
+    const modalTitle = fx.dual
+      ? (insPickSide === 'B' ? `${fx.code} · SIDE B (R) INSERT` : `${fx.code} · SIDE A (L) INSERT`)
+      : `${fx.code} · INSERT HEDEFİ SEÇ (LR / BUS / CH)`;
+    const quickOutKeys = ['', 'main', 'bus:0', 'bus:1', 'bus:2', 'bus:3', 'bus:4', 'bus:5'];
+    const chList16 = Array.from({ length: 16 }, (_, ci) => {
+      const c = S.ch[ci];
+      const code = 'CH' + String(ci + 1).padStart(2, '0');
+      return { key: 'ch:' + ci, code, name: (c && c.name) ? c.name : code, col: (c && c.color) || '#2ee673' };
+    });
+    insModalHtml = `
+      <div class="fx-picker-backdrop" id="fxInsBackdrop">
+        <div class="fx-picker-modal fx-ins-modal">
+          <div class="fx-pk-head">
+            <div>
+              <b>${modalTitle}</b>
+              <span>Tek dokunuşla atanır · OFF ile kaldırılır</span>
+            </div>
+            <button type="button" class="fx-btn-sm" id="fxInsClose">✕ KAPAT</button>
+          </div>
+          <div class="fx-ins-sublbl">ANA ÇIKIŞ &amp; MONİTÖR BUS (1–6)</div>
+          <div class="fx-ins-chips out-row">
+            ${quickOutKeys.map(k => `
+              <button type="button" class="fx-ins-chip ${curInsKey === k ? 'on' : ''} ${k === '' ? 'is-off' : ''}" data-insmodal="${insPickSide}|${k}">
+                ${k === '' ? '✕ OFF' : formatInsertShort(k)}
+              </button>`).join('')}
+          </div>
+          <div class="fx-ins-sublbl">GİRİŞ KANALLARI (CH01–CH16 · TEK DOKUNUŞ)</div>
+          <div class="fx-ins-chgrid fx-ins-modal-chgrid">
+            ${chList16.map(ch => `
+              <button type="button" class="fx-ins-chbtn ${curInsKey === ch.key ? 'on' : ''}" data-insmodal="${insPickSide}|${ch.key}" style="--cc:${ch.col}">
+                <b>${ch.code}</b>
+                <span>${ch.name}</span>
+              </button>`).join('')}
+          </div>
+        </div>
+      </div>`;
+  }
+
   root.innerHTML = `
     ${phoneRailHtml}
     <aside class="fx-slots-rail">
@@ -885,6 +931,7 @@ NG.renderFx = function() {
       ${bodyHtml}
     </div>
     ${pickerHtml}
+    ${insModalHtml}
   `;
 
   wireFxEvents(root, idx);
@@ -914,6 +961,7 @@ function wireFxEvents(root, idx) {
     if (e.target.closest('[data-fxact],[data-fxmute]')) return;
     S.fxSel = +el.dataset.fxsel;
     pickerOpen = false;
+    insPickSide = null;
     NG.renderFx();
   });
 
@@ -975,17 +1023,38 @@ function wireFxEvents(root, idx) {
   // Front Panel / Quick View
   const togFp = $('#fxToggleFront', root);
   if (togFp) togFp.onclick = () => { S.fxFrontPanel = !S.fxFrontPanel; if (S.fxFrontPanel) fxPhoneMode = 'edit'; NG.renderFx(); };
-  const qFp = $('#fxQuickFrontBtn', root);
-  if (qFp) qFp.onclick = () => { S.fxFrontPanel = true; fxPhoneMode = 'edit'; NG.renderFx(); };
   const backBtn = $('#fxBackProc', root);
   if (backBtn) backBtn.onclick = () => NG.setScreen('processing');
 
-  // Quick Bypass
+  // Quick Bypass, FX Mute & Reset
   const qByp = $('#fxQuickBypass', root);
   if (qByp) qByp.onclick = () => {
     fx.active = !fx.active;
+    if (fx.mode === 'INSERT') {
+      [fx.insertA, fx.insertB].forEach((tk, si) => {
+        const tObj = getInsertTargetObj(tk);
+        if (tObj && tObj.obj && tObj.obj.insSlot === idx) {
+          tObj.obj.insOn = fx.active;
+          if (NG.MixerBridge) NG.MixerBridge.setChannelInsert(tObj.idx, fx.active, idx, tObj.kind, si);
+        }
+      });
+    } else if (NG.MixerBridge) {
+      NG.MixerBridge.setStripMute('fx', idx, !fx.active || fx.mute);
+    }
     if (NG.renderAll) NG.renderAll();
     NG.renderFx();
+  };
+  const qMute = $('#fxQuickMute', root);
+  if (qMute) qMute.onclick = () => {
+    fx.mute = !fx.mute;
+    G.fxMute[idx] = fx.mute;
+    if (NG.MixerBridge) NG.MixerBridge.setStripMute('fx', idx, G.fxMute[idx]);
+    if (NG.renderAll) NG.renderAll();
+    NG.renderFx();
+  };
+  const qReset = $('#fxQuickReset', root);
+  if (qReset) qReset.onclick = () => {
+    selectFxType(idx, fx.xrTypeId);
   };
 
   // Front Panel 12 kaydırıcı + 4 anahtar (DOM yıkmadan akıcı sürükleme)
@@ -1209,15 +1278,24 @@ function wireFxEvents(root, idx) {
     tr.addEventListener('pointercancel', end);
   });
 
-  // INSERT Modu: Hedef Hızlı Çipler & Kanal Dropdown'ları
+  // INSERT Modu: Hedef Hızlı Çipler & GEQ Dokunmatik Insert Hedef Modalı
   $$('[data-inschip]', root).forEach(b => b.onclick = () => {
     const [side, key] = b.dataset.inschip.split('|');
     applyInsertAssignment(idx, side, key);
     NG.renderFx();
   });
-  $$('.fx-ins-sel', root).forEach(sel => sel.onchange = () => {
-    const side = sel.dataset.insside || 'A';
-    applyInsertAssignment(idx, side, sel.value);
+  $$('[data-insopen]', root).forEach(b => b.onclick = () => {
+    insPickSide = b.dataset.insopen === 'B' ? 'B' : 'A';
+    NG.renderFx();
+  });
+  const insClose = $('#fxInsClose', root);
+  if (insClose) insClose.onclick = () => { insPickSide = null; NG.renderFx(); };
+  const insBd = $('#fxInsBackdrop', root);
+  if (insBd) insBd.onclick = e => { if (e.target === insBd) { insPickSide = null; NG.renderFx(); } };
+  $$('[data-insmodal]', root).forEach(b => b.onclick = () => {
+    const [side, key] = b.dataset.insmodal.split('|');
+    applyInsertAssignment(idx, side, key);
+    insPickSide = null;
     NG.renderFx();
   });
 

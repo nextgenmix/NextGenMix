@@ -1,11 +1,12 @@
 /* NextGen Mix — service worker (network-first, offline shell fallback) */
-const CACHE = 'ngmix-shell-v48';
+const CACHE = 'ngmix-shell-v54';
 const SHELL = [
   './',
   './index.html',
   './manifest.json',
   './style.css',
   './modules/state.js',
+  './modules/i18n.js',
   './modules/osc.js',
   './modules/drivers/xr18-driver.js',
   './modules/license.js',
