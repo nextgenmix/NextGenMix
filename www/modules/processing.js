@@ -2671,14 +2671,79 @@ function buildPeq() {
   }
 
   let drag = null;
+  let dragPtrId = null;
+  const activePtrs = new Map();
+  let pinchState = null;
+
+  svg.style.touchAction = 'none';
+
+  const pickNearestBandForMidX = (clientX) => {
+    const bands = (cur() && cur().eq && Array.isArray(cur().eq.bands)) ? cur().eq.bands : [];
+    if (!bands.length) return -1;
+    const r = svg.getBoundingClientRect();
+    const mx = clamp((clientX - r.left) / r.width, 0, 1) * PW;
+    let best = 0, bestD = Infinity;
+    bands.forEach((b, k) => {
+      const d = Math.abs(px(b.f) - mx);
+      if (d < bestD) { bestD = d; best = k; }
+    });
+    return best;
+  };
+
   svg.addEventListener('pointerdown', e => {
+    activePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { svg.setPointerCapture(e.pointerId); } catch (_) {}
+
+    // 2 parmak algılandı -> Pinch ile Q (bant genişliği) ayarı başlat!
+    if (activePtrs.size === 2) {
+      const pts = Array.from(activePtrs.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const bands = (cur() && cur().eq && Array.isArray(cur().eq.bands)) ? cur().eq.bands : [];
+      let bIdx = (drag !== null && drag >= 0) ? drag : (selBand >= 0 ? selBand : pickNearestBandForMidX((pts[0].x + pts[1].x) * 0.5));
+      if (bIdx < 0 || !bands[bIdx]) bIdx = 0;
+      if (bands[bIdx]) {
+        drag = null;
+        dragPtrId = null;
+        $$('#nodesG .node-grp').forEach(el => el.classList.remove('dragging'));
+        selBand = bIdx;
+        selParam = 'q';
+        pinchState = { bandIdx: bIdx, initDist: Math.max(16, dist), initQ: bands[bIdx].q || 1.4 };
+        updateQuMatrix(); drawPeq();
+      }
+      return;
+    }
+
+    if (activePtrs.size > 2) return;
     const n = e.target.closest('[data-n]'); if (!n) return;
     const idx = +n.dataset.n;
     if (idx === -1 && !curPeqHasHpf) return;
-    drag = idx; selBand = drag; n.classList.add('dragging'); svg.setPointerCapture(e.pointerId); updateQuMatrix(); drawPeq();
+    drag = idx; dragPtrId = e.pointerId; selBand = drag; n.classList.add('dragging'); updateQuMatrix(); drawPeq();
   });
+
   svg.addEventListener('pointermove', e => {
-    if (drag === null) return;
+    if (activePtrs.has(e.pointerId)) {
+      activePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    // İki parmak Pinch-Q hareketi (parmakları aç -> daha geniş / düşük Q, sıkıştır -> daha dar / yüksek Q)
+    if (pinchState && activePtrs.size >= 2) {
+      const pts = Array.from(activePtrs.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const b = cur().eq.bands[pinchState.bandIdx];
+      if (!b) return;
+      const ratio = pinchState.initDist / Math.max(12, dist);
+      const nextQ = clamp(Math.round(pinchState.initQ * Math.pow(ratio, 1.35) * 10) / 10, 0.3, 10.0);
+      if (nextQ !== b.q) {
+        b.q = nextQ;
+        b.on = true;
+        const tgt = getSelTarget();
+        if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, pinchState.bandIdx, { q: b.q }, false, tgt.kind);
+        updateQuMatrix(); drawPeq();
+      }
+      return;
+    }
+
+    if (drag === null || e.pointerId !== dragPtrId) return;
     const tgt = getSelTarget();
     const r = svg.getBoundingClientRect(), x = clamp((e.clientX - r.left) / r.width, 0, 1) * PW, y = clamp((e.clientY - r.top) / r.height, 0, 1) * PH;
     if (drag === -1) {
@@ -2714,8 +2779,39 @@ function buildPeq() {
     }
     updateQuMatrix(); NG.renderAll();
   });
-  const end = () => { if (drag !== null) { $$('#nodesG .node-grp').forEach(el => el.classList.remove('dragging')); drag = null; NG.renderAll(); } };
+  const end = (e) => {
+    if (e && activePtrs.has(e.pointerId)) activePtrs.delete(e.pointerId);
+    if (pinchState && activePtrs.size < 2) {
+      const b = cur().eq.bands[pinchState.bandIdx];
+      const tgt = getSelTarget();
+      if (b && NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, pinchState.bandIdx, { q: b.q }, true, tgt.kind);
+      pinchState = null;
+      NG.renderAll();
+    }
+    if (drag !== null && (!e || e.pointerId === dragPtrId)) {
+      $$('#nodesG .node-grp').forEach(el => el.classList.remove('dragging'));
+      drag = null;
+      dragPtrId = null;
+      NG.renderAll();
+    }
+  };
   svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
+  svg.addEventListener('wheel', e => {
+    const bands = (cur() && cur().eq && Array.isArray(cur().eq.bands)) ? cur().eq.bands : [];
+    const bIdx = selBand >= 0 ? selBand : 0;
+    const b = bands[bIdx];
+    if (!b) return;
+    e.preventDefault();
+    const dir = e.deltaY < 0 ? 1 : -1; // Yukarı kaydır -> daralt (Q artar), aşağı -> genişlet (Q azalır)
+    const nextQ = clamp(Math.round(b.q * (dir > 0 ? 1.12 : 0.89) * 10) / 10, 0.3, 10.0);
+    if (nextQ !== b.q) {
+      selBand = bIdx; selParam = 'q';
+      b.q = nextQ; b.on = true;
+      const tgt = getSelTarget();
+      if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, bIdx, { q: b.q }, false, tgt.kind);
+      updateQuMatrix(); drawPeq();
+    }
+  }, { passive: false });
   $('#eqFlat').onclick = () => {
     const tgt = getSelTarget();
     cur().eq.bands.forEach((b, k) => {

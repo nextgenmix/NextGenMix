@@ -25,7 +25,7 @@ Bu dosya, **NextGen Mix** projesinde farklı bir bilgisayar veya yeni bir oturum
   - `www/modules/tools.js` & `tools.css`: 64 bant sabit dB ölçekli RTA + 6 bant gerçek XR18 AFS (LR / BUS 1–6), Sig Gen (XR18 OSC / Tablet / İkisi + Sweep), Tören / Kafe Safe Player (yerel dosya + ağ URL + çoklu kanal oto-susturma + çift dokunma korumalı 18-CH Virtual Soundcheck `USB ↔ Analog`), 1 kHz Loopback Hat Testi & Kablo Pin Rehberi.
   - `www/modules/settings.js` & `settings.css`: `SYSTEM SETUP` (**5 dilli `LANGUAGE: EN | TR | DE | ES | FR`**, onaylı mikser seçici, `48 / 44.1 kHz`, tablet ergonomisi, `EKRAN DÜZENİ: OTO | TABLET | TELEFON`, çift onaylı Factory Init), `NETWORK & OSC` (canlı UDP tarama + canlı TX/RX OSC monitörü), `SHOW & BACKUP` (gerçek yerel yedek + tam JSON), `USER ACCESS` (Admin/Senior/Junior + Kafe Kiosk politikası) ve `LİSANS` (Cihaz Kodu + çevrimdışı ECDSA aktivasyon).
   - `www/modules/mobile.js` & `mobile.css`: Cep telefonu yatay düzeni (`#app.is-phone`, `667×375` iPhone SE dahil `≤540px` yükseklik / `≤940px` genişlik otomatik veya manuel), Tam Boy Fader ↔ Tam Boy DSP geçişi (`#phonePaneBtn`), telefona özel akıllı 2 sayfalı DSP ok geçişi (`#phonePageBtn`) + hızlı `PEQ/GATE/COMP IN` tuşu (`#phoneDspInBtn`), tam boy Master Fader (kanal içi stereo `L | R` metre + alt `PAFL/SOF`), katlanabilir 2 sütunlu sağ `MIX ▾` çekmecesi (`#phoneMixBtn`), kompakt mikser modalı & `Scenes` butonları, FX altta 4 yatay slot + solda `FX DÜZENLE / EFEKTİ KANALA UYGULA (1–8 / 9–16)` rayı + kaydırılabilir Front Panel.
-  - `www/sw.js`: Service Worker önbellek sürümü (güncel: `ngmix-shell-v58`).
+  - `www/sw.js`: Service Worker önbellek sürümü (güncel: `ngmix-shell-v60`).
   - `android/app/src/main/java/com/nextgenmix/controller/MainActivity.java`: Android `NativeUdp` + `NativeLicense` (`ANDROID_ID` → `NGM-XXXX-XXXX`, Java `SHA256withECDSA` + `raw64ToDer`, `SharedPreferences`) eklentileri.
   - `android/app/src/main/AndroidManifest.xml`: `sensorLandscape` yatay ekran kilidi + `usesCleartextTraffic="true"` yerel HTTP izni.
   - `android/gradle.properties`: Windows Türkçe yol karakterleri (`Masaüstü`) için `android.overridePathCheck=true` ayarı.
@@ -76,15 +76,21 @@ Bu dosya, **NextGen Mix** projesinde farklı bir bilgisayar veya yeni bir oturum
 - [x] **Setup / Access & Kafe Kiosk Sistemi**: Gerçek XR18 `48 / 44.1 kHz`, tablet ergonomisi (Keep Awake, Hassas Fader, Çift-Tık 0 dB, Tam Ekran), çift onaylı Factory Init, canlı UDP tarama + canlı TX/RX OSC Monitörü, gerçek yerel yedek + tam JSON Export/Import, çoklu kullanıcı Kiosk sistemi (ekran/DSP/kanal gizleme, `maxFaderDb` ses tavanı, çift onaylı `Konser Bitişi · AUX hariç sustur` makrosu).
 - [x] **Çevrimdışı Cihaz-Kilitli Lisans Sistemi & Android Beta Hazırlığı**: `MainActivity.java` `NativeLicense` (`ANDROID_ID` + ECDSA P-256), `modules/license.js`, `Setup → LİSANS`, `tools/license-gen/` yerel üretici, `sensorLandscape` + `usesCleartextTraffic`.
 - [x] **Cep Telefonu Yatay Modu (`mobile.js` / `mobile.css`) & Çoklu Dokunma (Multi-Touch) Fader**: `pointerId` izoleli eşzamanlı çoklu fader kontrolü, otomatik + `OTO | TABLET | TELEFON` seçici, Tam Boy Fader ↔ 2 Sayfalı Akıllı DSP geçişi, tam boy Master LR Fader (kanal içi stereo `L | R`), katlanabilir `MIX ▾` çekmecesi, kompakt mikser modalı & `Scenes` butonları, FX alt 4 slot + sol `EFEKTİ KANALA UYGULA (1–8 / 9–16)` + kaydırılabilir Front Panel (`667×375` iPhone SE, `844×390` ve `1280×800` doğrulandı).
-- [x] **Çoklu Dil (`i18n.js`) & Pro-Audio Görsel Cilalar (`v58`)**: 5 dilli canlı çeviri (`EN` varsayılan, `TR`, `DE`, `ES`, `FR`), 64-bant ince barlı & dikey attack/decay PEQ/Tools RTA, sabit tam ölçekli dB metre renk geçişleri (`--lv` + `clip-path`), `C` etiketli uzatılmış Kompresör GR barları (`CH` / `BUS 1–6` / `LR`), dokunmatik Sidechain & GEQ Insert yüzer pencereleri, simetrik ortalanmış üst menü ve Processing/Routing/FX eşit fader yüksekliği.
+- [x] **Çoklu Dil (`i18n.js`) & Pro-Audio Görsel Cilalar (`v58–v60`)**: 5 dilli canlı çeviri (`EN` varsayılan, `TR`, `DE`, `ES`, `FR`), 64-bant ince barlı & dikey attack/decay PEQ/Tools RTA, PEQ iki parmak **Pinch-Q** + fare tekerleği Q, sabit tam ölçekli dB metre renk geçişleri (`--lv` + `clip-path`), `C` etiketli uzatılmış Kompresör GR barları (`CH` / `BUS 1–6` / `LR`), dokunmatik Sidechain & GEQ Insert yüzer pencereleri, simetrik ortalanmış üst menü, Processing/Routing/FX eşit fader yüksekliği, çift dokunma onaylı **`Push Show to Mixer`** (`+48V` korumalı, paket aralıklı, canlı `%0→%100` ilerleme) ve **Mikser Uyumluluk Koruması** (yanlış mikser Show/Scene JSON yükleme & gönderme engeli).
 
 ---
 
-## 5. Sıradaki Adımlar (Beta Test & Ürünleştirme)
+## 5. Sıradaki Adımlar & Yol Haritası (Sonra Yapılacaklar Dahil)
 
-1. **Gerçek Android Tablet & XR18 Canlı Beta Testi**:
-   - Android Studio'dan APK derle, tablete kur, `Setup → LİSANS` Cihaz Kodunu üreticiden imzala, kafedeki gerçek XR18'e bağlanıp tüm blokları canlı doğrula.
-2. **İnce Ayarlar & Release APK**:
-   - Canlı XR18 testinde çıkacak ufak firmware/ölçek detaylarını düzelt, `build.gradle` release imzalama (`.keystore` + `minifyEnabled true`) hazırla.
-3. **Yeni Mikser Sürücüleri**:
-   - `x32-driver.js` (Behringer X32 / M32), ardından `wing` / `qu24`.
+1. **Paket 2 — `Behringer X32 / M32` Sürücüsü (`www/modules/drivers/x32-driver.js`)**:
+   - UDP OSC port `10023`, 32 kanal + 8 Aux + 16 MixBus + 8 FX + 8 DCA; dinamik kanal/bus şeritleri ve FX Insert için `1–16 | 17–32` banka seçici.
+2. **Paket 3 — `Allen & Heath Qu-24` Sürücüsü (`qu24-driver.js` + Android `NativeTcp`)**:
+   - Resmi Qu Series MIDI-over-TCP (port `51325`, NRPN/SysEx) protokolü + Qu-24 ROM FX / hazır kütüphane preset desteği.
+3. **Gerçek Android Tablet & XR18 Canlı Saha Kalibrasyonu**:
+   - Kafedeki gerçek XR18'e APK ile bağlanıp `/meters/1..7` ölçekleri, FX parametre haritalamaları ve yoğun Wi-Fi reconnect kararlılığını canlı doğrula.
+4. **Müzisyen Kişisel Monitör Modu (`Personal Monitor / Bus Lock`)**:
+   - Mevcut Kiosk / User Access altyapısı üzerine kullanıcı bazlı tek Bus SOF kilidi ekle (müzisyen telefonundan yalnızca kendi monitör miksini ayarlayabilsin).
+5. **Kod Sağlamlaştırma, Birim Testleri & Güvenli Modül Bölümleme**:
+   - `osc.js`, `xr18-driver.js`, `x32-driver.js` ve `license.js` için `node --test` otomatik birim testleri yaz; ardından büyük dosyaları (`processing.js` vb.) çalışan çekirdeği bozmadan adım adım küçük güvenli parçalara ayır.
+6. **Release APK & Mağaza Hazırlığı (Son Aşama)**:
+   - Play Store / geniş dağıtım aşamasında release `.keystore` imzalama, `minifyEnabled true` + ProGuard ve isteğe bağlı iOS (Capacitor iOS) hedefi.

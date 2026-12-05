@@ -29,6 +29,7 @@ NG.MixerBridge = {
   healthMsg: 'DEMO MODU',
   mixerInfo: null,       // { ip, name, model, firmware }
   syncState: { active: false, done: 0, total: 0 },
+  pushState: { active: false, done: 0, total: 0, cancelled: false },
 
   // Canlı donanım metreleri (UDP bağlıyken gerçek XR18 verisi)
   meters: {
@@ -55,6 +56,7 @@ NG.MixerBridge = {
   _meterTimer: null,
   _healthTimer: null,
   _syncGen: 0,
+  _pushGen: 0,
   _handshakeWaiter: null,
   _discoverBucket: null,
   _localTouchTs: Object.create(null),
@@ -881,6 +883,197 @@ NG.MixerBridge = {
       if (i % 12 === 11) await new Promise(r => setTimeout(r, 10));
     }
   },
+  /**
+   * Tabletteki tüm Show durumunu (kanallar, EQ, Gate, Comp, Sends, Bus/LR, FX, MG)
+   * XR18 UDP tamponunu boğmadan kontrollü aralıklarla miksere gönderir.
+   * Güvenlik: Varsayılan olarak +48V Phantom göndermez (ribbon/DI koruması).
+   */
+  cancelPush() {
+    this._pushGen++;
+    if (this.pushState.active) {
+      this.pushState = { active: false, done: this.pushState.done, total: this.pushState.total, cancelled: true };
+      this._emitStatus();
+    }
+  },
+
+  async pushShowToMixer(opts = {}) {
+    if (NG.Access && !NG.Access.isAdmin()) {
+      this._emit('blocked', { address: '/show/push', reason: 'Yalnızca Admin tam Show gönderebilir' });
+      return { ok: false, error: 'Admin gerekli' };
+    }
+    const drv = this.getDriver();
+    const S = NG.S, G = NG.G;
+    if (!drv || !S || !G) return { ok: false, error: 'Sürücü veya durum hazır değil' };
+
+    // Mikser uyumluluk koruması: farklı mikserin Show verisini yanlış donanıma basmayı engelle
+    const activeFam = this.driverId === 'demo' ? 'xr18' : String(this.driverId || 'xr18').toLowerCase();
+    if (S.showDriverId && S.showDriverId !== activeFam) {
+      const err = `⛔ Mikser uyumsuzluğu! Yüklü Show (${S.showDriverId.toUpperCase()}) aktif mikser (${activeFam.toUpperCase()}) ile eşleşmiyor.`;
+      if (typeof NG.showToast === 'function') NG.showToast(err);
+      return { ok: false, error: err };
+    }
+    if (this.mode === 'udp' && this.mixerInfo && this.mixerInfo.model) {
+      const hw = String(this.mixerInfo.model).toUpperCase();
+      const isXr = /XR18|MR18|XR16|XR12|MR12/.test(hw);
+      const isX32 = /X32|M32/.test(hw);
+      if ((activeFam === 'xr18' && !isXr) || (activeFam === 'x32' && !isX32)) {
+        const err = `⛔ Bağlı donanım (${hw}) aktif sürücü (${activeFam.toUpperCase()}) ile uyuşmuyor!`;
+        if (typeof NG.showToast === 'function') NG.showToast(err);
+        return { ok: false, error: err };
+      }
+    }
+
+    const queue = [];
+    const addCmd = (cmd) => {
+      if (!cmd) return;
+      if (Array.isArray(cmd)) {
+        for (let i = 0; i < cmd.length; i++) if (cmd[i] && cmd[i].address) queue.push(cmd[i]);
+      } else if (cmd.address) {
+        queue.push(cmd);
+      }
+    };
+
+    // 1) Giriş Kanalları (CH01..16 + AUX IN)
+    const chArr = Array.isArray(S.ch) ? S.ch : [];
+    for (let i = 0; i < chArr.length; i++) {
+      const c = chArr[i];
+      if (!c) continue;
+      const isAux = i >= 16;
+      addCmd(drv.cmdChannelName && drv.cmdChannelName('ch', i, c.name || ''));
+      if (c.color) addCmd(drv.cmdChannelColor && drv.cmdChannelColor('ch', i, c.color));
+      addCmd(drv.cmdFader && drv.cmdFader('ch', i, c.db));
+      addCmd(drv.cmdMute && drv.cmdMute('ch', i, !!c.mute));
+      addCmd(drv.cmdPan && drv.cmdPan('ch', i, c.pan || 0));
+      if (drv.cmdMainAssign) addCmd(drv.cmdMainAssign('ch', i, c.lrAssign !== false));
+      if (drv.cmdInputSource) addCmd(drv.cmdInputSource(i, c.src === 'USB B'));
+
+      if (!isAux) {
+        addCmd(drv.cmdPreampGain && drv.cmdPreampGain(i, c.gain || 0));
+        if (opts.includePhantom && drv.cmdPhantom) addCmd(drv.cmdPhantom(i, !!c.v48));
+        addCmd(drv.cmdPhase && drv.cmdPhase(i, !!c.phase));
+        addCmd(drv.cmdHpfOn && drv.cmdHpfOn(i, !!c.lc));
+        addCmd(drv.cmdHpfFreq && drv.cmdHpfFreq(i, c.lcFreq || 100));
+        if (drv.cmdAutomixGroup) addCmd(drv.cmdAutomixGroup(i, c.amix || ''));
+        if (drv.cmdChMuteGroupMask && Array.isArray(c.mg)) addCmd(drv.cmdChMuteGroupMask(i, c.mg));
+        if (c.gate) addCmd(drv.cmdGate && drv.cmdGate(i, c.gate));
+        if (c.comp) addCmd(drv.cmdComp && drv.cmdComp('ch', i, c.comp));
+      } else if (drv.cmdUsbTrim && typeof c.trim === 'number') {
+        addCmd(drv.cmdUsbTrim(i, c.trim));
+      }
+
+      if (c.eq) {
+        addCmd(drv.cmdEqOn && drv.cmdEqOn('ch', i, !!c.eq.on));
+        if (Array.isArray(c.eq.bands)) {
+          c.eq.bands.forEach((b, k) => addCmd(drv.cmdEqBand && drv.cmdEqBand('ch', i, k, { shape: b.shape || 'bell', f: b.f, g: b.g, q: b.q })));
+        }
+      }
+
+      if (c.sends) {
+        if (Array.isArray(c.sends.bus)) {
+          c.sends.bus.forEach((s, k) => {
+            addCmd(drv.cmdSendLevel && drv.cmdSendLevel('ch', i, k + 1, s.db));
+            addCmd(drv.cmdSendOn && drv.cmdSendOn('ch', i, k + 1, s.on !== false));
+            if (s.tap) addCmd(drv.cmdSendTap && drv.cmdSendTap('ch', i, k + 1, s.tap));
+          });
+        }
+        if (Array.isArray(c.sends.fx)) {
+          c.sends.fx.forEach((s, k) => {
+            addCmd(drv.cmdSendLevel && drv.cmdSendLevel('ch', i, 7 + k, s.db));
+            addCmd(drv.cmdSendOn && drv.cmdSendOn('ch', i, 7 + k, s.on !== false));
+            if (s.tap) addCmd(drv.cmdSendTap && drv.cmdSendTap('ch', i, 7 + k, s.tap));
+          });
+        }
+      }
+    }
+
+    // 2) Bus 1–6 (Fader, Mute, Pan, 6-Band PEQ, Comp, Stereo Link)
+    if (Array.isArray(S.buses)) {
+      S.buses.forEach((b, bi) => {
+        if (!b) return;
+        addCmd(drv.cmdFader && drv.cmdFader('bus', bi, G.busDb ? G.busDb[bi] : 0));
+        addCmd(drv.cmdMute && drv.cmdMute('bus', bi, !!(G.busMute && G.busMute[bi])));
+        addCmd(drv.cmdPan && drv.cmdPan('bus', bi, b.pan || 0));
+        if (b.eq) {
+          addCmd(drv.cmdEqOn && drv.cmdEqOn('bus', bi, !!b.eq.on));
+          if (Array.isArray(b.eq.bands)) {
+            b.eq.bands.forEach((bd, k) => addCmd(drv.cmdEqBand && drv.cmdEqBand('bus', bi, k, { shape: bd.shape || 'bell', f: bd.f, g: bd.g, q: bd.q })));
+          }
+        }
+        if (b.comp) addCmd(drv.cmdComp && drv.cmdComp('bus', bi, b.comp));
+      });
+    }
+    if (Array.isArray(G.busLink) && drv.cmdBusLink) {
+      G.busLink.forEach((lnk, pi) => addCmd(drv.cmdBusLink(pi, !!lnk)));
+    }
+
+    // 3) Main LR (Fader, Mute, Pan, 6-Band PEQ, Comp)
+    addCmd(drv.cmdFader && drv.cmdFader('main', 0, G.mdb || 0));
+    addCmd(drv.cmdMute && drv.cmdMute('main', 0, !!G.mmute));
+    if (S.mainLr) {
+      addCmd(drv.cmdPan && drv.cmdPan('main', 0, S.mainLr.pan || 0));
+      if (S.mainLr.eq) {
+        addCmd(drv.cmdEqOn && drv.cmdEqOn('main', 0, !!S.mainLr.eq.on));
+        if (Array.isArray(S.mainLr.eq.bands)) {
+          S.mainLr.eq.bands.forEach((bd, k) => addCmd(drv.cmdEqBand && drv.cmdEqBand('main', 0, k, { shape: bd.shape || 'bell', f: bd.f, g: bd.g, q: bd.q })));
+        }
+      }
+      if (S.mainLr.comp) addCmd(drv.cmdComp && drv.cmdComp('main', 0, S.mainLr.comp));
+    }
+
+    // 4) FX Rack (Tipler, Insert modu) + FX Return / FX Send seviyeleri + Mute Groups
+    if (Array.isArray(S.fxRack)) {
+      S.fxRack.forEach((slot, fi) => {
+        if (!slot) return;
+        if (typeof slot.xrTypeId === 'number' && drv.cmdFxType) addCmd(drv.cmdFxType(fi, slot.xrTypeId));
+        if (drv.cmdFxInsertMode) addCmd(drv.cmdFxInsertMode(fi, slot.mode === 'INSERT'));
+      });
+    }
+    for (let fi = 0; fi < 4; fi++) {
+      if (G.fxDb) addCmd(drv.cmdFader && drv.cmdFader('fx', fi, G.fxDb[fi]));
+      if (G.fxMute) addCmd(drv.cmdMute && drv.cmdMute('fx', fi, !!G.fxMute[fi]));
+      if (G.fxSendDb) addCmd(drv.cmdFader && drv.cmdFader('fxsend', fi, G.fxSendDb[fi]));
+      if (G.fxSendMute) addCmd(drv.cmdMute && drv.cmdMute('fxsend', fi, !!G.fxSendMute[fi]));
+      const fr = S.fxRets && S.fxRets[fi];
+      if (fr && fr.eq) {
+        addCmd(drv.cmdEqOn && drv.cmdEqOn('fx', fi, !!fr.eq.on));
+        if (Array.isArray(fr.eq.bands)) {
+          fr.eq.bands.forEach((bd, k) => addCmd(drv.cmdEqBand && drv.cmdEqBand('fx', fi, k, { shape: bd.shape || 'bell', f: bd.f, g: bd.g, q: bd.q })));
+        }
+      }
+    }
+    if (Array.isArray(G.mgMute) && drv.cmdMuteGroup) {
+      G.mgMute.forEach((m, mi) => addCmd(drv.cmdMuteGroup(mi, !!m)));
+    }
+
+    // Kontrollü aralıklarla (paket boğmadan) gönderim
+    const myGen = ++this._pushGen;
+    const total = queue.length;
+    this.pushState = { active: true, done: 0, total, cancelled: false };
+    this._emitStatus();
+
+    const BURST = 8;
+    const DELAY_MS = this.mode === 'udp' ? 14 : 6;
+    for (let i = 0; i < total; i++) {
+      if (myGen !== this._pushGen) {
+        return { ok: false, cancelled: true, done: i, total };
+      }
+      const item = queue[i];
+      this._localTouchTs[item.address] = performance.now();
+      this._sendRaw(item.address, item.args || []);
+      this.pushState.done = i + 1;
+      if ((i + 1) % BURST === 0 || i === total - 1) {
+        this._emitStatus();
+        if (i < total - 1) await new Promise(r => setTimeout(r, DELAY_MS));
+      }
+    }
+
+    if (myGen === this._pushGen) {
+      this.pushState = { active: false, done: total, total, cancelled: false };
+      this._emitStatus();
+    }
+    return { ok: true, done: total, total, demo: this.mode === 'demo' };
+  },
+
   setSampleRate(srStr)              { const d = this.getDriver(); if (d && d.cmdSampleRate) this._execCmd(d.cmdSampleRate(srStr)); }
 };
 

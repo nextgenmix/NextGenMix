@@ -1271,10 +1271,12 @@ function wireScenesEvents(root, st) {
     $('#shSaveLocal', root).textContent = '✓ KAYDEDİLDİ';
   };
   $('#shExportJson', root).onclick = () => {
-    const blob = new Blob([JSON.stringify({ v: 2, list: st.list, cues: st.cues, rf: st.rf, presets: st.presets }, null, 2)], { type: 'application/json' });
+    const rawDrv = (NG.MixerBridge && NG.MixerBridge.driverId) ? String(NG.MixerBridge.driverId).toLowerCase() : 'xr18';
+    const fam = rawDrv === 'demo' ? 'xr18' : rawDrv;
+    const blob = new Blob([JSON.stringify({ v: 2, driverId: fam, channelCount: Array.isArray(S.ch) ? S.ch.length : 17, list: st.list, cues: st.cues, rf: st.rf, presets: st.presets }, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'nextgen_mix_show.json';
+    a.download = `nextgen_mix_${fam}_scenes.json`;
     a.click();
   };
   const impBtn = $('#shImportBtn', root), impFile = $('#shImportFile', root);
@@ -1287,6 +1289,19 @@ function wireScenesEvents(root, st) {
       rd.onload = () => {
         try {
           const data = JSON.parse(String(rd.result || '{}'));
+          const rawActive = (NG.MixerBridge && NG.MixerBridge.driverId) ? String(NG.MixerBridge.driverId).toLowerCase() : 'xr18';
+          const activeFam = rawActive === 'demo' ? 'xr18' : rawActive;
+          const rawFile = data.driverId ? String(data.driverId).toLowerCase() : '';
+          const fileFam = rawFile === 'demo' ? 'xr18' : rawFile;
+          if (fileFam && fileFam !== activeFam) {
+            impBtn.textContent = `⛔ UYUMSUZ (${fileFam.toUpperCase()} ≠ ${activeFam.toUpperCase()})`;
+            if (typeof NG.showToast === 'function') NG.showToast(`⛔ Mikser uyumsuzluğu! Bu sahne dosyası ${fileFam.toUpperCase()} için.`);
+            return;
+          }
+          if (!Array.isArray(data.list) && !Array.isArray(data.scenes) && !Array.isArray(data.cues) && !Array.isArray(data.presets)) {
+            impBtn.textContent = '✕ GEÇERSİZ FORMAT';
+            return;
+          }
           if (Array.isArray(data.list) && data.list.length) st.list = data.list;
           else if (Array.isArray(data.scenes) && data.scenes.length) st.list = data.scenes;
           if (Array.isArray(data.cues) && data.cues.length) st.cues = data.cues;

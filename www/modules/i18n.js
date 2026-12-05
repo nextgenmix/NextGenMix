@@ -244,6 +244,15 @@
     'TAM EKRAN MODU (TABLET KİOSK GÖRÜNÜMÜ)': ['FULLSCREEN MODE (TABLET KIOSK VIEW)', 'VOLLBILDMODUS (TABLET-KIOSK)', 'PANTALLA COMPLETA (MODO KIOSCO)', 'MODE PLEIN ÉCRAN (KIOSQUE TABLETTE)'],
     'OTURUMU HATIRLA (YENİDEN AÇILINCA ROLÜ KORU)': ['REMEMBER SESSION (KEEP ROLE ON RESTART)', 'SITZUNG MERKEN (ROLLE BEHALTEN)', 'RECORDAR SESIÓN (MANTENER ROL)', 'MÉMORISER SESSION (GARDER LE RÔLE)'],
     '📡 TAM SENKRONİZASYON (FORCE SYNC)': ['📡 FULL SYNC (FORCE SYNC)', '📡 VOLLSYNCHRONISATION (FORCE SYNC)', '📡 SINCRONIZACIÓN TOTAL (FORCE SYNC)', '📡 SYNCHRONISATION TOTALE (FORCE SYNC)'],
+    '📡 ÇİFT YÖNLÜ SENKRON (PULL ↔ PUSH)': ['📡 TWO-WAY SYNC (PULL ↔ PUSH)', '📡 ZWEIWEGE-SYNC (PULL ↔ PUSH)', '📡 SINCRONIZACIÓN BIDIRECCIONAL', '📡 SYNCHRO BIDIRECTIONNELLE'],
+    "Miksere bağlıyken verileri çekin veya evde hazırladığınız Show'u XR18'e gönderin.": ['Pull live mixer data or push your offline-prepared Show to XR18.', 'Daten vom Pult laden oder vorbereitete Show an XR18 senden.', 'Trae datos del mezclador o envía tu Show preparado al XR18.', 'Récupérez la console ou envoyez votre Show préparé vers XR18.'],
+    'DİKKAT: Tekrar dokunursanız tabletteki tüm Show (+48V hariç) miksere yazılır!': ['WARNING: Tap again to write full tablet Show to mixer (+48V protected)!', 'ACHTUNG: Erneut tippen um ganze Show ans Pult zu senden (+48V geschützt)!', 'ATENCIÓN: ¡Toca de nuevo para enviar todo el Show (+48V protegido)!', 'ATTENTION : Re-touchez pour envoyer tout le Show (+48V protégé) !'],
+    '⬇ MİKSERDEN ÇEK': ['⬇ PULL MIXER', '⬇ VOM PULT', '⬇ TRAER', '⬇ RÉCUPÉRER'],
+    '⬆ MİKSERE GÖNDER': ['⬆ PUSH SHOW', '⬆ ANS PULT', '⬆ ENVIAR', '⬆ ENVOYER'],
+    '📤 MİKSERE GÖNDER': ['📤 PUSH TO MIXER', '📤 ANS PULT SENDEN', '📤 ENVIAR A MEZCLADOR', '📤 ENVOYER CONSOLE'],
+    '📤 TABLETTEN MİKSERE GÖNDER (PUSH TO MIXER)': ['📤 PUSH SHOW FROM TABLET TO MIXER', '📤 SHOW VOM TABLET ANS PULT SENDEN', '📤 ENVIAR SHOW DE TABLET AL MEZCLADOR', '📤 ENVOYER LE SHOW VERS LA CONSOLE'],
+    "Çevrimdışı hazırlanan veya içe aktarılan Show'u güvenli hızda XR18'e yazar (+48V göndermez)": ['Writes offline-prepared or imported Show to XR18 at safe packet pacing (+48V skipped)', 'Sendet vorbereitete/importierte Show sicher getaktet an XR18 (+48V geschützt)', 'Envía el Show preparado o importado al XR18 a ritmo seguro (sin +48V)', 'Envoie le Show préparé ou importé vers XR18 à cadence sûre (+48V protégé)'],
+    '⚠ Tekrar dokunun: tüm kanallar, EQ, Gate, Comp, Sends, Bus/LR ve FX miksere yazılır (+48V korunur)': ['⚠ Tap again: writes all channels, EQ, Gate, Comp, Sends, Bus/LR & FX to mixer (+48V safe)', '⚠ Erneut tippen: schreibt alle Kanäle, EQ, Gate, Comp, Sends, Bus/LR & FX (+48V sicher)', '⚠ Toca de nuevo: escribe canales, EQ, Gate, Comp, Sends, Bus/LR y FX (+48V protegido)', '⚠ Re-touchez : envoie canaux, EQ, Gate, Comp, Sends, Bus/LR & FX (+48V protégé)'],
     "XR18'deki tüm fader, EQ, Dynamics, FX ve Routing durumlarını iki dalgada tekrar çeker.": ['Re-fetches all XR18 faders, EQ, Dynamics, FX and Routing in two waves.', 'Lädt alle XR18 Fader, EQ, Dynamics, FX & Routing neu.', 'Recarga todos los faders, EQ, Dynamics, FX y Routing del XR18.', 'Recharge tous les faders, EQ, Dynamics, FX et Routing du XR18.'],
     'MİKSERDEN TÜM VERİYİ ÇEK': ['PULL ALL DATA FROM MIXER', 'ALLE DATEN VOM PULT LADEN', 'TRAER TODOS LOS DATOS', 'SYNCHRONISER DE LA CONSOLE'],
     '🎸 HIZLI KONSER BİTİŞİ (SAHNEYİ SUSTUR)': ['🎸 QUICK STAGE END (MUTE STAGE)', '🎸 KONZERTENDE (BÜHNE STUMM)', '🎸 FIN DE SHOW (SILENCIAR ESCENA)', '🎸 FIN DE CONCERT (COUPER SCÈNE)'],
@@ -310,6 +319,18 @@
 
   // Dinamik kalıp çevirileri: [regex, { en, de, es, fr }]
   const PATTERNS = [
+    [/^Miksere gönderiliyor:\s*(\d+)\s*\/\s*(\d+)\s*\((\d+)%\)$/, {
+      en: 'Pushing to mixer: $1 / $2 ($3%)',
+      de: 'Sende ans Pult: $1 / $2 ($3%)',
+      es: 'Enviando al mezclador: $1 / $2 ($3%)',
+      fr: 'Envoi vers console : $1 / $2 ($3%)'
+    }],
+    [/^✕ İPTAL \((\d+)%\)$/, {
+      en: '✕ CANCEL ($1%)',
+      de: '✕ ABBRUCH ($1%)',
+      es: '✕ CANCELAR ($1%)',
+      fr: '✕ ANNULER ($1%)'
+    }],
     [/^TABLETTE KAYITLI YEREL YEDEKLER \((\d+)\)$/, {
       en: 'LOCAL BACKUPS ON DEVICE ($1)',
       de: 'LOKALE BACKUPS AUF GERÄT ($1)',

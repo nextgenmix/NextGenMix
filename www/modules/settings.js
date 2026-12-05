@@ -205,6 +205,7 @@
     activeTab: "system",
     pendingTabAfterAuth: null,
     resetArmedUntil: 0,
+    pushArmedUntil: 0,
     kioskEndArmedUntil: 0,
     loadBackupArmIdx: -1,
     loadBackupArmUntil: 0,
@@ -595,6 +596,9 @@
     const hwFw = (info && info.firmware) ? `v${info.firmware}` : (br && br.mode === "demo" ? "DEMO" : "—");
     const usbCount = Array.isArray(S.ch) ? S.ch.filter((c) => c.src === "USB B").length : 0;
     const resetArmed = Date.now() < ST.resetArmedUntil;
+    const pushArmed = Date.now() < (ST.pushArmedUntil || 0);
+    const pushSt = (br && br.pushState) || { active: false, done: 0, total: 0 };
+    const pushPct = pushSt.total > 0 ? Math.min(100, Math.round((pushSt.done / pushSt.total) * 100)) : 0;
     const isFs = Boolean(document.fullscreenElement);
 
     const consoleBarHtml = !prof.ready
@@ -706,10 +710,20 @@
         <div class="st-sys-bot">
           <div class="st-act-card cy">
             <div>
-              <b>📡 TAM SENKRONİZASYON (FORCE SYNC)</b>
-              <small>XR18'deki tüm fader, EQ, Dynamics, FX ve Routing durumlarını iki dalgada tekrar çeker.</small>
+              <b>📡 ÇİFT YÖNLÜ SENKRON (PULL ↔ PUSH)</b>
+              <small>${pushSt.active
+                ? `Miksere gönderiliyor: ${pushSt.done} / ${pushSt.total} (${pushPct}%)`
+                : (pushArmed
+                  ? "DİKKAT: Tekrar dokunursanız tabletteki tüm Show (+48V hariç) miksere yazılır!"
+                  : "Miksere bağlıyken verileri çekin veya evde hazırladığınız Show'u XR18'e gönderin.")}</small>
+              ${pushSt.active ? `<div class="st-push-prog"><i style="width:${pushPct}%"></i></div>` : ""}
             </div>
-            <button data-stact="sys-sync-all">MİKSERDEN TÜM VERİYİ ÇEK</button>
+            <div class="st-sync-pair">
+              <button data-stact="sys-sync-all">⬇ MİKSERDEN ÇEK</button>
+              <button class="${pushSt.active ? "armed" : (pushArmed ? "armed" : "push-btn")}" data-stact="sys-push-all">
+                ${pushSt.active ? `✕ İPTAL (${pushPct}%)` : (pushArmed ? "⚠ TEKRAR DOKUN" : "⬆ MİKSERE GÖNDER")}
+              </button>
+            </div>
           </div>
 
           <div class="st-act-card am">
@@ -861,9 +875,24 @@
   }
 
   /* ----- TAB 3: SHOW & BACKUP (Gerçek Yerel Yedek + Tam JSON Export/Import) ----- */
+  function getActiveMixerFamily() {
+    const raw = (NG.MixerBridge && NG.MixerBridge.driverId) ? String(NG.MixerBridge.driverId).toLowerCase() : "xr18";
+    return raw === "demo" ? "xr18" : raw;
+  }
+
+  function getActiveMixerLabel() {
+    const actIdx = (typeof ST.system.activeConsoleIndex === "number" ? ST.system.activeConsoleIndex : 0) % CONSOLE_PROFILES.length;
+    const p = CONSOLE_PROFILES[actIdx];
+    return p ? p.label : "Behringer XR18 / MR18";
+  }
+
   function buildFullShowPayload() {
+    const fam = getActiveMixerFamily();
     return {
       format: "nextgenmix-show-v2",
+      driverId: fam,
+      mixerModel: getActiveMixerLabel(),
+      channelCount: Array.isArray(S.ch) ? S.ch.length : 17,
       exportedAt: new Date().toISOString(),
       showName: ST.show.currentName,
       mixer: {
@@ -871,6 +900,10 @@
         custom: S.custom,
         G: NG.G,
         fx: S.fx,
+        fxRack: S.fxRack,
+        buses: S.buses,
+        mainLr: S.mainLr,
+        fxRets: S.fxRets,
         rt: S.rt,
         scenes: S.scenes,
         accessUsers: ST.access.users
@@ -878,19 +911,58 @@
     };
   }
 
+  function checkShowCompatibility(payload) {
+    if (!payload || typeof payload !== "object") {
+      return { ok: false, reason: "⛔ Geçersiz Show dosyası (NextGen Mix formatında değil)" };
+    }
+    const m = payload.mixer || payload;
+    if (!Array.isArray(m.ch) || m.ch.length === 0) {
+      return { ok: false, reason: "⛔ Geçersiz Show dosyası: kanal verisi bulunamadı (Qu-24 ham dosyası veya farklı format olabilir)" };
+    }
+    const activeFam = getActiveMixerFamily();
+    const activeLbl = getActiveMixerLabel();
+    const rawFileDrv = payload.driverId ? String(payload.driverId).toLowerCase() : "";
+    const fileFam = rawFileDrv === "demo" ? "xr18" : rawFileDrv;
+    if (fileFam && fileFam !== activeFam) {
+      const fileLbl = payload.mixerModel || fileFam.toUpperCase();
+      return {
+        ok: false,
+        reason: `⛔ Mikser Uyumsuzluğu! Bu Show "${fileLbl}" için; aktif mikser "${activeLbl}". Önce doğru mikseri seçin.`
+      };
+    }
+    // Eski v2 dosyalarda driverId yoksa kanal sayısından koruma uygula
+    const expectedCh = Array.isArray(S.ch) ? S.ch.length : 17;
+    if (!fileFam && Math.abs(m.ch.length - expectedCh) > 2) {
+      return {
+        ok: false,
+        reason: `⛔ Kanal Sayısı Uyumsuzluğu! Dosya ${m.ch.length} kanal, aktif mikser ${expectedCh} kanal.`
+      };
+    }
+    return { ok: true };
+  }
+
   function applyFullShowPayload(payload) {
-    if (!payload || typeof payload !== "object") return false;
+    const chk = checkShowCompatibility(payload);
+    if (!chk.ok) {
+      toast(chk.reason);
+      return false;
+    }
     const m = payload.mixer || payload;
     if (Array.isArray(m.ch)) S.ch = m.ch;
     if (m.custom && typeof m.custom === "object") S.custom = m.custom;
     if (m.G && typeof m.G === "object" && NG.G) Object.assign(NG.G, m.G);
     if (m.fx && typeof m.fx === "object") S.fx = m.fx;
+    if (Array.isArray(m.fxRack)) S.fxRack = m.fxRack;
+    if (Array.isArray(m.buses)) S.buses = m.buses;
+    if (m.mainLr && typeof m.mainLr === "object") S.mainLr = m.mainLr;
+    if (Array.isArray(m.fxRets)) S.fxRets = m.fxRets;
     if (m.rt && typeof m.rt === "object") S.rt = m.rt;
     if (m.scenes && typeof m.scenes === "object") S.scenes = m.scenes;
     if (Array.isArray(m.accessUsers) && isAdmin()) {
       ST.access.users = normalizeUsers(m.accessUsers);
       saveAccess(ST.access);
     }
+    S.showDriverId = getActiveMixerFamily();
     if (payload.showName) ST.show.currentName = String(payload.showName).slice(0, 40);
     if (typeof NG.saveCustomLayers === "function") NG.saveCustomLayers();
     if (typeof NG.buildStrips === "function") NG.buildStrips();
@@ -904,6 +976,10 @@
     const scCnt = (S.scenes && Array.isArray(S.scenes.scenes)) ? S.scenes.scenes.length : 0;
     const cueCnt = (S.scenes && Array.isArray(S.scenes.cues)) ? S.scenes.cues.length : 0;
     const now = Date.now();
+    const br = NG.MixerBridge;
+    const pushSt = (br && br.pushState) || { active: false, done: 0, total: 0 };
+    const pushPct = pushSt.total > 0 ? Math.min(100, Math.round((pushSt.done / pushSt.total) * 100)) : 0;
+    const pushArmed = now < (ST.pushArmedUntil || 0);
 
     return `
       <div class="st-net-wrap">
@@ -923,6 +999,20 @@
             <button class="st-big-act ok" data-stact="show-snap">💾 YEREL YEDEK KAYDET</button>
             <button class="st-big-act cy" data-stact="show-export">⬇ DIŞA AKTAR (.JSON)</button>
             <button class="st-big-act am" data-stact="show-import">⬆ SHOW YÜKLE (.JSON)</button>
+          </div>
+          <div class="st-push-bar">
+            <div class="st-push-info">
+              <b>📤 TABLETTEN MİKSERE GÖNDER (PUSH TO MIXER)</b>
+              <small>${pushSt.active
+                ? `Miksere gönderiliyor: ${pushSt.done} / ${pushSt.total} (${pushPct}%)`
+                : (pushArmed
+                  ? "⚠ Tekrar dokunun: tüm kanallar, EQ, Gate, Comp, Sends, Bus/LR ve FX miksere yazılır (+48V korunur)"
+                  : "Çevrimdışı hazırlanan veya içe aktarılan Show'u güvenli hızda XR18'e yazar (+48V göndermez)")}</small>
+              ${pushSt.active ? `<div class="st-push-prog"><i style="width:${pushPct}%"></i></div>` : ""}
+            </div>
+            <button class="st-big-act ${pushSt.active || pushArmed ? "am" : "cy"}" style="height:34px;padding:0 14px;flex:none;" data-stact="sys-push-all">
+              ${pushSt.active ? `✕ İPTAL (${pushPct}%)` : (pushArmed ? "⚠ TEKRAR DOKUN · ONAYLA" : "📤 MİKSERE GÖNDER")}
+            </button>
           </div>
           <input type="file" id="stImportFile" accept=".json,application/json" style="display:none;">
         </div>
@@ -1609,6 +1699,38 @@
         }
         break;
 
+      case "sys-push-all": {
+        const br = NG.MixerBridge;
+        if (!br || typeof br.pushShowToMixer !== "function") break;
+        if (br.pushState && br.pushState.active) {
+          br.cancelPush();
+          toast("⏹ Miksere gönderim iptal edildi");
+          break;
+        }
+        const now = Date.now();
+        if (now >= (ST.pushArmedUntil || 0)) {
+          ST.pushArmedUntil = now + 3800;
+          clearTimeout(ST._pushArmTmr);
+          ST._pushArmTmr = setTimeout(() => {
+            ST.pushArmedUntil = 0;
+            if ((S.screen === "setup" || S.screen === "settings") && (ST.activeTab === "system" || ST.activeTab === "show")) {
+              renderSettingsScreen();
+            }
+          }, 3900);
+          break;
+        }
+        ST.pushArmedUntil = 0;
+        clearTimeout(ST._pushArmTmr);
+        toast("📤 Show miksere gönderiliyor…");
+        br.pushShowToMixer({ includePhantom: false }).then((res) => {
+          if (res && res.ok) {
+            toast(`✓ Show miksere gönderildi (${res.done} OSC · ${res.demo ? "DEMO" : "XR18"})`);
+          }
+          if (S.screen === "setup" || S.screen === "settings") renderSettingsScreen();
+        });
+        break;
+      }
+
       case "sys-stage-end":
         if (NG.MixerBridge && typeof NG.MixerBridge.runSafeStageEndMute === "function") {
           NG.MixerBridge.runSafeStageEndMute();
@@ -1680,7 +1802,9 @@
         ST.show.backups.unshift({
           name: ST.show.currentName || "NextGen_Show",
           date: dt,
-          info: `17 Kanal · 4 FX · ${scCnt} Sahne · ${ST.access.users.length} Kullanıcı`,
+          driverId: payload.driverId,
+          mixerModel: payload.mixerModel,
+          info: `${payload.driverId.toUpperCase()} · ${payload.channelCount} CH · ${scCnt} Sahne · ${ST.access.users.length} Kullanıcı`,
           data: payload
         });
         ST.show.backups = ST.show.backups.slice(0, 12);
@@ -1989,12 +2113,17 @@
     // MixerBridge olaylarını dinle (canlı bağlantı, bloke uyarısı, canlı OSC monitörü)
     if (NG.MixerBridge && typeof NG.MixerBridge.on === "function") {
       let lastLogRender = 0;
+      let lastStatusRender = 0;
       NG.MixerBridge.on((ev) => {
         if (ev === "blocked") {
           toast("🔒 Yetki Kilidi: Bu işlem aktif profilde kapalı");
           return;
         }
         if (ev === "status") {
+          const now = Date.now();
+          const pushing = Boolean(NG.MixerBridge.pushState && NG.MixerBridge.pushState.active);
+          if (pushing && (now - lastStatusRender) < 90) return;
+          lastStatusRender = now;
           if (S.screen === "setup" || S.screen === "settings") renderSettingsScreen();
           if (S.view === "kiosk") renderKioskPanel();
           return;
