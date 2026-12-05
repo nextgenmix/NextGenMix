@@ -728,7 +728,7 @@
           <div class="tl-card tl-vsc-panel ${isAllUsb ? "is-usb" : ""}">
             <div class="tl-ch">
               <div class="tl-ctitle">🎛 18-CH VIRTUAL SOUNDCHECK (XR18)</div>
-              <span class="tl-badge ${isAllUsb ? "am" : "gr"}">${anaCount} ANALOG · ${usbCount} USB</span>
+              <span class="tl-badge ${isAllUsb ? "am" : "ok"}">${anaCount} ANALOG · ${usbCount} USB</span>
             </div>
             <div class="tl-cer-hint">
               XR18 USB-B'ye bağlı bilgisayardaki 18 kanallı kayıttan sahne öncesi soundcheck yapmak için tüm girişleri tek tıkla çevirin (çift dokunuş güvenlikli):
@@ -779,7 +779,7 @@
         <div class="tl-card">
           <div class="tl-ch">
             <div class="tl-ctitle">🔌 GERÇEK LOOPBACK HAT TESTİ (XR18 OSİLATÖR → GİRİŞ)</div>
-            <span class="tl-badge ${detected ? "gr" : (cab.loopActive ? "am" : "cy")}">${detected ? "✓ SİNYAL DOĞRULANDI" : (cab.loopActive ? "TEST AKTİF" : "HAZIR")}</span>
+            <span class="tl-badge ${detected ? "ok" : (cab.loopActive ? "am" : "cy")}">${detected ? "✓ SİNYAL DOĞRULANDI" : (cab.loopActive ? "TEST AKTİF" : "HAZIR")}</span>
           </div>
 
           <div class="tl-loop-desc">
@@ -824,7 +824,7 @@
         <div class="tl-card">
           <div class="tl-ch">
             <div class="tl-ctitle">📘 XLR / TRS / TS PİN BAĞLANTI &amp; ARIZA REHBERİ</div>
-            <span class="tl-badge gr">${cab.type}</span>
+            <span class="tl-badge ok">${cab.type}</span>
           </div>
 
           <div class="tl-seg3">

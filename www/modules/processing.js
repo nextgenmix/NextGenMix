@@ -410,7 +410,7 @@ NG.buildStrips = function() {
 const lastFxClick = { id: '', ts: 0 };
 
 function bindFader(track, getDb, setDb, onDown) {
-  let drag = false;
+  let activePtrId = null;
   let startY = 0;
   let startT = 0;
   const applyDb = rawDb => {
@@ -440,15 +440,24 @@ function bindFader(track, getDb, setDb, onDown) {
     applyDb(tToDb(t));
   };
   track.addEventListener('pointerdown', e => {
-    drag = true;
-    track.setPointerCapture(e.pointerId);
+    e.stopPropagation();
+    if (activePtrId !== null) return;
+    activePtrId = e.pointerId;
+    try { track.setPointerCapture(e.pointerId); } catch (_) {}
     onDown && onDown();
     upd(e, true);
   });
-  track.addEventListener('pointermove', e => { if (drag) upd(e, false); });
-  const end = () => { drag = false; };
+  track.addEventListener('pointermove', e => {
+    if (activePtrId === null || e.pointerId !== activePtrId) return;
+    upd(e, false);
+  });
+  const end = e => {
+    if (activePtrId === null || e.pointerId !== activePtrId) return;
+    activePtrId = null;
+  };
   track.addEventListener('pointerup', end);
   track.addEventListener('pointercancel', end);
+  track.addEventListener('lostpointercapture', () => { activePtrId = null; });
   track.addEventListener('dblclick', e => {
     e.stopPropagation();
     const allowDbl = !(S.settings && S.settings.system && S.settings.system.dblTapZero === false);
@@ -3318,24 +3327,27 @@ function wireNav() {
   $('#nextCh').onclick = () => stepTarget(1);
 
   const stripBox = $('#strips');
-  let isDown = false, startX = 0, scrollLeft = 0;
+  let scrollPtrId = null, startX = 0, scrollLeft = 0;
   stripBox.addEventListener('pointerdown', e => {
-    if (e.target.closest('.ftrack,.mute,.pafl')) return;
-    isDown = true; stripBox.dataset.dragged = '0'; stripBox.classList.add('scrolling');
+    if (scrollPtrId !== null || e.target.closest('.ftrack,.mute,.pafl')) return;
+    scrollPtrId = e.pointerId; stripBox.dataset.dragged = '0'; stripBox.classList.add('scrolling');
     startX = e.pageX; scrollLeft = stripBox.scrollLeft;
   });
   window.addEventListener('pointermove', e => {
-    if (!isDown) return;
+    if (scrollPtrId === null || e.pointerId !== scrollPtrId) return;
     const dx = e.pageX - startX;
     if (Math.abs(dx) > 10) {
       stripBox.dataset.dragged = '1';
       stripBox.scrollLeft = scrollLeft - dx;
     }
   });
-  window.addEventListener('pointerup', () => {
-    if (!isDown) return; isDown = false; stripBox.classList.remove('scrolling');
+  const endStripScroll = e => {
+    if (scrollPtrId === null || e.pointerId !== scrollPtrId) return;
+    scrollPtrId = null; stripBox.classList.remove('scrolling');
     setTimeout(() => { stripBox.dataset.dragged = '0'; }, 30);
-  });
+  };
+  window.addEventListener('pointerup', endStripScroll);
+  window.addEventListener('pointercancel', endStripScroll);
 
   $$('#railBot [data-layer]').forEach(b => b.onclick = () => {
     const lyr = b.dataset.layer;

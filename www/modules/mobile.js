@@ -1,10 +1,13 @@
 /* =========================================================
-   NEXTGEN MIX · modules/mobile.js
-   Cep Telefonu Yatay Modu (Responsive Layout Controller)
+   NEXTGEN MIX · modules/mobile.js (v2 · Akıllı 2 Sayfalı Telefon DSP)
    - Ekran boyutu <= 540px yükseklik veya <= 940px genişlik -> otomatik #app.is-phone
    - Setup -> SYSTEM SETUP'tan manuel OTO / TABLET / TELEFON seçilebilir
-   - Tablet (1280x800) tasarımına tek piksel dokunmaz!
-   - Telefonda: Tam Boy Fader <-> Tam Boy DSP geçişi + Katlanabilir MIX Çekmecesi
+   - Tablet (1280x800) tasarımına TEK PİKSEL dokunmaz!
+   - Telefonda:
+     1) Tam Boy Fader <-> Tam Boy DSP geçişi (#phonePaneBtn)
+     2) Katlanabilir Sağ 2 Sütunlu MIX Çekmecesi (#phoneMixBtn)
+     3) Yalnızca telefonda aktif 2 Sayfalı Akıllı DSP Ok Geçişi (#phonePageBtn)
+        + Hızlı PEQ / GATE / COMP IN-OFF tuşu (#phoneDspInBtn)
    ========================================================= */
 (() => {
 'use strict';
@@ -12,7 +15,19 @@ const NG = (window.NG = window.NG || {});
 const $ = (id) => document.getElementById(id);
 
 let phonePane = 'faders'; // 'faders' | 'dsp'
+let phonePage = 1;        // 1 | 2 (yalnızca #app.is-phone DSP ekranında)
 let mixDrawerOpen = false;
+let lastDspView = '';
+
+// Her DSP ekranının telefonda 1. ve 2. sayfa isimleri
+const PAGE_META = {
+  overview: { p1: 'GİRİŞ · EQ',  p2: 'DYN · BUS' },
+  preamp:   { p1: 'GAIN · HPF',  p2: 'İSİM · DLY' },
+  peq:      { p1: 'EĞRİ · RTA',  p2: 'BANT · Q' },
+  gate:     { p1: 'EĞRİ · AYAR', p2: 'MOD · KEY' },
+  comp:     { p1: 'EĞRİ · AYAR', p2: 'MOD · KEY' },
+  sends:    { p1: 'BUS 1–6',     p2: 'FX · PAN' }
+};
 
 function getLayoutPref() {
   const sys = NG.S && NG.S.settings && NG.S.settings.system;
@@ -33,6 +48,14 @@ function getMixBtnMeta() {
   if (mt.startsWith('fxret')) return { txt: `FX${+mt.slice(5) + 1}R ▾`, cls: 'fxret' };
   if (mt.startsWith('fx')) return { txt: `FX${+mt.slice(2) + 1}S ▾`, cls: 'fx' };
   return { txt: 'MIX ▾', cls: 'main' };
+}
+
+function getActiveDspToggleInfo() {
+  const v = NG.S && NG.S.view;
+  if (v === 'peq')  return { path: 'eq.on',   lblOn: 'PEQ · IN',  lblOff: 'PEQ · OFF',  cls: 'cy' };
+  if (v === 'gate') return { path: 'gate.on', lblOn: 'GATE · IN', lblOff: 'GATE · OFF', cls: 'ok' };
+  if (v === 'comp') return { path: 'comp.on', lblOn: 'COMP · IN', lblOff: 'COMP · OFF', cls: 'am' };
+  return null;
 }
 
 function ensurePhoneControls() {
@@ -71,6 +94,94 @@ function ensurePhoneControls() {
     bd.addEventListener('click', () => NG.Mobile.closeMixDrawer());
     app.appendChild(bd);
   }
+
+  // Kanal başlık çubuğuna (#chBar) telefon hızlı IN/OFF ve ◀ 1/2 ▸ sayfa geçiş okunu ekle
+  const chBar = $('chBar');
+  if (chBar && !$('phoneDspInBtn')) {
+    const inBtn = document.createElement('button');
+    inBtn.type = 'button';
+    inBtn.id = 'phoneDspInBtn';
+    inBtn.className = 'ph-dspin-btn hidden';
+    inBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const info = getActiveDspToggleInfo();
+      if (!info || typeof NG.getP !== 'function' || typeof NG.setP !== 'function') return;
+      const nv = !NG.getP(info.path);
+      NG.setP(info.path, nv);
+      const tgt = (NG.S && NG.S.selTarget) || { kind: 'ch', idx: (NG.S && NG.S.sel) || 0 };
+      if (NG.MixerBridge) NG.MixerBridge.syncControlPath(tgt.idx, info.path, nv, tgt.kind);
+      if (typeof NG.renderAll === 'function') NG.renderAll();
+      syncPhonePageControls();
+    });
+    chBar.appendChild(inBtn);
+  }
+
+  if (chBar && !$('phonePageBtn')) {
+    const pgBtn = document.createElement('button');
+    pgBtn.type = 'button';
+    pgBtn.id = 'phonePageBtn';
+    pgBtn.className = 'ph-page-btn hidden';
+    pgBtn.title = 'Telefon DSP 1. ve 2. sayfa arasında geç';
+    pgBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      NG.Mobile.setPage(phonePage === 1 ? 2 : 1);
+    });
+    chBar.appendChild(pgBtn);
+  }
+}
+
+function syncPhonePageControls() {
+  const app = $('app');
+  if (!app) return;
+  const isPhone = app.classList.contains('is-phone');
+  const v = (NG.S && NG.S.view) || 'overview';
+
+  if (v !== lastDspView) {
+    lastDspView = v;
+    phonePage = 1;
+  }
+
+  if (!isPhone || phonePane !== 'dsp') {
+    app.removeAttribute('data-phone-page');
+    const pgBtn = $('phonePageBtn');
+    const inBtn = $('phoneDspInBtn');
+    if (pgBtn) pgBtn.classList.add('hidden');
+    if (inBtn) inBtn.classList.add('hidden');
+    return;
+  }
+
+  const meta = PAGE_META[v] || null;
+  if (!meta) phonePage = 1;
+  app.dataset.phonePage = String(phonePage);
+
+  // Hızlı PEQ / GATE / COMP IN-OFF butonu
+  const inBtn = $('phoneDspInBtn');
+  if (inBtn) {
+    const info = getActiveDspToggleInfo();
+    if (info && typeof NG.getP === 'function') {
+      const isOn = Boolean(NG.getP(info.path));
+      inBtn.className = `ph-dspin-btn ${info.cls}${isOn ? ' on' : ''}`;
+      inBtn.textContent = isOn ? info.lblOn : info.lblOff;
+    } else {
+      inBtn.classList.add('hidden');
+    }
+  }
+
+  // Akıllı Sayfa Ok Butonu (ne açılacağını doğrudan üzerinde yazar!)
+  const pgBtn = $('phonePageBtn');
+  if (pgBtn) {
+    if (meta) {
+      pgBtn.classList.remove('hidden');
+      pgBtn.classList.toggle('p2', phonePage === 2);
+      if (phonePage === 1) {
+        pgBtn.innerHTML = `<span class="ph-pg-dots"><i class="on"></i><i></i></span><b>${meta.p2} ▸</b>`;
+      } else {
+        pgBtn.innerHTML = `<b>◀ ${meta.p1}</b><span class="ph-pg-dots"><i></i><i class="on"></i></span>`;
+      }
+    } else {
+      pgBtn.classList.add('hidden');
+    }
+  }
 }
 
 function syncPhoneUi() {
@@ -81,15 +192,16 @@ function syncPhoneUi() {
 
   if (!isPhone) {
     app.removeAttribute('data-phone-pane');
+    app.removeAttribute('data-phone-page');
     app.classList.remove('ph-mix-open');
     const bd = $('phoneMixBackdrop');
     if (bd) bd.classList.add('hidden');
+    syncPhonePageControls();
     return;
   }
 
   ensurePhoneControls();
 
-  // Kiosk DSP kapalıysa her zaman faders (kiosk compact bar + fader)
   const canDsp = !NG.Access || NG.Access.canDsp();
   const activePane = canDsp ? phonePane : 'faders';
   app.dataset.phonePane = activePane;
@@ -115,21 +227,33 @@ function syncPhoneUi() {
   app.classList.toggle('ph-mix-open', mixDrawerOpen);
   const bd = $('phoneMixBackdrop');
   if (bd) bd.classList.toggle('hidden', !mixDrawerOpen);
+
+  syncPhonePageControls();
 }
 
 NG.Mobile = {
   isPhone: computeIsPhone,
   getPane: () => phonePane,
+  getPage: () => phonePage,
   setPane(next) {
     phonePane = next === 'dsp' ? 'dsp' : 'faders';
+    if (phonePane === 'dsp') phonePage = 1;
     syncPhoneUi();
-    // PEQ / Gate / Comp SVG yeniden ölçülmesi için resize tetikle
     if (phonePane === 'dsp') {
       requestAnimationFrame(() => {
         window.dispatchEvent(new Event('resize'));
         if (typeof NG.renderAll === 'function') NG.renderAll();
+        syncPhonePageControls();
       });
     }
+  },
+  setPage(pg) {
+    phonePage = pg === 2 ? 2 : 1;
+    syncPhonePageControls();
+    requestAnimationFrame(() => {
+      window.dispatchEvent(new Event('resize'));
+      if (typeof NG.renderAll === 'function') NG.renderAll();
+    });
   },
   toggleMixDrawer() {
     mixDrawerOpen = !mixDrawerOpen;
@@ -146,7 +270,7 @@ NG.Mobile = {
 function initMobile() {
   ensurePhoneControls();
 
-  // #mixRail içinden bir hedef seçilince telefon çekmecesini otomatik kapat
+  // #mixRail içinden hedef seçilince çekmeceyi otomatik kapat
   const mixRail = $('mixRail');
   if (mixRail) {
     mixRail.addEventListener('click', (e) => {
@@ -157,7 +281,7 @@ function initMobile() {
     });
   }
 
-  // Telefonda fader şeridindeki kanal adına (.sname) dokunup DSP açma kısayolu
+  // Telefonda fader şeridindeki kanal adına (.sname) dokunup DSP açma
   document.addEventListener('click', (e) => {
     if (!computeIsPhone()) return;
     if (NG.S && NG.S.screen !== 'processing') return;
@@ -166,29 +290,21 @@ function initMobile() {
     if (sname && phonePane === 'faders') {
       const strip = sname.closest('.strip');
       if (strip && strip.dataset.fid && !strip.dataset.fid.startsWith('fxsend') && !strip.dataset.fid.startsWith('dca')) {
-        // Önce kanal seçilsin, sonra DSP tam ekran açılsın
-        setTimeout(() => {
-          NG.Mobile.setPane('dsp');
-        }, 30);
+        setTimeout(() => { NG.Mobile.setPane('dsp'); }, 30);
       }
     }
   });
 
-  // Ekran değişimlerini ve Kiosk sınıf değişikliklerini izle (ph-mix-open döngüsüne girme!)
+  // Ekran değişimlerini izle (ph-mix-open döngüsüne girmez!)
   const app = $('app');
   if (app) {
     let lastScreen = app.dataset.screen;
-    const obs = new MutationObserver((muts) => {
-      const screenChanged = app.dataset.screen !== lastScreen;
-      if (screenChanged) {
+    const obs = new MutationObserver(() => {
+      if (app.dataset.screen !== lastScreen) {
         lastScreen = app.dataset.screen;
         mixDrawerOpen = false;
         syncPhoneUi();
-        return;
       }
-      // Sadece kiosk sınıfları değiştiğinde güncelle (ph-mix-open/is-phone döngüsü yok)
-      const hasNonDrawer = muts.some((m) => m.attributeName === 'data-screen');
-      if (hasNonDrawer) syncPhoneUi();
     });
     obs.observe(app, { attributes: true, attributeFilter: ['data-screen'] });
   }
@@ -196,7 +312,7 @@ function initMobile() {
   window.addEventListener('resize', syncPhoneUi);
   window.addEventListener('orientationchange', () => setTimeout(syncPhoneUi, 120));
 
-  // Master hedefi değişince MIX buton etiketini tazele
+  // renderAll sonrası MIX butonunu ve DSP sayfa/IN-OFF kontrollerini canlı tut
   const origRenderAll = NG.renderAll;
   if (typeof origRenderAll === 'function') {
     NG.renderAll = function () {
@@ -208,6 +324,7 @@ function initMobile() {
           if (mixBtn.textContent !== m.txt) mixBtn.textContent = m.txt;
           mixBtn.dataset.mcls = m.cls;
         }
+        syncPhonePageControls();
       }
       return res;
     };

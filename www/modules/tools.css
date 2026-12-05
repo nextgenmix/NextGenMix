@@ -133,7 +133,8 @@
 }
 .tl-badge.rd { background: #2b0c12; border-color: var(--rd); color: #ff6b74; }
 .tl-badge.am { background: #261806; border-color: var(--am); color: var(--am); }
-.tl-badge.gr { background: #082615; border-color: var(--gr); color: var(--gr); }
+.tl-badge.ok { background: #082615; border-color: var(--gr); color: var(--gr); }
+.tl-badge.cy { background: #082433; border-color: var(--cy); color: var(--cy); }
 
 .tl-pwr {
   height: 30px;

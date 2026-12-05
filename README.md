@@ -60,9 +60,11 @@ Masaüstü tarayıcıda açıldığında `NativeUdp` bulunmadığı için uygula
 - **USER ACCESS (Kafe / Kiosk Yetki Sistemi)**: Çoklu `ADMIN / SENIOR / JUNIOR` profilleri (Ana Admin `1985` asla düşmez/silinmez), kullanıcı bazlı gizlenen ekranlar/DSP/kanallar, **`maxFaderDb` ses tavanı** (UI + OSC), ve DSP'siz sade **Kafe Kontrol Paneli** (`🎸 KONSER BİTİŞİ · AUX HARİÇ SUSTUR` çift onaylı makrosu).
 - **🔑 LİSANS**: Çevrimdışı cihaz-kilitli **ECDSA P-256** lisans aktivasyonu (`NGM-XXXX-XXXX` Cihaz Kodu → `NGM1-...` imzalı anahtar; DEMO her zaman açık, gerçek Android UDP bağlantısı lisanslı).
 
-### 7. Cep Telefonu Yatay Modu (`www/modules/mobile.js`, `mobile.css`)
-- Ekran boyutuna göre otomatik (`≤ 540px` yükseklik veya `≤ 940px` genişlik) ya da `Setup → SYSTEM SETUP → EKRAN DÜZENİ (OTO | TABLET | TELEFON)` ile manuel geçiş; tablet görünümüne (`1280×800`) dokunmaz.
-- **Tam Boy Fader ↔ Tam Boy DSP** (`🎛 DSP` / `🎚 FADER` + kanal adına dokunma), katlanabilir 2 sütunlu sağ **`MIX ▾`** çekmecesi ve telefona uyarlı kompakt Kafe Kiosk şeridi.
+### 7. Cep Telefonu Yatay Modu (`www/modules/mobile.js`, `mobile.css`) & Multi-Touch Fader
+- **Gerçek Çoklu Dokunma (Multi-Touch) Faderlar**: `pointerId` izolasyonu sayesinde Android tablet ve telefonda aynı anda birden fazla fader bağımsız ve pürüzsüz kontrol edilir.
+- **iPhone SE (`667×375`) Dahil Otomatik & Manuel Telefon Düzeni**: Ekran boyutuna göre otomatik (`≤ 540px` yükseklik veya `≤ 940px` genişlik) ya da `Setup → SYSTEM SETUP → EKRAN DÜZENİ (OTO | TABLET | TELEFON)`; tablet görünümüne (`1280×800`) dokunmaz.
+- **Tam Boy Fader ↔ Akıllı 2 Sayfalı DSP**: `🎛 DSP` / `🎚 FADER` geçişi, yalnızca telefonda aktif **`◀ 1/2 ▸`** DSP sayfa okları (`CH VIEW`, `PREAMP`, `PEQ`, `GATE`, `COMP`, `SENDS`), başlık çubuğunda hızlı `PEQ/GATE/COMP IN` bypass ve katlanabilir 2 sütunlu sağ **`MIX ▾`** çekmecesi.
+- **Telefona Özel FX & Sekme Düzeni**: Altta 4 yatay FX Rack slotu, solda **`FX DÜZENLE`** + **`EFEKTİ KANALA UYGULA (1–8 / 9–16)`** dinamik banka seçici, kaydırılabilir 2 sütunlu **Front Panel**, dengeli `Routing → Custom Layer`, tam boy `Recall Safe`, taşmasız `Show/XR18` ve `Tools` ekranları.
 
 ---
 

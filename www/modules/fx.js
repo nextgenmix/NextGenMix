@@ -504,6 +504,26 @@ function buildSlimBar(key, label, val, min, max, txt, col) {
 }
 
 /* ---------------- Ana Render ---------------- */
+let fxPhoneMode = 'edit'; // 'edit' | 'sends' (yalnızca cep telefonu modunda aktif)
+
+function getFxSendBanks() {
+  const total = Array.isArray(S.ch) ? S.ch.length : 17;
+  const monoCount = total >= 17 ? total - 1 : total; // AUX IN stereo müzik girişidir; efekt yalnızca mono enstrüman/mikrofon kanallarına uygulanır
+  const banks = [];
+  for (let start = 0; start < monoCount; start += 8) {
+    const end = Math.min(start + 8, monoCount);
+    const ids = [];
+    for (let i = start; i < end; i++) ids.push(i);
+    banks.push({
+      idx: banks.length,
+      lbl: `${start + 1}–${end}`,
+      sub: 'CH',
+      ids
+    });
+  }
+  return banks;
+}
+
 NG.renderFx = function() {
   const root = $('#fxScreen');
   if (!root) return;
@@ -516,6 +536,10 @@ NG.renderFx = function() {
   const isFront = !!S.fxFrontPanel;
   const isInsert = fx.mode === 'INSERT';
   const isGeq = fx.kind === 'geq';
+  const sendBanks = getFxSendBanks();
+  if (fxBankIdx >= sendBanks.length) fxBankIdx = 0;
+  if (isGeq && fxPhoneMode === 'sends') fxPhoneMode = 'edit';
+  root.dataset.fxpm = fxPhoneMode;
 
   // Sol raydaki her slotun insert bağlantı rozeti
   const slotRouteBadge = (slot) => {
@@ -631,7 +655,8 @@ NG.renderFx = function() {
     /* ===== 3) QUICK VIEW (REVERB / DELAY / MOD / DYNAMICS — A&H CQ/SQ STİLİ) ===== */
     const dials = getMain4Meta(fx);
     const presets = PRESETS_BY_KIND[fx.kind] || PRESETS_BY_KIND.reverb;
-    const chList = fxBankIdx === 0 ? [0, 1, 2, 3, 4, 5, 6, 7] : [8, 9, 10, 11, 12, 13, 14, 15, 16];
+    const curBank = sendBanks[fxBankIdx] || sendBanks[0];
+    const chList = curBank ? curBank.ids : [0, 1, 2, 3, 4, 5, 6, 7];
     const retDb = G.fxDb[idx];
     const retTxt = retDb <= -95 ? '-∞ dB' : ((retDb > 0 ? '+' : '') + retDb.toFixed(1) + ' dB');
 
@@ -678,7 +703,7 @@ NG.renderFx = function() {
         <section class="fx-sends-card">
           <div class="fx-send-side">
             <button type="button" class="fx-ss-btn ${fxBankIdx === 0 ? 'on' : ''}" data-fxbank="0">CH 1–8</button>
-            <button type="button" class="fx-ss-btn ${fxBankIdx === 1 ? 'on' : ''}" data-fxbank="1">CH 9–16<br>+ AUX</button>
+            <button type="button" class="fx-ss-btn ${fxBankIdx === 1 ? 'on' : ''}" data-fxbank="1">CH 9–16</button>
             <button type="button" class="fx-ss-btn danger" id="fxSendClear">SEND -∞</button>
           </div>
           <div class="fx-faders-grid">
@@ -788,7 +813,27 @@ NG.renderFx = function() {
       </div>
     </div>` : '';
 
+  const phoneRailHtml = `
+    <aside class="fx-phone-rail" style="--fc:${fx.color}">
+      <button type="button" class="fx-pr-edit ${fxPhoneMode === 'edit' ? 'on' : ''}" data-fxpm="edit">
+        <i>🎛</i><span>FX<br>DÜZENLE</span>
+      </button>
+      ${!isGeq ? `
+        <div class="fx-pr-title">${isInsert ? 'INSERT<br>HEDEFİ' : 'EFEKTİ<br>KANALA<br>UYGULA'}</div>
+        ${isInsert ? `
+          <button type="button" class="fx-pr-bank ${fxPhoneMode === 'sends' ? 'on' : ''}" data-fxpm="sends">
+            <b>🔌 HEDEF</b><small>LR/BUS/CH</small>
+          </button>
+        ` : sendBanks.map(b => `
+          <button type="button" class="fx-pr-bank ${fxPhoneMode === 'sends' && fxBankIdx === b.idx ? 'on' : ''}" data-fxpbank="${b.idx}">
+            <b>${b.lbl}</b><small>${b.sub}</small>
+          </button>
+        `).join('')}
+      ` : ''}
+    </aside>`;
+
   root.innerHTML = `
+    ${phoneRailHtml}
     <aside class="fx-slots-rail">
       ${S.fxRack.map((slot, k) => {
         ensureFxState(slot);
@@ -849,6 +894,20 @@ NG.renderFx = function() {
 /* ---------------- Etkileşim & Olay Bağlamaları ---------------- */
 function wireFxEvents(root, idx) {
   const fx = S.fxRack[idx];
+
+  // Telefon Sol Ray: FX DÜZENLE <-> EFEKTİ KANALA UYGULA (1-8 / 9-16 / 17-24 / INSERT)
+  $$('[data-fxpm]', root).forEach(b => b.onclick = () => {
+    const nextPm = b.dataset.fxpm === 'sends' ? 'sends' : 'edit';
+    fxPhoneMode = nextPm;
+    if (nextPm === 'sends') S.fxFrontPanel = false;
+    NG.renderFx();
+  });
+  $$('[data-fxpbank]', root).forEach(b => b.onclick = () => {
+    fxBankIdx = +b.dataset.fxpbank || 0;
+    S.fxFrontPanel = false;
+    fxPhoneMode = 'sends';
+    NG.renderFx();
+  });
 
   // Sol ray slot seçimi
   $$('[data-fxsel]', root).forEach(el => el.onclick = e => {
@@ -915,9 +974,9 @@ function wireFxEvents(root, idx) {
 
   // Front Panel / Quick View
   const togFp = $('#fxToggleFront', root);
-  if (togFp) togFp.onclick = () => { S.fxFrontPanel = !S.fxFrontPanel; NG.renderFx(); };
+  if (togFp) togFp.onclick = () => { S.fxFrontPanel = !S.fxFrontPanel; if (S.fxFrontPanel) fxPhoneMode = 'edit'; NG.renderFx(); };
   const qFp = $('#fxQuickFrontBtn', root);
-  if (qFp) qFp.onclick = () => { S.fxFrontPanel = true; NG.renderFx(); };
+  if (qFp) qFp.onclick = () => { S.fxFrontPanel = true; fxPhoneMode = 'edit'; NG.renderFx(); };
   const backBtn = $('#fxBackProc', root);
   if (backBtn) backBtn.onclick = () => NG.setScreen('processing');
 
