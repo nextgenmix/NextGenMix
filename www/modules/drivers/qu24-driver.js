@@ -251,8 +251,11 @@ function createQu24Driver() {
       return wrap(`${kind}/${idx0 + 1}/pan`, buildNrpn(id, 0x16, v, 0x07), `PAN ${Math.round(pan100)}`);
     },
     cmdPreampGain(chIdx0, db) { return this.cmdChGain(chIdx0, db); },
-    cmdUsbTrim(chIdx0, db) { return this.cmdChGain(chIdx0, db); },
+    cmdUsbTrim(chIdx0, db) { return this.cmdChTrim(chIdx0, db); },
     cmdPhantom(chIdx0, on) { return this.cmdChPhantom(chIdx0, on); },
+    cmdPad(chIdx0, on) { return this.cmdChPad(chIdx0, on); },
+    cmdDirectOut(chIdx0, db) { return this.cmdChDirectOut(chIdx0, db); },
+    cmdDirectOutTap(chIdx0, tap) { return this.cmdChDirectOutTap(chIdx0, tap); },
     cmdPhase(chIdx0, inv) { return this.cmdChPhase(chIdx0, inv); },
     cmdHpfOn(chIdx0, on) { return this.cmdChHpfOn(chIdx0, on); },
     cmdHpfFreq(chIdx0, hz) { return this.cmdChHpfFreq(chIdx0, hz); },
@@ -297,12 +300,46 @@ function createQu24Driver() {
     cmdComp(kind, idx0, p) {
       const out = [];
       if (!p) return out;
-      if ('on' in p) out.push(this.cmdChComp(idx0, 'on', !!p.on));
-      if ('thr' in p) out.push(this.cmdChComp(idx0, 'thr', p.thr));
-      if ('ratio' in p) out.push(this.cmdChComp(idx0, 'rat', p.ratio));
-      if ('att' in p) out.push(this.cmdChComp(idx0, 'atk', p.att));
-      if ('rel' in p) out.push(this.cmdChComp(idx0, 'rel', p.rel));
-      if ('makeup' in p) out.push(this.cmdChComp(idx0, 'makeup', p.makeup));
+      const id = kind === 'ch' ? chIdxToMidiId(idx0) : (kind === 'main' ? QU_CH.lr : busIdxToMidiId(idx0));
+      if ('on' in p) out.push(this.cmdChComp(idx0, 'on', !!p.on, id));
+      if ('thr' in p) out.push(this.cmdChComp(idx0, 'thr', p.thr, id));
+      if ('ratio' in p) out.push(this.cmdChComp(idx0, 'rat', p.ratio, id));
+      if ('att' in p) out.push(this.cmdChComp(idx0, 'atk', p.att, id));
+      if ('rel' in p) out.push(this.cmdChComp(idx0, 'rel', p.rel, id));
+      if ('makeup' in p) out.push(this.cmdChComp(idx0, 'makeup', p.makeup, id));
+      if ('knee' in p) out.push(this.cmdChComp(idx0, 'knee', p.knee === 'SOFT' ? 1 : 0, id));
+      if ('quType' in p) out.push(this.cmdChComp(idx0, 'type', p.quType, id));
+      return out;
+    },
+    cmdDucker(kind, idx0, p) {
+      const out = [];
+      if (!p) return out;
+      const id = kind === 'ch' ? chIdxToMidiId(idx0) : busIdxToMidiId(idx0);
+      const spdMap = { FAST: 0, MED: 1, SLOW: 2 };
+      const pfx = `${kind}/${idx0 + 1}/ducker`;
+      if ('on' in p) out.push(wrap(`${pfx}/on`, buildNrpn(id, 0x4A, p.on ? 1 : 0, 0x07), p.on ? 'DUCK IN' : 'DUCK OFF'));
+      if ('gang' in p) out.push(wrap(`${pfx}/gang`, buildNrpn(id, 0x4B, p.gang ? 1 : 0, 0x07), p.gang ? 'GANG' : 'SINGLE'));
+      if ('thr' in p) {
+        const v = clamp(Math.round(((p.thr + 72) / 90) * 127), 0, 127);
+        out.push(wrap(`${pfx}/thr`, buildNrpn(id, 0x4C, v, 0x07), `THR ${Math.round(p.thr)} dB`));
+      }
+      if ('depth' in p) {
+        const v = clamp(Math.round((clamp(p.depth, 0, 60) / 60) * 127), 0, 127);
+        out.push(wrap(`${pfx}/depth`, buildNrpn(id, 0x4D, v, 0x07), `DEPTH -${Math.round(p.depth)} dB`));
+      }
+      if ('att' in p) out.push(wrap(`${pfx}/att`, buildNrpn(id, 0x4E, spdMap[p.att] ?? 0, 0x07), `ATT ${p.att}`));
+      if ('hold' in p) out.push(wrap(`${pfx}/hold`, buildNrpn(id, 0x4F, spdMap[p.hold] ?? 1, 0x07), `HOLD ${p.hold}`));
+      if ('rel' in p) out.push(wrap(`${pfx}/rel`, buildNrpn(id, 0x51, spdMap[p.rel] ?? 1, 0x07), `REL ${p.rel}`));
+      if ('trigger' in p) {
+        let tid = QU_CH.monoBase;
+        const mCh = String(p.trigger || '').match(/^CH(\d+)$/i);
+        const mSt = String(p.trigger || '').match(/^ST(\d+)$/i);
+        const mBus = String(p.trigger || '').match(/^BUS(\d+)$/i);
+        if (mCh) tid = QU_CH.monoBase + clamp(+mCh[1] - 1, 0, 23);
+        else if (mSt) tid = QU_CH.stBase + clamp(+mSt[1] - 1, 0, 2);
+        else if (mBus) tid = busIdxToMidiId(+mBus[1] - 1);
+        out.push(wrap(`${pfx}/trig`, buildNrpn(id, 0x52, tid & 0x7F, 0x07), `TRIG ${p.trigger}`));
+      }
       return out;
     },
     cmdSendLevel(kind, chIdx0, num, db) {
@@ -351,6 +388,28 @@ function createQu24Driver() {
       const v = clamp(Math.round(((gainDb + 5) / 65) * 127), 0, 127);
       return wrap(`ch/${chIdx0 + 1}/gain`, buildNrpn(id, 0x19, v, 0x07), `${gainDb.toFixed(1)} dB`);
     },
+    cmdChTrim(chIdx0, trimDb) {
+      const id = chIdxToMidiId(chIdx0);
+      // Qu-24 dijital USB / ST Trim (-24 .. +24 dB)
+      const v = clamp(Math.round(((clamp(trimDb, -24, 24) + 24) / 48) * 127), 0, 127);
+      return wrap(`ch/${chIdx0 + 1}/trim`, buildNrpn(id, 0x1A, v, 0x07), `TRIM ${trimDb > 0 ? '+' : ''}${trimDb.toFixed(1)} dB`);
+    },
+    cmdChPad(chIdx0, on) {
+      const id = chIdxToMidiId(chIdx0);
+      // dSNAKE AR2412 / AB168 / AR84 -20 dB PAD
+      return wrap(`ch/${chIdx0 + 1}/pad`, buildNrpn(id, 0x6A, on ? 1 : 0, 0x07), on ? 'PAD -20dB ON' : 'PAD OFF');
+    },
+    cmdChDirectOut(chIdx0, db) {
+      const id = chIdxToMidiId(chIdx0);
+      const v = db <= -59.5 ? 0 : dbToQu7(db);
+      return wrap(`ch/${chIdx0 + 1}/dirout`, buildNrpn(id, 0x26, v, 0x07), db <= -59.5 ? 'DIR OUT OFF' : `DIR OUT ${db.toFixed(1)} dB`);
+    },
+    cmdChDirectOutTap(chIdx0, tap) {
+      const id = chIdxToMidiId(chIdx0);
+      const map = { 'POST-PRE': 0, 'PRE-EQ': 1, 'POST-EQ': 2, 'POST-DLY': 3 };
+      const v = map[tap] ?? 2;
+      return wrap(`ch/${chIdx0 + 1}/dirout/tap`, buildNrpn(id, 0x27, v, 0x07), `DIR TAP ${tap}`);
+    },
     cmdChPhantom(chIdx0, on) {
       const id = chIdxToMidiId(chIdx0);
       return wrap(`ch/${chIdx0 + 1}/48v`, buildNrpn(id, 0x69, on ? 1 : 0, 0x07), on ? '+48V ON' : '+48V OFF');
@@ -365,7 +424,8 @@ function createQu24Driver() {
     },
     cmdChHpfFreq(chIdx0, hz) {
       const id = chIdxToMidiId(chIdx0);
-      const t = Math.log(clamp(hz, 20, 400) / 20) / Math.log(400 / 20);
+      // Qu-24 gerçek HPF aralığı: 20 Hz – 2 kHz (18 dB/oct)
+      const t = Math.log(clamp(hz, 20, 2000) / 20) / Math.log(2000 / 20);
       return wrap(`ch/${chIdx0 + 1}/hpf/f`, buildNrpn(id, 0x13, Math.round(t * 127), 0x07), `${Math.round(hz)} Hz`);
     },
     cmdChLrAssign(chIdx0, on) {
@@ -405,12 +465,15 @@ function createQu24Driver() {
       else v = clamp(Math.round((val / 1000) * 127), 0, 127);
       return wrap(`ch/${chIdx0 + 1}/gate/${prop}`, buildNrpn(id, pid, v, 0x07), `${prop}=${val}`);
     },
-    cmdChComp(chIdx0, prop, val) {
-      const id = chIdxToMidiId(chIdx0);
-      const map = { on: 0x66, thr: 0x61, rat: 0x62, atk: 0x63, rel: 0x64, makeup: 0x65 };
+    cmdChComp(chIdx0, prop, val, overrideId) {
+      const id = (typeof overrideId === 'number') ? overrideId : chIdxToMidiId(chIdx0);
+      const map = { on: 0x66, thr: 0x61, rat: 0x62, atk: 0x63, rel: 0x64, makeup: 0x65, knee: 0x67, type: 0x68 };
       const pid = map[prop] || 0x61;
+      const typeMap = { PEAK: 0, RMS: 1, OPTO: 2, PUNCH: 3 };
       let v = 0;
       if (prop === 'on') v = val ? 1 : 0;
+      else if (prop === 'knee') v = val ? 1 : 0;
+      else if (prop === 'type') v = typeMap[String(val || 'PEAK').toUpperCase()] ?? 0;
       else if (prop === 'thr') v = clamp(Math.round(((val + 46) / 64) * 127), 0, 127);
       else if (prop === 'rat') v = clamp(Math.round(((val - 1) / 19) * 127), 0, 127);
       else if (prop === 'makeup') v = clamp(Math.round((val / 24) * 127), 0, 127);
@@ -439,10 +502,15 @@ function createQu24Driver() {
       return wrap(`ch/${chIdx0 + 1}/name`, buildSysex([0x02, id, ...ascii, 0x00]), clean);
     },
     cmdChInputSource(chIdx0, srcMode) {
-      // 0 = Local XLR, 1 = dSNAKE, 2 = USB-B / Qu-Drive
+      // 0 = Local XLR, 1 = dSNAKE, 2 = USB (Qu-Drive / USB-B)
       const id = chIdxToMidiId(chIdx0);
       const code = srcMode === 'usb' || srcMode === 2 ? 2 : (srcMode === 'dsnake' || srcMode === 1 ? 1 : 0);
-      return wrap(`ch/${chIdx0 + 1}/source`, buildNrpn(id, 0x32, code, 0x07), code === 2 ? 'USB/Qu-Drive' : (code === 1 ? 'dSNAKE' : 'LOCAL'));
+      return wrap(`ch/${chIdx0 + 1}/source`, buildNrpn(id, 0x32, code, 0x07), code === 2 ? 'USB' : (code === 1 ? 'dSNAKE' : 'LOCAL'));
+    },
+    cmdQuGlobalUsbSource(mode) {
+      // 0 = Qu-Drive (ön panel USB disk), 1 = USB-B Streaming (PC / DAW)
+      const isUsbB = mode === 'usbb' || mode === 1;
+      return wrap('qu/global-usb', buildNrpn(0x67, 0x33, isUsbB ? 1 : 0, 0x07), isUsbB ? 'USB-B PC' : 'Qu-Drive');
     },
 
     /* ---- Çıkışlar: Main LR, Mix 1-10, Grp 1-4, Matrix 1-4, FX ---- */

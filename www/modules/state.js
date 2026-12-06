@@ -94,6 +94,10 @@ NG.mkEq6 = function() {
   };
 };
 
+NG.mkDucker = function() {
+  return { on: false, gang: false, trigger: 'CH01', thr: -30, depth: 18, att: 'FAST', hold: 'MED', rel: 'MED' };
+};
+
 NG.mkBus = function(i) {
   const b = {
     kind: 'bus', idx: i,
@@ -103,10 +107,11 @@ NG.mkBus = function(i) {
     mg: [0, 0, 0, 0], dca: [0, 0, 0, 0], amix: '', amixW: 0,
     eq: NG.mkEq6(),
     gate: { on: false, mode: 'GATE', thr: -42, range: 24, att: 10, hold: 140, rel: 420, keyOn: false, keyFreq: 180, fltType: 'HPF', keySrc: 'SELF' },
-    comp: { on: false, thr: -16, ratio: 3, makeup: 0, att: 20, rel: 180, hold: 50, mix: 100, knee: 'HARD', mode: 'COMP',
+    comp: { on: false, thr: -16, ratio: 3, makeup: 0, att: 20, rel: 180, hold: 50, mix: 100, knee: 'HARD', mode: 'COMP', quType: 'PEAK',
             scOn: 0, scType: 'HPF', scFreq: 180, det: 'RMS', env: 'LIN', type: 'DLV-DYN', key: 'SELF' },
+    ducker: NG.mkDucker(),
     sends: { bus: [], fx: [], busPan: [0, 0, 0] },
-    _in: -34, _open: 1, _gr: 0, _lv: 0
+    _in: -34, _open: 1, _gr: 0, _duckGr: 0, _lv: 0
   };
   for (let k = 0; k < 4; k++) b.sends.fx.push({ on: false, db: -100, tap: 'POST-FD' });
   return b;
@@ -163,10 +168,11 @@ NG.mkMainLr = function() {
     mg: [0, 0, 0, 0], dca: [0, 0, 0, 0], amix: '', amixW: 0,
     eq: NG.mkEq6(),
     gate: { on: false, mode: 'GATE', thr: -42, range: 24, att: 10, hold: 140, rel: 420, keyOn: false, keyFreq: 180, fltType: 'HPF', keySrc: 'SELF' },
-    comp: { on: true, thr: -12, ratio: 2.5, makeup: 0, att: 25, rel: 220, hold: 20, mix: 100, knee: 'SOFT', mode: 'COMP',
+    comp: { on: true, thr: -12, ratio: 2.5, makeup: 0, att: 25, rel: 220, hold: 20, mix: 100, knee: 'SOFT', mode: 'COMP', quType: 'RMS',
             scOn: 0, scType: 'HPF', scFreq: 120, det: 'RMS', env: 'LIN', type: 'DLV-DYN', key: 'SELF' },
+    ducker: NG.mkDucker(),
     sends: { bus: [], fx: [], busPan: [0, 0, 0] },
-    _in: -20, _open: 1, _gr: 0, _lv: 0
+    _in: -20, _open: 1, _gr: 0, _duckGr: 0, _lv: 0
   };
 };
 
@@ -182,17 +188,19 @@ NG.mkCh = function(i, o = {}) {
     kind: 'ch', idx: i,
     name: isAux ? auxName : ('CH' + (i + 1)), icon: '', color: null, db: 0, mute: false, pafl: false, lrAssign: true,
     mg: Array(mgN).fill(0), dca: Array(dcaN).fill(0), pan: 0, gain: 22 + (i % 5) * 2, trim: 0,
-    v48: false, phase: false, lc: !isAux, lcFreq: 100, src: 'LOCAL XLR', link: false,
+    v48: false, pad: false, phase: false, lc: !isAux, lcFreq: 100, src: 'LOCAL XLR', link: false,
+    dirOut: 0, dirOutSrc: 'POST-EQ',
     auxIn: isAux, usbStereo: isAux && monoN === 16,
     dlyOn: false, dlyMs: 14.5, insOn: false, insSlot: -1, amix: '', amixW: 0,
     gate: { on: false, mode: 'GATE', thr: -42, range: 24, att: 10, hold: 140, rel: 420, keyOn: true, keyFreq: 180, fltType: 'HPF', keySrc: 'SELF' },
-    comp: { on: false, thr: -18, ratio: 3, makeup: 3.6, att: 30, rel: 160, hold: 181, mix: 100, knee: 'HARD', mode: 'COMP',
+    comp: { on: false, thr: -18, ratio: 3, makeup: 3.6, att: 30, rel: 160, hold: 181, mix: 100, knee: 'HARD', mode: 'COMP', quType: 'PEAK',
             scOn: 1, scType: 'HPF', scFreq: 447, det: 'RMS', env: 'LIN', type: 'DLV-DYN', key: 'SELF' },
+    ducker: NG.mkDucker(),
     eq: { on: true, bands: [
       { n: '1·LF', on: true, f: 110, g: -3.5, q: 1.2 }, { n: '2·LM', on: true, f: 420, g: -5.2, q: 3.4 },
       { n: '3·HM', on: true, f: 3200, g: 4.2, q: 2.1 }, { n: '4·HF', on: true, f: 9500, g: 3.0, q: 0.9 }] },
     sends: { bus: [], fx: [], busPan: Array(Math.ceil(busN / 2)).fill(0) },
-    _in: -40, _open: 1, _gr: 0, _lv: 0,
+    _in: -40, _open: 1, _gr: 0, _duckGr: 0, _lv: 0,
   };
   for (let k = 0; k < busN; k++) {
     const defOn = k < 6 ? [0, 1, 2, 4, 5].includes(k) : false;
@@ -259,13 +267,18 @@ NG.S = {
   qu24: {
     midiCh: 0,
     ioSub: 'inputs',
+    ioView: 'matrix',     // 'matrix' (noktalı I/O varsayılan) | 'list'
     globalSrc: 'local',
+    usbGlobal: 'qudrive', // 'qudrive' (ön panel USB disk) | 'usbb' (arka port PC/DAW)
     chSrc: Array(27).fill('local'),
+    dsnakeIn: Array.from({ length: 24 }, (_, i) => i + 1), // CH1..24 -> Stagebox dSNAKE IN 1..24 (serbest X-matris)
     dsnakeOut: [
       'MIX 1', 'MIX 2', 'MIX 3', 'MIX 4',
       'MIX 5-6 L', 'MIX 5-6 R', 'MIX 7-8 L', 'MIX 7-8 R',
       'MTX 1-2 L', 'MTX 1-2 R', 'MAIN L', 'MAIN R'
     ],
+    altOutSrc: 'LR POST',
+    aesOutSrc: 'LR POST',
     quDrive: {
       mode: 'multitrack',
       state: 'stopped',
@@ -344,37 +357,39 @@ NG.getTargetCaps = function(t) {
     const hasLrAssign = isX32 || (isQu24 && (idx === 7 || idx === 8));
     // Bus Stereo Link: XR18/X32 tum ciftler; Qu-24 sadece mono MIX 1-4 (idx 0..3)
     const hasBusLink = !isQu24 || idx < 4;
+    // Qu-24 Ducker: girişler + GRP 1-2 / GRP 3-4'te ayrı dinamik blok
+    const hasDucker = isQu24 && (idx === 7 || idx === 8);
     return {
       overview: false, preamp: true, peq: true, eqBands: isQu24 ? 4 : 6,
-      gate: false, comp: true, sends: false, sendsBus: false, sendsFx: false,
+      gate: false, comp: true, ducker: hasDucker, sends: false, sendsBus: false, sendsFx: false,
       automix: false, insert: true, isOutput: true, hasLrAssign, hasBusLink
     };
   }
   if (tgt.kind === 'main') {
     return {
       overview: false, preamp: true, peq: true, eqBands: isQu24 ? 4 : 6,
-      gate: false, comp: true, sends: false, sendsBus: false, sendsFx: false,
+      gate: false, comp: true, ducker: false, sends: false, sendsBus: false, sendsFx: false,
       automix: false, insert: true, isOutput: true, hasLrAssign: false, hasBusLink: false
     };
   }
   if (tgt.kind === 'fx') {
     return {
       overview: false, preamp: true, peq: true, eqBands: 4,
-      gate: false, comp: false, sends: true, sendsBus: true, sendsFx: false,
+      gate: false, comp: false, ducker: false, sends: true, sendsBus: true, sendsFx: false,
       automix: false, insert: false, isOutput: true, hasLrAssign: true, hasBusLink: false
     };
   }
   if (tgt.idx >= mCaps.monoCh) {
-    // XR18 AUX IN & X32 AUX 1-8: Gate/Comp yok; Qu-24 ST1-ST3: gercek donanimda Gate & Comp var
+    // XR18 AUX IN & X32 AUX 1-8: Gate/Comp yok; Qu-24 ST1-ST3: gercek donanimda Gate, Comp & Ducker var
     return {
       overview: true, preamp: true, peq: true, eqBands: 4,
-      gate: isQu24, comp: isQu24, sends: true, sendsBus: true, sendsFx: true,
+      gate: isQu24, comp: isQu24, ducker: isQu24, sends: true, sendsBus: true, sendsFx: true,
       automix: false, insert: false, isOutput: false, hasLrAssign: true, hasBusLink: false
     };
   }
   return {
     overview: true, preamp: true, peq: true, eqBands: 4,
-    gate: true, comp: true, sends: true, sendsBus: true, sendsFx: true,
+    gate: true, comp: true, ducker: isQu24, sends: true, sendsBus: true, sendsFx: true,
     automix: true, insert: true, isOutput: false, hasLrAssign: true, hasBusLink: false
   };
 };
@@ -596,10 +611,14 @@ NG.getAllFaderIds = function() {
 
 /* Aktif mikser sürücüsüne (XR18 17ch/6bus <-> X32 40ch/16bus <-> Qu-24 27ch/11bus) göre dinamik ölçekleme */
 NG._layoutCache = Object.create(null);
+NG._activeLayoutFam = 'xr18';
 NG.applyMixerLayout = function(driverId, opts) {
   const fam = (driverId === 'x32' || driverId === 'qu24') ? driverId : 'xr18';
-  const prevFam = (NG.S.mixer === 'x32' || NG.S.mixer === 'qu24') ? NG.S.mixer : 'xr18';
-  if (fam === prevFam) return;
+  const prevFam = NG._activeLayoutFam || 'xr18';
+  if (fam === prevFam && NG.S.ch && NG.S.ch.length === (MIXER_CAPS[fam] ? MIXER_CAPS[fam].totalCh : 17)) {
+    NG.S.mixer = (driverId === 'demo') ? 'demo' : fam;
+    return;
+  }
 
   // Önceki mikserin kanal/bus verisini hafızada sakla
   NG._layoutCache[prevFam] = {
@@ -618,7 +637,8 @@ NG.applyMixerLayout = function(driverId, opts) {
     mgNames: NG.G.mgNames.slice()
   };
 
-  NG.S.mixer = fam;
+  NG._activeLayoutFam = fam;
+  NG.S.mixer = (driverId === 'demo') ? 'demo' : fam;
   NG.S.showDriverId = fam;
   const caps = NG.getMixerCaps();
   const cached = NG._layoutCache[fam];
@@ -730,6 +750,7 @@ NG.applyMixerLayout = function(driverId, opts) {
   NG.G.dcaSpill = -1;
 
   if (!opts || !opts.silent) {
+    if (NG.S.view === 'ducker' && fam !== 'qu24' && typeof NG.setView === 'function') NG.setView('mixer');
     if (typeof NG.rebuildMixRail === 'function') NG.rebuildMixRail();
     if (typeof NG.rebuildSendsPanel === 'function') NG.rebuildSendsPanel();
     if (typeof NG.buildStrips === 'function') NG.buildStrips();
@@ -742,6 +763,10 @@ NG.applyMixerLayout = function(driverId, opts) {
 NG.resolve = function(path) {
   const parts = path.split('.');
   let o = (parts.length === 1 && parts[0] in NG.G) ? NG.G : NG.cur();
+  if (parts[0] === 'ducker' && o && !o.ducker && NG.mkDucker) o.ducker = NG.mkDucker();
+  if (parts[0] === 'pad' && o && typeof o.pad !== 'boolean') o.pad = false;
+  if (parts[0] === 'dirOut' && o && typeof o.dirOut !== 'number') o.dirOut = 0;
+  if (parts[0] === 'dirOutSrc' && o && !o.dirOutSrc) o.dirOutSrc = 'POST-EQ';
   for (let i = 0; i < parts.length - 1; i++) o = o[parts[i]];
   return [o, parts[parts.length - 1]];
 };
@@ -751,6 +776,7 @@ NG.sgn = (v, d = 1) => (v > 0 ? '+' : '') + v.toFixed(d);
 NG.hz = v => v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 1 : 2).replace(/\.?0+$/, m => m === '.00' ? '' : m) + ' kHz' : Math.round(v) + ' Hz';
 NG.FMT = {
   gain: v => NG.sgn(v, 1) + ' dB', db1: v => v <= -99 ? '-∞ dB' : v.toFixed(1) + ' dB',
+  dirout: v => v <= -59.5 ? '-∞ (OFF)' : ((v > 0 ? '+' : '') + v.toFixed(1) + ' dB'),
   db1p: (v, p) => (p.endsWith('makeup') && v > 0 ? '+' : '') + v.toFixed(1) + ' dB',
   thr: v => 'THR ' + Math.round(v) + 'dB', hz: NG.hz, ms: v => (v < 10 ? v.toFixed(1) : Math.round(v)) + ' ms', ms1: v => v.toFixed(1) + ' ms',
   ratio: v => v.toFixed(1) + ' : 1', pct: v => Math.round(v) + ' %', q: v => v.toFixed(2) + ' Q',

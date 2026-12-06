@@ -80,6 +80,7 @@
     <button class="rb" data-view="peq">PEQ</button>
     <button class="rb" data-view="gate">GATE</button>
     <button class="rb" data-view="comp">COMP</button>
+    <button class="rb dis" data-view="ducker" id="btnRailDucker" title="Allen &amp; Heath Qu-24 Channel Ducker">DUCKER</button>
     <button class="rb" data-view="sends">SENDS</button>
     <button class="rb" data-view="automix">AUTOMIX</button>
     <button type="button" class="rb-lib" id="btnRailLib" title="Pro Channel Library &amp; Kanal Taşı / Yer Değiştir"><i>📚</i><span>LIB</span></button>
@@ -222,20 +223,35 @@
                 <div class="stack pre-in-only">
                   <div class="card pre-c">
                     <h5>INPUT SOURCE</h5>
-                    <div class="row2">
+                    <div class="row2 beh-only">
                       <button class="chipb" data-opt="src" data-val="LOCAL XLR"><small>SOURCE</small>LOCAL XLR</button>
                       <button class="chipb" data-opt="src" data-val="USB B"><small>SOURCE</small>USB B</button>
+                    </div>
+                    <div class="qu-src-wrap qu24-only" id="quPreSrcBox">
+                      <div class="qu-src-row3">
+                        <button type="button" class="qu-src-btn s-loc" data-qupresrc="local">LOCAL</button>
+                        <button type="button" class="qu-src-btn s-dsn" data-qupresrc="dsnake">dSNAKE</button>
+                        <button type="button" class="qu-src-btn s-usb" data-qupresrc="usb">USB</button>
+                      </div>
+                      <div class="qu-src-foot">
+                        <span class="qu-src-active" id="quPreSrcActive">● LOCAL · Arka XLR</span>
+                        <div class="qu-gusb-seg" title="Global USB Source (Qu-Drive disk ↔ USB-B PC)">
+                          <button type="button" data-qugusb="qudrive">Qu-Drive</button>
+                          <button type="button" data-qugusb="usbb">USB-B</button>
+                        </div>
+                      </div>
                     </div>
                   </div>
                   <div class="card pre-c">
                     <h5>PREAMP SWITCHES</h5>
-                    <div class="row3">
-                      <button class="chipb red" data-tog="v48" data-on="+48V ON" data-off="+48V OFF"><small>PHANTOM</small><span></span></button>
+                    <div class="pre-sw-row" id="preSwRow">
+                      <button class="chipb red" id="pre48vBtn" data-tog="v48" data-on="+48V ON" data-off="+48V OFF"><small>PHANTOM</small><span></span></button>
+                      <button class="chipb amber qu-pad-btn" id="prePadBtn" data-tog="pad" data-on="-20 dB" data-off="PAD OFF" title="dSNAKE Stagebox -20 dB Giriş Pad"><small>dSNAKE PAD</small><span></span></button>
                       <button class="chipb" data-tog="phase" data-on="Ø 180°" data-off="Ø 0°"><small>POLARITY</small><span></span></button>
                       <button class="chipb green" data-tog="lc" data-on="HPF IN" data-off="HPF OFF"><small>HPF</small><span></span></button>
                     </div>
                   </div>
-                  <div class="card pre-c pre-link-card">
+                  <div class="card pre-c pre-link-card" id="preLinkCard">
                     <h5>STEREO LINK · <em id="preLinkPair">CH01–CH02</em></h5>
                     <button class="pillbtn green" data-tog="link" data-on="LINK · ON" data-off="LINK · OFF"></button>
                   </div>
@@ -243,20 +259,20 @@
 
                 <div class="card pre-c pre-sliders">
                   <h5 id="preSlidersTitle">GAIN · TRIM · HPF · PAN</h5>
-                  <div class="hsl" data-ctl="gain" data-min="-12" data-max="60" data-fmt="gain" data-c="red" data-step="0.5">
-                    <div class="hsl-top"><span class="lab">GAIN (ANALOG)</span><b class="val"></b></div>
+                  <div class="hsl" id="preGainHsl" data-ctl="gain" data-min="-12" data-max="60" data-fmt="gain" data-c="red" data-step="0.5">
+                    <div class="hsl-top"><span class="lab" id="preGainLbl">GAIN (ANALOG)</span><b class="val"></b></div>
                     <div class="hsl-track"><i class="bar"><u></u><b class="hsl-thumb"></b></i></div>
                   </div>
-                  <div class="hsl" data-ctl="trim" data-min="-18" data-max="18" data-fmt="gain" data-c="amber" data-step="0.5">
+                  <div class="hsl beh-only" id="preTrimHsl" data-ctl="trim" data-min="-18" data-max="18" data-fmt="gain" data-c="amber" data-step="0.5">
                     <div class="hsl-top"><span class="lab">USB TRIM</span><b class="val"></b></div>
                     <div class="hsl-track"><i class="bar"><u></u><b class="hsl-thumb"></b></i></div>
                   </div>
                   <div class="hsl" data-ctl="lcFreq" data-min="20" data-max="400" data-log="1" data-fmt="hz" data-c="green">
-                    <div class="hsl-top"><span class="lab">HPF FREQ</span><b class="val"></b></div>
+                    <div class="hsl-top"><span class="lab" id="preHpfLbl">HPF FREQ</span><b class="val"></b></div>
                     <div class="hsl-track"><i class="bar"><u></u><b class="hsl-thumb"></b></i></div>
                   </div>
                   <div class="hsl pan-hsl" data-ctl="pan" data-min="-100" data-max="100" data-fmt="pan0" data-c="cyan" data-step="1" title="Çift tıkla: 0">
-                    <div class="hsl-top"><span class="lab">PAN (L / R)</span><b class="val"></b></div>
+                    <div class="hsl-top"><span class="lab" id="prePanLbl">PAN (L / R)</span><b class="val"></b></div>
                     <div class="hsl-panrow">
                       <span class="pan-end">L</span>
                       <div class="hsl-track"><i class="bar"><s class="pan-mid"></s><u></u><b class="hsl-thumb"></b></i></div>
@@ -291,6 +307,18 @@
                     <div class="hsl-track"><i class="bar"><u></u><b class="hsl-thumb"></b></i></div>
                   </div>
                   <div class="info pre-dist"><small>MESAFE (20°C)</small><b id="dlyDist"></b></div>
+                  <div class="qu-dirout-box qu24-only" id="quDirOutBox">
+                    <div class="qu-dirout-hdr"><span>DIRECT OUT</span><small>ME-1 · USB</small></div>
+                    <div class="hsl" data-ctl="dirOut" data-min="-60" data-max="10" data-fmt="dirout" data-c="amber" data-step="0.5">
+                      <div class="hsl-top"><span class="lab">LEVEL</span><b class="val"></b></div>
+                      <div class="hsl-track"><i class="bar"><u></u><b class="hsl-thumb"></b></i></div>
+                    </div>
+                    <div class="qu-dirout-taps" id="quDirOutTaps">
+                      <button type="button" data-opt="dirOutSrc" data-val="POST-PRE">PRE</button>
+                      <button type="button" data-opt="dirOutSrc" data-val="POST-EQ">EQ</button>
+                      <button type="button" data-opt="dirOutSrc" data-val="POST-DLY">DLY</button>
+                    </div>
+                  </div>
                 </div>
 
                 <div class="card pre-c ident">
@@ -356,15 +384,15 @@
           <div class="card gate-col gate-left">
             <div class="gate-top-act">
               <button class="pillbtn green gate-in-pill" data-tog="gate.on" data-on="GATE · IN" data-off="GATE · OFF"></button>
-              <button class="btn flat gate-listen-btn" id="keyListen" title="Sidechain key sinyalini kulaklıktan dinle">🎧 KEY LISTEN</button>
+              <button class="btn flat gate-listen-btn beh-only" id="keyListen" title="Sidechain key sinyalini kulaklıktan dinle">🎧 KEY LISTEN</button>
             </div>
 
-            <div class="gate-sec">
+            <div class="gate-sec beh-only">
               <h5>GATE MODE</h5>
               <div class="modes" id="gateModes"></div>
             </div>
 
-            <div class="gate-sc-box" id="gateScBox">
+            <div class="gate-sc-box beh-only" id="gateScBox">
               <div class="gate-sc-hdr">
                 <h5 id="gateScTitle">SIDECHAIN / KEY</h5>
                 <span class="gate-duck-badge hidden" id="gateDuckBadge">TETİK SEÇ</span>
@@ -393,6 +421,23 @@
                 <div class="hsl-top"><span class="lab">KEY FILTER FREQ</span><b class="val"></b></div>
                 <div class="hsl-track"><i class="bar"><u></u><b class="hsl-thumb"></b></i></div>
               </div>
+            </div>
+
+            <!-- Qu-24 Gerçek Noise Gate Paneli (Ducker ayrı sekmede) -->
+            <div class="qu-dyn-box qu24-only" id="quGateBox">
+              <div class="qu-dyn-hdr">
+                <b>ALLEN &amp; HEATH QU-24 GATE</b>
+                <span>SELF KEY · 0–60 dB DEPTH</span>
+              </div>
+              <p class="qu-dyn-note">Qu-24 kanal Gate'i saf gürültü kesici olarak çalışır. Öncelikli ses kısma için soldaki <b>DUCKER</b> sekmesini kullanın.</p>
+              <div class="qu-dyn-prelbl">HIZLI SAHNE GATE PRESETLERİ</div>
+              <div class="qu-dyn-presets" id="quGatePresets">
+                <button type="button" data-qugpre="vocal"><b>🎤 VOKAL</b><small>-46dB · 18dB</small></button>
+                <button type="button" data-qugpre="speech"><b>🎙 KONUŞMA</b><small>-42dB · 24dB</small></button>
+                <button type="button" data-qugpre="kick"><b>🥁 KICK</b><small>-34dB · 45dB</small></button>
+                <button type="button" data-qugpre="tom"><b>🥁 TOM / SNARE</b><small>-38dB · 35dB</small></button>
+              </div>
+              <button type="button" class="btn amber qu-jump-ducker" id="btnJumpDucker">🦆 QU-24 DUCKER SEKMESİNE GİT</button>
             </div>
           </div>
 
@@ -532,17 +577,35 @@
         </div>
       </div>
 
-      <!-- ===== COMP (3-Kolon: Sol Mod/Sidechain · Orta Eğri+GR · Sağ Kompakt Sürgüler) ===== -->
+      <!-- ===== COMP (3-Kolon: Sol Mod/Sidechain veya Qu-24 4 Tip · Orta Eğri+GR · Sağ Sürgüler) ===== -->
       <div class="view" id="v-comp">
         <div class="comp-v3">
           <!-- SOL KOLON: COMP IN, MOD/KARAKTER & SIDECHAIN / KEY -->
           <div class="card gate-col comp-left">
             <div class="gate-top-act">
               <button class="pillbtn green gate-in-pill" data-tog="comp.on" data-on="COMP · IN" data-off="COMP · OFF"></button>
-              <button class="btn flat gate-listen-btn" id="compKeyListen" title="Compressor sidechain sinyalini kulaklıktan dinle">🎧 KEY LISTEN</button>
+              <button class="btn flat gate-listen-btn beh-only" id="compKeyListen" title="Compressor sidechain sinyalini kulaklıktan dinle">🎧 KEY LISTEN</button>
             </div>
 
-            <div class="comp-char-grid">
+            <!-- Qu-24 Gerçek 4 Kompresör Tipi + Knee -->
+            <div class="qu-comp-box qu24-only" id="quCompBox">
+              <div class="qu-dyn-prelbl">QU-24 COMPRESSOR TYPE</div>
+              <div class="qu-comp-types" id="quCompTypes">
+                <button type="button" data-opt="comp.quType" data-val="PEAK"><b>PEAK MANUAL</b><small>Hızlı tepe · Manuel A/R</small></button>
+                <button type="button" data-opt="comp.quType" data-val="RMS"><b>RMS MANUAL</b><small>Doğal ortalama · Manuel A/R</small></button>
+                <button type="button" data-opt="comp.quType" data-val="OPTO"><b>SLOW OPTO</b><small>Vintage optik · Auto A/R</small></button>
+                <button type="button" data-opt="comp.quType" data-val="PUNCH"><b>PUNCH BAG</b><small>Vurucu · Auto A/R</small></button>
+              </div>
+              <div class="comp-seg qu-knee-seg">
+                <small>KNEE</small>
+                <div class="seg2">
+                  <button data-opt="comp.knee" data-val="HARD">HARD</button>
+                  <button data-opt="comp.knee" data-val="SOFT">SOFT</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="comp-char-grid beh-only">
               <div class="comp-seg">
                 <small>MODE</small>
                 <div class="seg2">
@@ -573,7 +636,7 @@
               </div>
             </div>
 
-            <div class="gate-sc-box comp-sc-box" id="compScBox">
+            <div class="gate-sc-box comp-sc-box beh-only" id="compScBox">
               <div class="gate-sc-hdr">
                 <h5>SIDECHAIN / KEY</h5>
                 <span class="gate-duck-badge hidden" id="compExtBadge">EXT AKTİF</span>
@@ -626,7 +689,7 @@
 
           <!-- SAĞ KOLON: PREAMP/GATE STİLİ KOMPAKT AYAR SÜRGÜLERİ -->
           <div class="card gate-col comp-right">
-            <h5>DYNAMICS · ENVELOPE · MIX</h5>
+            <h5 id="compRightTitle">DYNAMICS · ENVELOPE · MIX</h5>
             <div class="comp-sliders">
               <div class="hsl gate-hsl" id="compThrBox" data-ctl="comp.thr" data-min="-60" data-max="0" data-fmt="db1" data-c="cyan" data-step="0.5">
                 <div class="hsl-top"><span class="lab">THRESHOLD</span><b class="val"></b></div>
@@ -638,21 +701,21 @@
                   <div class="hsl-track"><i class="bar"><u></u><b class="hsl-thumb"></b></i></div>
                 </div>
                 <div class="hsl gate-hsl" data-ctl="comp.makeup" data-min="0" data-max="24" data-fmt="db1p" data-c="green" data-step="0.1">
-                  <div class="hsl-top"><span class="lab">MAKEUP</span><b class="val"></b></div>
+                  <div class="hsl-top"><span class="lab" id="compGainLbl">MAKEUP</span><b class="val"></b></div>
                   <div class="hsl-track"><i class="bar"><u></u><b class="hsl-thumb"></b></i></div>
                 </div>
               </div>
               <div class="comp-sl-row2">
-                <div class="hsl gate-hsl" data-ctl="comp.att" data-min="0" data-max="120" data-fmt="ms1" data-c="cyan" data-step="0.5">
-                  <div class="hsl-top"><span class="lab">ATTACK</span><b class="val"></b></div>
+                <div class="hsl gate-hsl" id="compAttBox" data-ctl="comp.att" data-min="0" data-max="300" data-fmt="ms1" data-c="cyan" data-step="0.5">
+                  <div class="hsl-top"><span class="lab">ATTACK</span><b class="val" id="compAttVal"></b></div>
                   <div class="hsl-track"><i class="bar"><u></u><b class="hsl-thumb"></b></i></div>
                 </div>
-                <div class="hsl gate-hsl" data-ctl="comp.rel" data-min="5" data-max="4000" data-log="1" data-fmt="ms" data-c="cyan">
-                  <div class="hsl-top"><span class="lab">RELEASE</span><b class="val"></b></div>
+                <div class="hsl gate-hsl" id="compRelBox" data-ctl="comp.rel" data-min="5" data-max="2000" data-log="1" data-fmt="ms" data-c="cyan">
+                  <div class="hsl-top"><span class="lab">RELEASE</span><b class="val" id="compRelVal"></b></div>
                   <div class="hsl-track"><i class="bar"><u></u><b class="hsl-thumb"></b></i></div>
                 </div>
               </div>
-              <div class="comp-sl-row2">
+              <div class="comp-sl-row2 beh-only">
                 <div class="hsl gate-hsl" data-ctl="comp.hold" data-min="0" data-max="2000" data-fmt="ms" data-c="amber" data-step="1">
                   <div class="hsl-top"><span class="lab">HOLD</span><b class="val"></b></div>
                   <div class="hsl-track"><i class="bar"><u></u><b class="hsl-thumb"></b></i></div>
@@ -664,6 +727,101 @@
               </div>
             </div>
             <button class="btn flat gate-reset-btn" id="compReset">↺ RESET COMP</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===== QU-24 DUCKER (Yalnızca Allen & Heath Qu-24'te aktif ayrı dinamik sekmesi) ===== -->
+      <div class="view" id="v-ducker">
+        <div class="gate-v3 duck-v3">
+          <!-- SOL KOLON: DUCKER IN, SINGLE/GANG & TRIGGER INPUT -->
+          <div class="card gate-col gate-left duck-left">
+            <div class="gate-top-act">
+              <button class="pillbtn amber gate-in-pill" data-tog="ducker.on" data-on="DUCKER · IN" data-off="DUCKER · OFF"></button>
+            </div>
+
+            <div class="comp-seg">
+              <small>QU-24 DUCKER MODE</small>
+              <div class="seg2">
+                <button type="button" id="dkModeSingle">SINGLE</button>
+                <button type="button" id="dkModeGang">GANG</button>
+              </div>
+            </div>
+
+            <div class="gate-sc-box duck-focus" id="dkTrigBox">
+              <div class="gate-sc-hdr">
+                <h5>PRIORITY TRIGGER INPUT</h5>
+                <span class="gate-duck-badge" id="dkGangBadge">SINGLE</span>
+              </div>
+
+              <div class="dd-wrap gate-key-dd">
+                <button class="kbox dd-btn gate-key-btn ext-on" id="dkTrigBtn" data-dd="duckerTrig">
+                  <small>TETİK KAYNAĞI (ÖNCELİKLİ MİKROFON / BUS)</small>
+                  <b id="dkTrigLbl">CH1 ▾</b>
+                </button>
+              </div>
+
+              <button type="button" class="btn cyan dk-gang-pick hidden" id="dkGangPickBtn">🎛 GANG KANALLARINI SEÇ</button>
+              <div class="dk-gang-info" id="dkGangInfo">Tetik kanalı eşiği geçtiğinde bu kanal otomatik kısılır.</div>
+            </div>
+          </div>
+
+          <!-- ORTA KOLON: DUCKER TRANSFER EĞRİSİ + DİKEY GR METRE -->
+          <div class="gate-center">
+            <div class="card gate-col g-col-curve">
+              <div class="lab3 gate-curve-hdr duck">QU-24 DUCKER CURVE · <b id="dkCurveLbl">DEPTH -18 dB</b></div>
+              <div class="sq-box"><svg id="duckBig" viewBox="0 0 300 300"></svg></div>
+              <div class="gstat slim" id="duckStat"><i class="led"></i><b id="dkStatT">DUCKER HAZIR · SİNYAL GEÇİYOR</b></div>
+            </div>
+
+            <div class="vgr-col">
+              <span>DUCK</span>
+              <div class="grtrack"><u id="duckGrBig"></u></div>
+              <b id="duckGrVal">0</b>
+            </div>
+          </div>
+
+          <!-- SAĞ KOLON: THRESHOLD, DEPTH & FAST / MED / SLOW ENVELOPE -->
+          <div class="card gate-col gate-right duck-right">
+            <h5>THRESHOLD · DEPTH · RESPONSE</h5>
+            <div class="gate-sliders">
+              <div class="hsl gate-hsl" id="dkThrBox" data-ctl="ducker.thr" data-min="-72" data-max="18" data-fmt="db1" data-c="amber" data-step="0.5">
+                <div class="hsl-top"><span class="lab">TRIGGER THRESHOLD</span><b class="val"></b></div>
+                <div class="hsl-track"><i class="bar"><u></u><b class="hsl-thumb"></b></i></div>
+              </div>
+              <div class="hsl gate-hsl" id="dkDepthBox" data-ctl="ducker.depth" data-min="0" data-max="60" data-fmt="db1p" data-c="red" data-step="0.5">
+                <div class="hsl-top"><span class="lab">DUCK DEPTH (KISMA)</span><b class="val"></b></div>
+                <div class="hsl-track"><i class="bar"><u></u><b class="hsl-thumb"></b></i></div>
+              </div>
+
+              <div class="dk-spd-group">
+                <div class="dk-spd-row">
+                  <span>ATTACK</span>
+                  <div class="dk-seg3">
+                    <button type="button" data-opt="ducker.att" data-val="FAST">FAST</button>
+                    <button type="button" data-opt="ducker.att" data-val="MED">MED</button>
+                    <button type="button" data-opt="ducker.att" data-val="SLOW">SLOW</button>
+                  </div>
+                </div>
+                <div class="dk-spd-row">
+                  <span>HOLD</span>
+                  <div class="dk-seg3">
+                    <button type="button" data-opt="ducker.hold" data-val="FAST">FAST</button>
+                    <button type="button" data-opt="ducker.hold" data-val="MED">MED</button>
+                    <button type="button" data-opt="ducker.hold" data-val="SLOW">SLOW</button>
+                  </div>
+                </div>
+                <div class="dk-spd-row">
+                  <span>RELEASE</span>
+                  <div class="dk-seg3">
+                    <button type="button" data-opt="ducker.rel" data-val="FAST">FAST</button>
+                    <button type="button" data-opt="ducker.rel" data-val="MED">MED</button>
+                    <button type="button" data-opt="ducker.rel" data-val="SLOW">SLOW</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <button class="btn flat gate-reset-btn" id="dkReset">↺ RESET DUCKER</button>
           </div>
         </div>
       </div>

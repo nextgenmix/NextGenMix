@@ -57,6 +57,8 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 /* Ortak Kart ve Üst/Alt Başlık Şeritleri */
@@ -155,6 +157,9 @@
   flex-direction: column;
   gap: 5px;
   min-height: 0;
+  min-width: 0;
+  width: 100%;
+  overflow: hidden;
 }
 .rt-io-top {
   flex: 1;
@@ -1304,4 +1309,490 @@
   background: rgba(46, 230, 115, .2);
   border-color: #2ee673;
   color: #a3ffc5;
+}
+
+/* ================= v83 · QU-24 NOKTALI I/O MATRİSİ & GLOBAL USB ================= */
+.rt-qu-inhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.rt-qu-vswitch {
+  display: flex;
+  gap: 4px;
+  background: #070d14;
+  border: 1px solid #1e3348;
+  border-radius: 6px;
+  padding: 3px;
+  flex: none;
+}
+.rt-qu-vswitch button {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 4px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #8ca5bd;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.rt-qu-vswitch button.on {
+  background: linear-gradient(180deg, #1b6587 0%, #0f3f58 100%);
+  border-color: #49d6ff;
+  color: #fff;
+}
+
+.rt-qu-ctrlbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: #070e17;
+  border: 1px solid #1b2f43;
+  flex: none;
+  flex-wrap: wrap;
+}
+.rt-qu-gusb, .rt-qu-bulk {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.rt-qu-gusb span {
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 900;
+  color: #8ea7bf;
+  margin-right: 2px;
+}
+.rt-qu-gusb button, .rt-qu-bulk button {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 5px;
+  background: #0e1926;
+  border: 1px solid #243b52;
+  color: #9cb4cb;
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.rt-qu-gusb button.on {
+  background: linear-gradient(180deg, #165e85 0%, #0c3b56 100%);
+  border-color: #42d4ff;
+  color: #fff;
+  box-shadow: 0 0 8px rgba(30, 200, 255, 0.3);
+}
+.rt-qu-bulk button.b-loc:hover { border-color: #ff5460; color: #ffb8be; background: #2c0e13; }
+.rt-qu-bulk button.b-dsn:hover { border-color: #ffae2b; color: #ffdfa3; background: #2e1e07; }
+.rt-qu-bulk button.b-usb:hover { border-color: #38d4ff; color: #c4f4ff; background: #09293b; }
+
+.rt-qu-mx-scroll {
+  flex: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-radius: 7px;
+  background: #060b12;
+  border: 1px solid #1b2f43;
+  padding: 6px;
+  display: flex;
+  align-items: flex-start;
+}
+.rt-qu-mx {
+  display: grid;
+  grid-template-rows: 38px repeat(3, 42px);
+  gap: 3px;
+  min-width: 100%;
+  flex: 1;
+}
+.rt-qu-mx-corner {
+  border-radius: 5px;
+  background: #0c1520;
+  border: 1px solid #1d3145;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--mono);
+  font-size: 8px;
+  font-weight: 900;
+  color: #7c95ad;
+  text-align: center;
+  padding: 3px;
+}
+.rt-qu-mx-ch {
+  border-radius: 5px;
+  background: #0b1420;
+  border: 1px solid #1a2d40;
+  border-top: 2.5px solid var(--sc, #1ec8ff);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 2px;
+  min-width: 0;
+}
+.rt-qu-mx-ch b {
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 900;
+  color: #eef6ff;
+}
+.rt-qu-mx-ch span {
+  font-size: 7px;
+  font-weight: 800;
+  color: #7d96ae;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rt-qu-mx-rlbl {
+  border-radius: 5px;
+  background: #0b1420;
+  border: 1px solid #1d3145;
+  border-left: 3.5px solid #38d4ff;
+  padding: 4px 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+.rt-qu-mx-rlbl.r-loc { border-left-color: #ff4d5a; background: rgba(255, 77, 90, 0.08); }
+.rt-qu-mx-rlbl.r-dsn { border-left-color: #ffae2b; background: rgba(255, 174, 43, 0.08); }
+.rt-qu-mx-rlbl.r-usb { border-left-color: #2bc8ff; background: rgba(43, 200, 255, 0.08); }
+.rt-qu-mx-rlbl b { font-family: var(--mono); font-size: 11px; font-weight: 900; color: #fff; }
+.rt-qu-mx-rlbl.r-loc b { color: #ff828b; }
+.rt-qu-mx-rlbl.r-dsn b { color: #ffcb6b; }
+.rt-qu-mx-rlbl.r-usb b { color: #7ce6ff; }
+.rt-qu-mx-rlbl small { font-size: 8px; font-weight: 800; color: #8ca5bd; }
+
+.rt-qu-dot {
+  border-radius: 5px;
+  background: #09111a;
+  border: 1px solid #162535;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.12s, border-color 0.12s;
+}
+.rt-qu-dot:hover { background: #101e2d; border-color: #2e4a66; }
+.rt-qu-dot i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid #283f56;
+  background: #060b11;
+  display: block;
+  transition: transform 0.12s, background 0.12s, box-shadow 0.12s;
+}
+.rt-qu-dot.on.r-loc { background: rgba(255, 59, 71, 0.14); border-color: rgba(255, 77, 90, 0.55); }
+.rt-qu-dot.on.r-loc i { background: #ff3b47; border-color: #ffb0b5; box-shadow: 0 0 7px rgba(255, 59, 71, 0.75); transform: scale(1.1); }
+.rt-qu-dot.on.r-dsn { background: rgba(255, 174, 43, 0.14); border-color: rgba(255, 174, 43, 0.55); }
+.rt-qu-dot.on.r-dsn i { background: #ffae2b; border-color: #ffe3a8; box-shadow: 0 0 7px rgba(255, 174, 43, 0.75); transform: scale(1.1); }
+.rt-qu-dot.on.r-usb { background: rgba(30, 200, 255, 0.14); border-color: rgba(30, 200, 255, 0.55); }
+.rt-qu-dot.on.r-usb i { background: #1ec8ff; border-color: #b5f2ff; box-shadow: 0 0 7px rgba(30, 200, 255, 0.75); transform: scale(1.1); }
+.rt-qu-mx-rlbl.r-aesb { border-left-color: #2ee673; background: rgba(46, 230, 115, 0.08); }
+.rt-qu-mx-rlbl.r-aesb b { color: #7effac; }
+.rt-qu-dot.on.r-aesb { background: rgba(46, 230, 115, 0.14); border-color: rgba(46, 230, 115, 0.55); }
+.rt-qu-dot.on.r-aesb i { background: #2ee673; border-color: #b5ffd0; box-shadow: 0 0 7px rgba(46, 230, 115, 0.75); transform: scale(1.1); }
+
+/* ================= v85 · ORTAK MATRİS I/O FELSEFESİ (PATCH KİLİDİ + 2-BLOK + dLive CROSSPOINT) ================= */
+.rt-head-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.rt-patch-lock {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 6px;
+  background: #0b2416;
+  border: 1.2px solid #2aa85c;
+  color: #8dffb4;
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 900;
+  cursor: pointer;
+  flex: none;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.rt-patch-lock.locked {
+  background: #331116;
+  border-color: #ff4d5a;
+  color: #ffb0b6;
+  box-shadow: 0 0 8px rgba(255, 59, 71, 0.28);
+}
+
+/* Qu-24 2-Blok Parmak Dostu Matris (CH1-16 + CH17-24/ST1-3, 55x40px, sıfır kaydırma) */
+.rt-qu-mx-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: none;
+}
+.rt-qu-mx-pad {
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.015);
+  border: 1px dashed rgba(45, 70, 96, 0.35);
+}
+.rt-qu-mx-scroll.locked .rt-qu-dot {
+  cursor: not-allowed;
+  opacity: 0.78;
+}
+
+/* dLive / SQ Tarzı Crosspoint Kare Matrisi (Qu-24 dSNAKE OUT 1-12) */
+.rt-dl-zoom {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.rt-dl-zoom button {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #0d1724;
+  border: 1.2px solid #2b4560;
+  color: #dceaf7;
+  font-size: 14px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.rt-dl-zoom button:hover {
+  border-color: var(--cy);
+  color: #fff;
+}
+.rt-dl-wrap {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  overflow: auto;
+  border-radius: 7px;
+  background: #060b12;
+  border: 1px solid #1b2f43;
+  padding: 5px;
+  box-sizing: border-box;
+}
+.rt-dl-mx {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-width: 100%;
+  box-sizing: border-box;
+}
+.rt-dl-mx.z0 { --dl-ch: 0px;  --dl-rh: 34px; }
+.rt-dl-mx.z1 { --dl-ch: 42px; --dl-rh: 36px; }
+.rt-dl-mx.z2 { --dl-ch: 54px; --dl-rh: 44px; }
+.rt-dl-mx.is-in.z0 { --dl-ch: 0px;  --dl-rh: 22px; }
+.rt-dl-mx.is-in.z1 { --dl-ch: 36px; --dl-rh: 30px; }
+.rt-dl-mx.is-in.z2 { --dl-ch: 46px; --dl-rh: 38px; }
+.rt-dl-corner {
+  height: 32px;
+  border-radius: 4px;
+  background: #0c1520;
+  border: 1px solid #1d3145;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--mono);
+  font-size: 7.5px;
+  font-weight: 900;
+  color: #7c95ad;
+  position: sticky;
+  top: 0;
+  left: 0;
+  z-index: 4;
+}
+.rt-dl-colh {
+  height: 32px;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #0b1420;
+  border: 1px solid #1a2d40;
+  border-top: 2px solid var(--cc, #ffae2b);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--mono);
+  font-size: 7.5px;
+  font-weight: 900;
+  color: #d8e8f8;
+  text-align: center;
+  line-height: 1.05;
+  padding: 1px;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+.rt-dl-colh small {
+  font-size: 6.5px;
+  font-weight: 900;
+  color: #8fb2d4;
+}
+.rt-dl-rowh {
+  height: var(--dl-rh, 34px);
+  min-width: 0;
+  border-radius: 4px;
+  background: #0a141f;
+  border: 1px solid #1b3146;
+  border-left: 3px solid #2ee673;
+  padding: 0 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-family: var(--mono);
+  position: sticky;
+  left: 0;
+  z-index: 2;
+}
+.rt-dl-mx.is-in .rt-dl-rowh {
+  border-left-color: #ffae2b;
+}
+.rt-dl-rowh b { font-size: 8.5px; font-weight: 900; color: #eef6ff; white-space: nowrap; }
+.rt-dl-rowh em {
+  font-style: normal;
+  font-size: 7.2px;
+  font-weight: 800;
+  color: #7d96ae;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+.rt-dl-rowh span { font-size: 7.6px; font-weight: 900; color: #7effac; white-space: nowrap; }
+.rt-dl-mx.is-in .rt-dl-rowh span { color: #ffd47a; }
+.rt-dl-cell {
+  height: var(--dl-rh, 34px);
+  min-width: 0;
+  border-radius: 3px;
+  background: #0a121b;
+  border: 1px solid #182738;
+  cursor: pointer;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.1s, border-color 0.1s;
+}
+.rt-dl-cell:hover {
+  background: #132234;
+  border-color: #365778;
+}
+.rt-dl-cell.on {
+  background: linear-gradient(180deg, #8fd6f2 0%, #48a7cc 100%);
+  border-color: #d9f6ff;
+  box-shadow: 0 0 8px rgba(56, 212, 255, 0.45);
+}
+.rt-dl-mx.is-in .rt-dl-cell.on {
+  background: linear-gradient(180deg, #ffd166 0%, #c97d08 100%);
+  border-color: #fff0c2;
+  box-shadow: 0 0 8px rgba(255, 174, 43, 0.48);
+}
+.rt-dl-wrap.locked .rt-dl-cell {
+  cursor: not-allowed;
+  opacity: 0.78;
+}
+
+/* X32 4x4 Blok Noktalı Matris */
+.rt-x32-mx-sub {
+  font-family: var(--mono);
+  font-size: 8px;
+  font-weight: 900;
+  color: #cfe6fc;
+  margin-left: 6px;
+}
+
+/* v88 · Qu-24 Arka Panel ALT OUT & AES OUT Kaynak Seçici */
+.rt-qu-rearouts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  flex: none;
+}
+.rt-qu-rearblk {
+  background: #070e17;
+  border: 1px solid #1b2f43;
+  border-left: 3px solid #ffae2b;
+  border-radius: 7px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.rt-qu-rearblk.is-aes {
+  border-left-color: #1ec8ff;
+}
+.rt-qu-rearhd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: var(--mono);
+}
+.rt-qu-rearhd b {
+  font-size: 9px;
+  font-weight: 900;
+  color: #ffd47a;
+}
+.rt-qu-rearblk.is-aes .rt-qu-rearhd b {
+  color: #7ee6ff;
+}
+.rt-qu-rearhd span {
+  font-size: 8.5px;
+  font-weight: 900;
+  color: #d8ecff;
+  background: #0d1a29;
+  border: 1px solid #233c56;
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+.rt-qu-rearpills {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+.rt-qu-rearpills button {
+  height: 26px;
+  border-radius: 4px;
+  background: #0d1622;
+  border: 1px solid #1e3145;
+  color: #8ba5be;
+  font-family: var(--mono);
+  font-size: 7.5px;
+  font-weight: 900;
+  cursor: pointer;
+  padding: 0 2px;
+  white-space: nowrap;
+}
+.rt-qu-rearpills button.on {
+  background: linear-gradient(180deg, #c97d08 0%, #7d4a02 100%);
+  border-color: #ffd37a;
+  color: #fff8e6;
+}
+.rt-qu-rearblk.is-aes .rt-qu-rearpills button.on {
+  background: linear-gradient(180deg, #127ea6 0%, #094b66 100%);
+  border-color: #6ce0ff;
+  color: #f0fbff;
+}
+.rt-qu-rearouts.locked .rt-qu-rearpills button {
+  cursor: not-allowed;
+  opacity: 0.72;
 }

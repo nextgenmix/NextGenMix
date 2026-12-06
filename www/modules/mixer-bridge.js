@@ -1054,6 +1054,9 @@ NG.MixerBridge = {
   setPreampGain(chIdx0, db)     { const d = this.getDriver(); if (d) this._execCmd(d.cmdPreampGain(chIdx0, db), { throttleKey: `gain:${chIdx0}` }); },
   setUsbTrim(chIdx0, db)        { const d = this.getDriver(); if (d) this._execCmd(d.cmdUsbTrim(chIdx0, db), { throttleKey: `trim:${chIdx0}` }); },
   setPhantom(chIdx0, on)        { const d = this.getDriver(); if (d) this._execCmd(d.cmdPhantom(chIdx0, on)); },
+  setPad(chIdx0, on)            { const d = this.getDriver(); if (d && d.cmdPad) this._execCmd(d.cmdPad(chIdx0, on)); },
+  setDirectOut(chIdx0, db)      { const d = this.getDriver(); if (d && d.cmdDirectOut) this._execCmd(d.cmdDirectOut(chIdx0, db), { throttleKey: `dirout:${chIdx0}` }); },
+  setDirectOutTap(chIdx0, tap)  { const d = this.getDriver(); if (d && d.cmdDirectOutTap) this._execCmd(d.cmdDirectOutTap(chIdx0, tap)); },
   setPhase(chIdx0, inv)         { const d = this.getDriver(); if (d) this._execCmd(d.cmdPhase(chIdx0, inv)); },
   setHpfOn(chIdx0, on)          { const d = this.getDriver(); if (d) this._execCmd(d.cmdHpfOn(chIdx0, on)); },
   setHpfFreq(chIdx0, hz)        { const d = this.getDriver(); if (d) this._execCmd(d.cmdHpfFreq(chIdx0, hz), { throttleKey: `hpf:${chIdx0}` }); },
@@ -1104,6 +1107,9 @@ NG.MixerBridge = {
       case 'gain':        return kind === 'ch' ? this.setPreampGain(chIdx0, val) : undefined;
       case 'trim':        return kind === 'ch' ? this.setUsbTrim(chIdx0, val) : undefined;
       case 'v48':         return kind === 'ch' ? this.setPhantom(chIdx0, !!val) : undefined;
+      case 'pad':         return kind === 'ch' ? this.setPad(chIdx0, !!val) : undefined;
+      case 'dirOut':      return kind === 'ch' ? this.setDirectOut(chIdx0, val) : undefined;
+      case 'dirOutSrc':   return kind === 'ch' ? this.setDirectOutTap(chIdx0, val) : undefined;
       case 'phase':       return kind === 'ch' ? this.setPhase(chIdx0, !!val) : undefined;
       case 'lc':          return kind === 'ch' ? this.setHpfOn(chIdx0, !!val) : undefined;
       case 'lcFreq':      return kind === 'ch' ? this.setHpfFreq(chIdx0, val) : undefined;
@@ -1133,6 +1139,7 @@ NG.MixerBridge = {
       case 'comp.rel':    return this.setComp(chIdx0, { rel: val }, false, kind);
       case 'comp.mix':    return this.setComp(chIdx0, { mix: val }, false, kind);
       case 'comp.knee':   return this.setComp(chIdx0, { knee: val }, true, kind);
+      case 'comp.quType': return this.setComp(chIdx0, { quType: val }, true, kind);
       case 'comp.mode':   return this.setComp(chIdx0, { mode: val }, true, kind);
       case 'comp.det':    return this.setComp(chIdx0, { det: val }, true, kind);
       case 'comp.env':    return this.setComp(chIdx0, { env: val }, true, kind);
@@ -1140,7 +1147,22 @@ NG.MixerBridge = {
       case 'comp.scType': return this.setComp(chIdx0, { scType: val }, true, kind);
       case 'comp.scFreq': return this.setComp(chIdx0, { scFreq: val }, false, kind);
       case 'comp.key':    return this.setComp(chIdx0, { key: val }, true, kind);
+      case 'ducker.on':      return this.setDucker(chIdx0, { on: !!val }, true, kind);
+      case 'ducker.gang':    return this.setDucker(chIdx0, { gang: !!val }, true, kind);
+      case 'ducker.trigger': return this.setDucker(chIdx0, { trigger: val }, true, kind);
+      case 'ducker.thr':     return this.setDucker(chIdx0, { thr: val }, false, kind);
+      case 'ducker.depth':   return this.setDucker(chIdx0, { depth: val }, false, kind);
+      case 'ducker.att':     return this.setDucker(chIdx0, { att: val }, true, kind);
+      case 'ducker.hold':    return this.setDucker(chIdx0, { hold: val }, true, kind);
+      case 'ducker.rel':     return this.setDucker(chIdx0, { rel: val }, true, kind);
     }
+  },
+  setDucker(chIdx0, params, immediate = false, kind = 'ch') {
+    const drv = this.getDriver();
+    if (!drv || typeof drv.cmdDucker !== 'function') return;
+    const cmds = drv.cmdDucker(kind, chIdx0, params);
+    if (!Array.isArray(cmds) || !cmds.length) return;
+    this._execCmd(cmds, immediate ? {} : { throttleKey: `dk:${kind}:${chIdx0}` });
   },
 
   /** Bir kanalın tüm işleme ayarlarını (Copy/Paste, Preset veya Reset CH sonrası) XR18'e toplu gönderir */
@@ -1186,6 +1208,7 @@ NG.MixerBridge = {
   setX32ClockSource(srcIdx)         { const d = this.getDriver(); if (d && d.cmdClockSource) this._execCmd(d.cmdClockSource(srcIdx)); },
   setQuDriveTransport(action, mode) { const d = this.getDriver(); if (d && d.cmdQuDrive) this._execCmd(d.cmdQuDrive(action, mode)); },
   setQuChInputSource(chIdx0, src)   { const d = this.getDriver(); if (d && d.cmdChInputSource) this._execCmd(d.cmdChInputSource(chIdx0, src)); },
+  setQuGlobalUsbSource(mode)        { const d = this.getDriver(); if (d && d.cmdQuGlobalUsbSource) this._execCmd(d.cmdQuGlobalUsbSource(mode)); },
   setQuMidiChannel(ch0)             { const d = this.getDriver(); if (d && d.setMidiChannel) d.setMidiChannel(ch0); },
   setQuOutGeqOn(kind, idx0, on)     { const d = this.getDriver(); if (d && d.cmdOutGeqOn) this._execCmd(d.cmdOutGeqOn(kind, idx0, !!on)); },
   setQuOutGeqBand(kind, idx0, b, db){ const d = this.getDriver(); if (d && d.cmdOutGeqBand) this._execCmd(d.cmdOutGeqBand(kind, idx0, b, db), { throttleKey: `qugeq:${kind}:${idx0}:${b}` }); },

@@ -26,6 +26,7 @@ const PAGE_META = {
   peq:      { p1: 'EĞRİ · RTA',  p2: 'BANT · Q' },
   gate:     { p1: 'EĞRİ · AYAR', p2: 'MOD · KEY' },
   comp:     { p1: 'EĞRİ · AYAR', p2: 'MOD · KEY' },
+  ducker:   { p1: 'EĞRİ · TETİK', p2: 'DEPTH · HIZ' },
   sends:    { p1: 'BUS 1–6',     p2: 'FX · PAN' }
 };
 

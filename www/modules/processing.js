@@ -64,7 +64,7 @@ function selectTarget(kind, idx) {
   if (typeof ensurePeqBandCount === 'function' && (nextBands !== prevBands || nextBands !== curPeqBandCount || nextHasHpf !== curPeqHasHpf)) {
     ensurePeqBandCount(nextBands, nextHasHpf);
   }
-  const viewCapMap = { overview: 'overview', preamp: 'preamp', peq: 'peq', gate: 'gate', comp: 'comp', sends: 'sends', automix: 'automix' };
+  const viewCapMap = { overview: 'overview', preamp: 'preamp', peq: 'peq', gate: 'gate', comp: 'comp', ducker: 'ducker', sends: 'sends', automix: 'automix' };
   const req = viewCapMap[S.view];
   if (req && !caps[req]) {
     const fallback = caps.peq ? 'peq' : 'preamp';
@@ -282,15 +282,16 @@ NG.buildStrips = function() {
     const mixerStripHtml = hasMixerDsp ? `
       <div class="st-mixer" data-mixerstrip="1">
         <div class="sm-blk b-pre" data-minigo="preamp" title="Preamp / Config aç">
-          <div class="sm-hd"><b class="sm-chcode">${esc(stripCode)}</b><em class="sm-gain">+18dB</em></div>
+          <div class="sm-hd"><b class="sm-chcode">${esc(stripCode)}</b><span class="sm-src-tag" title="Qu-24 Kanal Kaynağı">LOC</span><em class="sm-gain">+18dB</em></div>
           <div class="sm-pre-pills">
             <span class="sm-p p48">${meta.kind === 'ch' ? '48V' : 'INS'}</span>
+            <span class="sm-p ppad">PAD</span>
             <span class="sm-p ppol">${meta.kind === 'ch' ? 'Ø' : 'LR'}</span>
             <span class="sm-p phpf">${meta.kind === 'ch' ? 'HPF' : 'ST'}</span>
           </div>
         </div>
         <div class="sm-blk b-gate" data-minigo="gate" title="Gate aç">
-          <div class="sm-hd"><b>GATE</b><span class="sm-st sm-g-st">OFF</span></div>
+          <div class="sm-hd"><b>GATE</b><span class="sm-dk-tag" data-minigo="ducker" title="Qu-24 Ducker aç">DK</span><span class="sm-st sm-g-st">OFF</span></div>
           <div class="sm-sub sm-g-sub">-50 dB</div>
           <div class="sm-bar sm-g-bar"><i></i></div>
         </div>
@@ -1422,40 +1423,95 @@ function ensureScPickModal() {
   return m;
 }
 
+function syncQuDuckerGang(srcObj) {
+  if (!srcObj || !srcObj.ducker || !srcObj.ducker.gang) return;
+  const d = srcObj.ducker;
+  const copyFields = (target) => {
+    if (!target || target === srcObj || !target.ducker || !target.ducker.gang) return;
+    target.ducker.trigger = d.trigger;
+    target.ducker.thr = d.thr;
+    target.ducker.depth = d.depth;
+    target.ducker.att = d.att;
+    target.ducker.hold = d.hold;
+    target.ducker.rel = d.rel;
+  };
+  if (Array.isArray(S.ch)) S.ch.forEach(copyFields);
+  if (Array.isArray(S.buses)) S.buses.forEach(copyFields);
+}
+
+function getDuckerTriggerLabel(code) {
+  const s = String(code || 'CH01').toUpperCase();
+  const mCh = s.match(/^CH(\d+)$/);
+  if (mCh) {
+    const idx = Math.max(0, +mCh[1] - 1);
+    const ch = S.ch && S.ch[idx];
+    const nm = (ch && ch.name) ? ch.name : chCode(idx);
+    return `${chCode(idx)} · ${nm}`;
+  }
+  const mSt = s.match(/^ST(\d+)$/);
+  if (mSt) {
+    const caps = NG.getMixerCaps ? NG.getMixerCaps() : { monoCh: 24 };
+    const idx = caps.monoCh + (+mSt[1] - 1);
+    const ch = S.ch && S.ch[idx];
+    return `ST${mSt[1]}${ch && ch.name && ch.name !== 'ST' + mSt[1] ? ' · ' + ch.name : ''}`;
+  }
+  const mBus = s.match(/^BUS(\d+)$/);
+  if (mBus) {
+    const bIdx = +mBus[1] - 1;
+    const bCode = NG.getBusCode ? NG.getBusCode(bIdx) : ('BUS ' + mBus[1]);
+    return bCode;
+  }
+  return s;
+}
+
 function openScPickModal(cfg) {
   const modal = ensureScPickModal();
-  const curVal = String(getP(cfg.path) || (cfg.dynamicKey ? 'SELF' : 'HPF')).replace(/^MIX(\d+)$/, 'BUS$1');
+  const curVal = String(getP(cfg.path) || (cfg.dynamicKey ? (cfg.noSelf ? 'CH01' : 'SELF') : 'HPF')).replace(/^MIX(\d+)$/, 'BUS$1');
   const tgt = getSelTarget();
   const chTitle = (tgt.kind === 'ch' && S.ch[tgt.idx])
     ? `${chCode(tgt.idx)} · ${S.ch[tgt.idx].name}`
-    : (tgt.kind === 'main' ? 'MAIN LR' : `${tgt.kind.toUpperCase()} ${tgt.idx + 1}`);
+    : (tgt.kind === 'main' ? 'MAIN LR' : `${NG.getTargetCode(tgt)}`);
 
   const applyPick = val => {
     setP(cfg.path, val);
+    if (cfg.path && cfg.path.startsWith('ducker.')) syncQuDuckerGang(cur());
     if (NG.MixerBridge) NG.MixerBridge.syncControlPath(tgt.idx, cfg.path, val, tgt.kind);
     const lblEl = document.querySelector(cfg.lbl);
-    if (lblEl) lblEl.textContent = (cfg.dynamicKey ? getKeySourceLabel(val) : val) + ' ▾';
+    if (lblEl) {
+      const txt = cfg.noSelf ? getDuckerTriggerLabel(val) : (cfg.dynamicKey ? getKeySourceLabel(val) : val);
+      lblEl.textContent = txt + ' ▾';
+    }
     modal.classList.add('hidden');
     NG.renderAll();
   };
 
   if (cfg.dynamicKey) {
-    const caps = NG.getMixerCaps ? NG.getMixerCaps() : { monoCh: 16, buses: 6 };
+    const caps = NG.getMixerCaps ? NG.getMixerCaps() : { monoCh: 16, buses: 6, auxCh: 1 };
     const chCards = Array.from({ length: caps.monoCh }, (_, i) => {
       const code = 'CH' + String(i + 1).padStart(2, '0');
+      const disp = chCode(i);
       const ch = S.ch[i];
-      const nm = (ch && ch.name) ? ch.name : code;
+      const nm = (ch && ch.name) ? ch.name : disp;
       const col = (ch && ch.color) || '#2ee673';
       return `<button type="button" class="scpk-ch${curVal === code ? ' on' : ''}" data-v="${code}" style="--cc:${col}">
-        <b>${code}</b><span>${esc(nm)}</span>
+        <b>${disp}</b><span>${esc(nm)}</span>
       </button>`;
     }).join('');
+    const stCards = (cfg.noSelf && S.mixer === 'qu24') ? Array.from({ length: 3 }, (_, k) => {
+      const code = 'ST' + (k + 1);
+      const ch = S.ch[caps.monoCh + k];
+      const nm = (ch && ch.name) ? ch.name : code;
+      return `<button type="button" class="scpk-ch${curVal === code ? ' on' : ''}" data-v="${code}" style="--cc:#c97aff">
+        <b>${code}</b><span>${esc(nm)}</span>
+      </button>`;
+    }).join('') : '';
     const busCards = Array.from({ length: caps.buses }, (_, b) => {
       const code = 'BUS' + (b + 1);
+      const bLbl = NG.getBusCode ? NG.getBusCode(b) : ('BUS ' + (b + 1));
       const bo = S.buses && S.buses[b];
-      const nm = (bo && bo.name) ? bo.name : (BUS_NAMES[b] || ('BUS ' + (b + 1)));
+      const nm = (bo && bo.name) ? bo.name : (BUS_NAMES[b] || bLbl);
       return `<button type="button" class="scpk-bus${curVal === code ? ' on' : ''}" data-v="${code}">
-        <b>BUS ${b + 1}</b><span>${esc(nm)}</span>
+        <b>${bLbl}</b><span>${esc(nm)}</span>
       </button>`;
     }).join('');
 
@@ -1464,16 +1520,16 @@ function openScPickModal(cfg) {
         <div class="scpk-head">
           <div>
             <b>🎯 ${cfg.title}</b>
-            <small>${esc(chTitle)} · ${caps.monoCh + caps.buses + 1} Sidechain / Key Source</small>
+            <small>${esc(chTitle)} · ${cfg.noSelf ? 'Priority Trigger Source' : ((caps.monoCh + caps.buses + 1) + ' Sidechain / Key Source')}</small>
           </div>
           <button type="button" class="scpk-x" id="scpkClose">✕</button>
         </div>
-        <button type="button" class="scpk-self${curVal === 'SELF' ? ' on' : ''}" data-v="SELF">
+        ${cfg.noSelf ? '' : `<button type="button" class="scpk-self${curVal === 'SELF' ? ' on' : ''}" data-v="SELF">
           ● SELF — KENDİ KANAL SİNYALİ (${esc(chTitle)})
-        </button>
-        <div class="scpk-sub">GİRİŞ KANALLARI (CH01 – CH${caps.monoCh})</div>
-        <div class="scpk-chgrid">${chCards}</div>
-        <div class="scpk-sub">MONİTÖR / AUX BUS (BUS 1 – ${caps.buses})</div>
+        </button>`}
+        <div class="scpk-sub">GİRİŞ KANALLARI (CH1 – CH${caps.monoCh}${stCards ? ' · ST1–ST3' : ''})</div>
+        <div class="scpk-chgrid">${chCards}${stCards}</div>
+        <div class="scpk-sub">${S.mixer === 'qu24' ? 'MIX / GRP / MTX ÇIKIŞLARI' : ('MONİTÖR / AUX BUS (BUS 1 – ' + caps.buses + ')')}</div>
         <div class="scpk-busgrid">${busCards}</div>
       </div>`;
   } else {
@@ -1512,10 +1568,11 @@ function openScPickModal(cfg) {
 
 function initDropdownsAndCompPages() {
   const ddData = {
-    scType:  { path: 'comp.scType',  lbl: '#scTypeLbl', title: 'COMP · SIDECHAIN FILTER TYPE', items: ['HPF', 'LPF', 'BPF', 'PEAK'] },
-    scKey:   { path: 'comp.key',     lbl: '#scKeyLbl',  title: 'COMP · SIDECHAIN / KEY SOURCE', dynamicKey: true },
-    gateFlt: { path: 'gate.fltType', lbl: '#gFlt',      title: 'GATE · KEY FILTER TYPE',       items: ['HPF', 'LPF', 'BPF', 'PEAK'] },
-    gateKey: { path: 'gate.keySrc',  lbl: '#gKey',      title: 'GATE · SIDECHAIN / KEY SOURCE', dynamicKey: true }
+    scType:     { path: 'comp.scType',    lbl: '#scTypeLbl', title: 'COMP · SIDECHAIN FILTER TYPE', items: ['HPF', 'LPF', 'BPF', 'PEAK'] },
+    scKey:      { path: 'comp.key',       lbl: '#scKeyLbl',  title: 'COMP · SIDECHAIN / KEY SOURCE', dynamicKey: true },
+    gateFlt:    { path: 'gate.fltType',   lbl: '#gFlt',      title: 'GATE · KEY FILTER TYPE',       items: ['HPF', 'LPF', 'BPF', 'PEAK'] },
+    gateKey:    { path: 'gate.keySrc',    lbl: '#gKey',      title: 'GATE · SIDECHAIN / KEY SOURCE', dynamicKey: true },
+    duckerTrig: { path: 'ducker.trigger', lbl: '#dkTrigLbl', title: 'QU-24 DUCKER · PRIORITY TRIGGER', dynamicKey: true, noSelf: true }
   };
   document.addEventListener('click', e => {
     const trigger = e.target.closest('.dd-btn');
@@ -1550,6 +1607,7 @@ function wireControls() {
       if (el.dataset.ctl === 'pan' && Math.abs(v) <= 3) v = 0;
       const val = clamp(v, mn, mx);
       setP(el.dataset.ctl, val);
+      if (el.dataset.ctl && el.dataset.ctl.startsWith('ducker.')) syncQuDuckerGang(cur());
       const tgt = getSelTarget();
       if (NG.MixerBridge) NG.MixerBridge.syncControlPath(tgt.idx, el.dataset.ctl, val, tgt.kind);
       NG.renderAll();
@@ -1596,9 +1654,17 @@ function wireControls() {
       e.stopPropagation();
       const p = tg.dataset.tog;
       const tgt = getSelTarget();
-      if (p === 'link' && tgt.kind === 'ch' && tgt.idx >= 16) return; // XR18 AUX IN (17/18) donanımsal olarak sabit stereo
+      const monoCnt = NG.getMixerCaps ? NG.getMixerCaps().monoCh : 16;
+      if (p === 'link' && tgt.kind === 'ch' && tgt.idx >= monoCnt) return; // Stereo AUX / ST girişler donanımsal olarak sabit stereo
       const nv = !getP(p);
       setP(p, nv);
+      if (p === 'pad' && tgt.kind === 'ch' && S.mixer === 'qu24') {
+        const chObj = cur();
+        if (chObj) {
+          const nextG = clamp((Number(chObj.gain) || 0) + (nv ? -20 : 20), nv ? -15 : 5, nv ? 40 : 60);
+          chObj.gain = Math.round(nextG);
+        }
+      }
       if (p === 'lrAssign') {
         if (NG.MixerBridge) NG.MixerBridge.setMainAssign(tgt.idx, nv, tgt.kind);
       } else if (NG.MixerBridge) {
@@ -1620,6 +1686,7 @@ function wireControls() {
       }
       else if (p === 'amix') { nextVal = getP(p) === v ? '' : v; setP(p, nextVal); }
       else { setP(p, v); }
+      if (p && p.startsWith('ducker.')) syncQuDuckerGang(cur());
       if (NG.MixerBridge) NG.MixerBridge.syncControlPath(tgt.idx, p, nextVal, tgt.kind);
       NG.renderAll();
     }
@@ -1652,7 +1719,8 @@ function buildMiniEqSvgPaths(eqObj, lcOn, lcFreq) {
     }
     if (lcOn && lcFreq > 20 && f < lcFreq * 3.5) {
       const x = f / lcFreq;
-      const m = Math.pow(x, 4) / (1 + Math.pow(x, 4));
+      const ord = S.mixer === 'qu24' ? 6 : 4;
+      const xp = Math.pow(x, ord), m = xp / (1 + xp);
       g += 10 * Math.log10(m + 1e-9);
     }
     const xPos = (i / 20) * 72;
@@ -1703,24 +1771,47 @@ function renderMixerStripDsp(el, meta) {
 
   const caps = NG.getTargetCaps({ kind: meta.kind, idx: isCh ? meta.chIdx : (isBus ? meta.busIdx : (isFxRet ? meta.fxIdx : 0)) });
 
-  // 1) PREAMP / CONFIG
+  // 1) PREAMP / CONFIG (+ Qu-24 Kaynak Rozeti LOC / dSN / USB)
   const preBlk = $('.b-pre', box);
   if (preBlk) {
     const gainEl = $('.sm-gain', preBlk);
+    const srcTag = $('.sm-src-tag', preBlk);
     const p48 = $('.p48', preBlk);
+    const ppad = $('.ppad', preBlk);
     const ppol = $('.ppol', preBlk);
     const phpf = $('.phpf', preBlk);
+    let qSrc = 'local';
+    if (srcTag) {
+      if (isCh && S.mixer === 'qu24') {
+        qSrc = (S.qu24 && Array.isArray(S.qu24.chSrc) && S.qu24.chSrc[meta.chIdx]) || (obj.src === 'USB B' ? 'usb' : (obj.src === 'dSNAKE' ? 'dsnake' : 'local'));
+        const lbl = qSrc === 'usb' ? 'USB' : (qSrc === 'dsnake' ? 'dSN' : 'LOC');
+        const cls = qSrc === 'usb' ? 's-usb' : (qSrc === 'dsnake' ? 's-dsn' : 's-loc');
+        srcTag.textContent = lbl;
+        srcTag.className = 'sm-src-tag show ' + cls;
+      } else {
+        srcTag.className = 'sm-src-tag';
+      }
+    }
     if (isCh) {
-      const gVal = Math.round(Number(obj.gain) || 0);
-      if (gainEl) gainEl.textContent = `${gVal > 0 ? '+' : ''}${gVal}dB`;
-      if (p48) { p48.textContent = '48V'; p48.classList.toggle('na', isAux); p48.classList.toggle('on', !isAux && !!obj.v48); }
-      if (ppol) { ppol.textContent = 'Ø'; ppol.classList.toggle('na', isAux); ppol.classList.toggle('on', !isAux && !!obj.phase); }
+      const isQu = S.mixer === 'qu24';
+      const isQuTrim = isQu && (isAux || qSrc === 'usb');
+      const gVal = Math.round(Number(isQuTrim ? obj.trim : obj.gain) || 0);
+      if (gainEl) gainEl.textContent = `${isQuTrim ? 'T' : ''}${gVal > 0 ? '+' : ''}${gVal}dB`;
+      const no48v = isAux || (isQu && qSrc === 'usb');
+      if (p48) { p48.textContent = '48V'; p48.classList.toggle('na', no48v); p48.classList.toggle('on', !no48v && !!obj.v48); }
+      if (ppad) {
+        const showPad = isQu && !isAux && qSrc === 'dsnake' && !!obj.pad;
+        ppad.classList.toggle('show', showPad);
+      }
+      const noPolHpf = isAux && !isQu;
+      if (ppol) { ppol.textContent = 'Ø'; ppol.classList.toggle('na', noPolHpf); ppol.classList.toggle('on', !noPolHpf && !!obj.phase); }
       if (phpf) {
-        phpf.classList.toggle('na', isAux);
-        phpf.classList.toggle('on', !isAux && !!obj.lc);
-        phpf.textContent = (!isAux && obj.lc) ? `${Math.round(obj.lcFreq || 80)}` : 'HPF';
+        phpf.classList.toggle('na', noPolHpf);
+        phpf.classList.toggle('on', !noPolHpf && !!obj.lc);
+        phpf.textContent = (!noPolHpf && obj.lc) ? `${Math.round(obj.lcFreq || 80)}` : 'HPF';
       }
     } else {
+      if (ppad) ppad.classList.remove('show');
       if (gainEl) gainEl.textContent = isMain ? 'MAIN' : (isBus ? 'OUT' : 'FX');
       if (p48) { p48.textContent = 'INS'; p48.classList.toggle('na', !caps.insert); p48.classList.toggle('on', !!caps.insert && !!obj.insOn); }
       if (ppol) { ppol.textContent = 'LR'; ppol.classList.toggle('na', !caps.hasLrAssign); ppol.classList.toggle('on', !!caps.hasLrAssign && obj.lrAssign !== false); }
@@ -1733,15 +1824,19 @@ function renderMixerStripDsp(el, meta) {
     }
   }
 
-  // 2) GATE
+  // 2) GATE (+ Qu-24 Ducker rozeti)
   const gBlk = $('.b-gate', box);
   if (gBlk) {
+    const isQu = S.mixer === 'qu24';
     const hasGate = !!caps.gate && !!obj.gate;
     gBlk.classList.toggle('na', !hasGate);
     const gOn = hasGate && !!obj.gate.on;
-    const isDuck = hasGate && obj.gate.mode === 'DUCK';
+    const isDuck = !isQu && hasGate && obj.gate.mode === 'DUCK';
+    const dkOn = isQu && !!caps.ducker && !!(obj.ducker && obj.ducker.on);
     gBlk.classList.toggle('on', gOn && !isDuck);
-    gBlk.classList.toggle('duck', gOn && isDuck);
+    gBlk.classList.toggle('duck', (gOn && isDuck) || dkOn);
+    const dkTag = $('.sm-dk-tag', gBlk);
+    if (dkTag) dkTag.classList.toggle('show', dkOn);
     const gSt = $('.sm-g-st', gBlk);
     if (gSt) {
       gSt.textContent = !hasGate ? '—' : (gOn ? (isDuck ? 'DUCK' : 'ON') : 'OFF');
@@ -1775,15 +1870,17 @@ function renderMixerStripDsp(el, meta) {
   // 4) COMP / DYNAMICS
   const cBlk = $('.b-comp', box);
   if (cBlk) {
+    const isQu = S.mixer === 'qu24';
     const hasComp = !!caps.comp && !!obj.comp;
     cBlk.classList.toggle('na', !hasComp);
     const cOn = hasComp && !!obj.comp.on;
-    const isLim = hasComp && obj.comp.mode === 'LIMITER';
+    const isLim = !isQu && hasComp && obj.comp.mode === 'LIMITER';
+    const quShort = { PEAK: 'PEAK', RMS: 'RMS', OPTO: 'OPTO', PUNCH: 'PNCH' }[obj.comp && obj.comp.quType] || 'PEAK';
     cBlk.classList.toggle('on', cOn && !isLim);
     cBlk.classList.toggle('lim', cOn && isLim);
     const cSt = $('.sm-c-st', cBlk);
     if (cSt) {
-      cSt.textContent = !hasComp ? '—' : (cOn ? (isLim ? 'LIM' : 'ON') : 'OFF');
+      cSt.textContent = !hasComp ? '—' : (cOn ? (isQu ? quShort : (isLim ? 'LIM' : 'ON')) : 'OFF');
       cSt.className = 'sm-st sm-c-st' + (cOn ? (isLim ? ' on-am' : ' on-cy') : '');
     }
     const cSub = $('.sm-c-sub', cBlk);
@@ -2060,6 +2157,56 @@ function renderMaster() {
 
 NG.renderControls = function() {
   const c = cur();
+  const _tgtPre = getSelTarget();
+  const _isQuPre = S.mixer === 'qu24';
+  const _monoNPre = NG.getMixerCaps ? NG.getMixerCaps().monoCh : 16;
+  const _isStChPre = _isQuPre && _tgtPre.kind === 'ch' && _tgtPre.idx >= _monoNPre;
+  const _quSrcPre = (_isQuPre && _tgtPre.kind === 'ch' && S.qu24)
+    ? ((Array.isArray(S.qu24.chSrc) && S.qu24.chSrc[_tgtPre.idx]) || (c.src === 'USB B' ? 'usb' : (c.src === 'dSNAKE' ? 'dsnake' : 'local')))
+    : 'local';
+
+  // v86: Tek Akıllı GAIN / TRIM sürgüsü ve HPF üst sınırı [data-ctl] çizilmeden ÖNCE ayarlanır
+  const preGainHsl = $('#preGainHsl');
+  const preGainLbl = $('#preGainLbl');
+  if (preGainHsl) {
+    if (_isQuPre && _tgtPre.kind === 'ch') {
+      if (_isStChPre || _quSrcPre === 'usb') {
+        preGainHsl.dataset.ctl = 'trim';
+        preGainHsl.dataset.min = '-24';
+        preGainHsl.dataset.max = '24';
+        preGainHsl.dataset.step = '1';
+        preGainHsl.dataset.c = 'cyan';
+        if (preGainLbl) preGainLbl.textContent = _isStChPre ? 'TRIM (STEREO)' : `TRIM (${S.qu24 && S.qu24.usbGlobal === 'usbb' ? 'USB-B' : 'QU-DRIVE'})`;
+      } else if (_quSrcPre === 'dsnake') {
+        const padOn = !!c.pad;
+        preGainHsl.dataset.ctl = 'gain';
+        preGainHsl.dataset.min = padOn ? '-15' : '5';
+        preGainHsl.dataset.max = padOn ? '40' : '60';
+        preGainHsl.dataset.step = '1';
+        preGainHsl.dataset.c = 'amber';
+        if (preGainLbl) preGainLbl.textContent = padOn ? 'GAIN (dSNAKE · -20dB PAD)' : 'GAIN (dSNAKE)';
+      } else {
+        preGainHsl.dataset.ctl = 'gain';
+        preGainHsl.dataset.min = '-5';
+        preGainHsl.dataset.max = '60';
+        preGainHsl.dataset.step = '1';
+        preGainHsl.dataset.c = 'red';
+        if (preGainLbl) preGainLbl.textContent = 'GAIN (LOCAL · PADLESS)';
+      }
+    } else {
+      preGainHsl.dataset.ctl = 'gain';
+      preGainHsl.dataset.min = '-12';
+      preGainHsl.dataset.max = '60';
+      preGainHsl.dataset.step = '0.5';
+      preGainHsl.dataset.c = 'red';
+      if (preGainLbl) preGainLbl.textContent = 'GAIN (ANALOG)';
+    }
+  }
+  const _hpfMaxPre = _isQuPre ? 2000 : 400;
+  $$('[data-ctl="lcFreq"], [data-vctl="lcFreq"]').forEach(el => { el.dataset.max = String(_hpfMaxPre); });
+  if ($('#preHpfLbl')) $('#preHpfLbl').textContent = _isQuPre ? 'HPF FREQ (18 dB/oct)' : 'HPF FREQ';
+  if ($('#prePanLbl')) $('#prePanLbl').textContent = _isStChPre ? 'BALANCE (L / R)' : 'PAN (L / R)';
+
   $$('[data-bind]').forEach(el => { const p = el.dataset.bind, v = getP(p); el.textContent = FMT[el.dataset.fmt](v, p); });
   $$('[data-ctl]').forEach(el => {
     const p = el.dataset.ctl, v = getP(p), t = clamp(toT(v, +el.dataset.min, +el.dataset.max, el.dataset.log === '1'), 0, 1);
@@ -2160,7 +2307,11 @@ NG.renderControls = function() {
     preEl.classList.toggle('no-ins', !caps.insert);
   }
   if ($('#preMeterLbl')) $('#preMeterLbl').textContent = caps.isOutput ? 'OUT' : 'IN';
-  if ($('#preSlidersTitle')) $('#preSlidersTitle').textContent = caps.isOutput ? 'OUTPUT PAN & ROUTING' : 'GAIN · TRIM · HPF · PAN';
+  if ($('#preSlidersTitle')) {
+    $('#preSlidersTitle').textContent = caps.isOutput
+      ? 'OUTPUT PAN & ROUTING'
+      : (_isQuPre ? (_isStChPre ? 'TRIM · HPF · BALANCE' : (_quSrcPre === 'usb' ? 'TRIM (USB) · HPF · PAN' : 'GAIN · HPF · PAN')) : 'GAIN · TRIM · HPF · PAN');
+  }
   if ($('#preIdentTitle')) $('#preIdentTitle').textContent = caps.isOutput ? 'OUTPUT LABEL, ICON & COLOR' : 'CHANNEL LABEL, ICON & ASSIGN';
   if ($('#preOutLrBox')) $('#preOutLrBox').style.display = (caps.isOutput && caps.hasLrAssign) ? 'flex' : 'none';
   if ($('#btnReset')) $('#btnReset').textContent = caps.isOutput ? '↺ RESET OUT' : '↺ RESET CH';
@@ -2222,8 +2373,9 @@ NG.renderControls = function() {
   if ($('#curIconGlyph')) $('#curIconGlyph').textContent = c.icon || '＋';
   $$('#iconPop .icon-opt').forEach(b => b.classList.toggle('on', (b.dataset.ic || '') === (c.icon || '')));
   if ($('#preLinkPair')) {
-    if (S.sel >= 16) {
-      $('#preLinkPair').textContent = '17/18 STEREO';
+    const monoCnt = NG.getMixerCaps ? NG.getMixerCaps().monoCh : 16;
+    if (S.sel >= monoCnt) {
+      $('#preLinkPair').textContent = S.mixer === 'qu24' ? chCode(S.sel) : '17/18 STEREO';
     } else {
       const oddIdx = (S.sel % 2 === 0 ? S.sel : S.sel - 1);
       $('#preLinkPair').textContent = `${chCode(oddIdx)}–${chCode(oddIdx + 1)}`;
@@ -2237,15 +2389,52 @@ NG.renderControls = function() {
   $$('#preClAssign .sqb').forEach((e, k) => e.classList.toggle('on', S.custom['c' + (k + 1)].includes('ch:' + S.sel)));
   $$('#swatches .sw').forEach(e => e.classList.toggle('on', (e.dataset.c || null) === c.color));
   $$('#insSlots .chipb').forEach(e => e.classList.toggle('on', c.insOn && +e.dataset.slot === c.insSlot));
+  const isQu24 = S.mixer === 'qu24';
+  const vPreEl = $('#v-preamp');
+  if (vPreEl) {
+    vPreEl.classList.toggle('qu24-mode', isQu24);
+    vPreEl.classList.toggle('is-st-ch', _isStChPre);
+  }
+  const preSwRow = $('#preSwRow');
+  if (preSwRow) {
+    const showQuPad = isQu24 && tgt.kind === 'ch' && !_isStChPre && _quSrcPre === 'dsnake';
+    const hide48v = isQu24 && tgt.kind === 'ch' && (_isStChPre || _quSrcPre === 'usb');
+    preSwRow.classList.toggle('has-pad', showQuPad);
+    preSwRow.classList.toggle('no-48v', hide48v);
+  }
+  const vGateEl = $('#v-gate');
+  if (vGateEl) vGateEl.classList.toggle('qu24-mode', isQu24);
+  const vCompEl = $('#v-comp');
+  if (vCompEl) vCompEl.classList.toggle('qu24-mode', isQu24);
+
+  // Qu-24 Preamp Kanal İçi Kaynak Seçici (LOCAL / dSNAKE / USB + Global USB)
+  if (isQu24 && tgt.kind === 'ch' && S.qu24) {
+    if (!Array.isArray(S.qu24.chSrc)) S.qu24.chSrc = Array(S.ch.length).fill('local');
+    const qSrc = S.qu24.chSrc[tgt.idx] || (c.src === 'USB B' ? 'usb' : (c.src === 'dSNAKE' ? 'dsnake' : 'local'));
+    const gUsb = S.qu24.usbGlobal === 'usbb' ? 'usbb' : 'qudrive';
+    $$('#quPreSrcBox [data-qupresrc]').forEach(b => b.classList.toggle('on', b.dataset.qupresrc === qSrc));
+    $$('#quPreSrcBox [data-qugusb]').forEach(b => b.classList.toggle('on', b.dataset.qugusb === gUsb));
+    const actEl = $('#quPreSrcActive');
+    if (actEl) {
+      const txt = qSrc === 'dsnake'
+        ? '● dSNAKE · Stagebox'
+        : (qSrc === 'usb'
+            ? (gUsb === 'usbb' ? '● USB · USB-B (PC)' : '● USB · Qu-Drive')
+            : '● LOCAL · Arka XLR');
+      actEl.textContent = txt;
+      actEl.className = 'qu-src-active ' + (qSrc === 'dsnake' ? 's-dsn' : (qSrc === 'usb' ? 's-usb' : 's-loc'));
+    }
+  }
+
   const GATE_MODE_LBL = { EXP2: 'EXP 2:1', EXP3: 'EXP 3:1', EXP4: 'EXP 4:1', GATE: 'GATE', DUCK: 'DUCKER' };
-  const isDuck = c.gate.mode === 'DUCK';
+  const isDuck = !isQu24 && c.gate.mode === 'DUCK';
   const normGateKey = String(c.gate.keySrc || 'SELF').replace(/^MIX(\d+)$/, 'BUS$1');
   const isExtKey = normGateKey !== 'SELF';
   $$('#gateModes button').forEach(b => b.classList.toggle('on', b.dataset.m === c.gate.mode));
-  $('#gateModeLbl').textContent = GATE_MODE_LBL[c.gate.mode] || c.gate.mode;
+  $('#gateModeLbl').textContent = isQu24 ? 'QU-24 NOISE GATE' : (GATE_MODE_LBL[c.gate.mode] || c.gate.mode);
   const gCurveHdr = $('.gate-curve-hdr');
   if (gCurveHdr) gCurveHdr.classList.toggle('duck', isDuck);
-  if ($('#gateRangeLbl')) $('#gateRangeLbl').textContent = isDuck ? 'DUCK DEPTH (KISMA)' : 'RANGE (DEPTH)';
+  if ($('#gateRangeLbl')) $('#gateRangeLbl').textContent = isQu24 ? 'DEPTH (0–60 dB)' : (isDuck ? 'DUCK DEPTH (KISMA)' : 'RANGE (DEPTH)');
   if ($('#gateThrBox')) $('#gateThrBox').dataset.c = isDuck ? 'amber' : 'green';
   if ($('#gateScBox')) $('#gateScBox').classList.toggle('duck-focus', isDuck);
   if ($('#gKeyLbl')) $('#gKeyLbl').textContent = isDuck ? 'DUCKER TETİK KANALI (SIDECHAIN)' : 'KEY SOURCE (SIDECHAIN)';
@@ -2274,12 +2463,28 @@ NG.renderControls = function() {
   }
   if ($('#gateKeyFreqBox')) $('#gateKeyFreqBox').classList.toggle('dim', !c.gate.keyOn);
 
-  // COMP durum ve görsel vurgular
-  const isLim = c.comp.mode === 'LIMITER';
+  // COMP durum ve görsel vurgular (Behringer vs Qu-24 4-Tip)
+  const quType = (c.comp && c.comp.quType) || 'PEAK';
+  const quTypeNames = { PEAK: 'PEAK MANUAL', RMS: 'RMS MANUAL', OPTO: 'SLOW OPTO', PUNCH: 'PUNCH BAG' };
+  const isQuAutoAr = isQu24 && (quType === 'OPTO' || quType === 'PUNCH');
+  const isLim = !isQu24 && c.comp.mode === 'LIMITER';
   const normCompKey = String(c.comp.key || 'SELF').replace(/^MIX(\d+)$/, 'BUS$1');
   const isCompExt = normCompKey !== 'SELF';
   if ($('#compModeLbl')) {
-    $('#compModeLbl').textContent = isLim ? 'LIMITER · ∞:1' : `${Number(c.comp.ratio || 3).toFixed(1)}:1 · ${c.comp.knee || 'HARD'}`;
+    if (isQu24) {
+      $('#compModeLbl').textContent = `${quTypeNames[quType] || 'PEAK MANUAL'} · ${Number(c.comp.ratio || 3).toFixed(1)}:1 · ${c.comp.knee || 'HARD'}`;
+    } else {
+      $('#compModeLbl').textContent = isLim ? 'LIMITER · ∞:1' : `${Number(c.comp.ratio || 3).toFixed(1)}:1 · ${c.comp.knee || 'HARD'}`;
+    }
+  }
+  if ($('#compRightTitle')) $('#compRightTitle').textContent = isQu24 ? 'QU-24 DYNAMICS · THRESHOLD · RATIO · GAIN' : 'DYNAMICS · ENVELOPE · MIX';
+  if ($('#compGainLbl')) $('#compGainLbl').textContent = isQu24 ? 'GAIN' : 'MAKEUP';
+  const cAttBox = $('#compAttBox'), cRelBox = $('#compRelBox');
+  if (cAttBox) cAttBox.classList.toggle('auto-locked', isQuAutoAr);
+  if (cRelBox) cRelBox.classList.toggle('auto-locked', isQuAutoAr);
+  if (isQuAutoAr) {
+    if ($('#compAttVal')) $('#compAttVal').textContent = 'AUTO';
+    if ($('#compRelVal')) $('#compRelVal').textContent = 'AUTO';
   }
   const cCurveHdr = $('.comp-curve-hdr');
   if (cCurveHdr) cCurveHdr.classList.toggle('lim', isLim);
@@ -2297,16 +2502,52 @@ NG.renderControls = function() {
       compExtBadge.style.background = '#082433';
     }
   }
+
+  // Qu-24 Ayrı DUCKER UI senkronu
+  if (!c.ducker && NG.mkDucker) c.ducker = NG.mkDucker();
+  if (c.ducker) {
+    const dk = c.ducker;
+    if ($('#dkModeSingle')) $('#dkModeSingle').classList.toggle('on', !dk.gang);
+    if ($('#dkModeGang')) $('#dkModeGang').classList.toggle('on', !!dk.gang);
+    if ($('#dkTrigLbl')) $('#dkTrigLbl').textContent = getDuckerTriggerLabel(dk.trigger) + ' ▾';
+    if ($('#dkCurveLbl')) $('#dkCurveLbl').textContent = `DEPTH -${Math.round(dk.depth)} dB · ${dk.att}/${dk.hold}/${dk.rel}`;
+    const gangMembers = (S.ch || []).filter(ch => ch && ch.ducker && ch.ducker.gang).map((_, idx) => idx);
+    const gangCodes = [];
+    (S.ch || []).forEach((ch, ci) => { if (ch && ch.ducker && ch.ducker.gang) gangCodes.push(chCode(ci)); });
+    (S.buses || []).forEach((bu, bi) => { if (bu && bu.ducker && bu.ducker.gang) gangCodes.push(NG.getBusCode ? NG.getBusCode(bi) : ('BUS ' + (bi + 1))); });
+    const gBadge = $('#dkGangBadge');
+    if (gBadge) {
+      gBadge.textContent = dk.gang ? `GANG (${gangCodes.length})` : 'SINGLE';
+      gBadge.style.borderColor = dk.gang ? '#1ec8ff' : '#ff9f1c';
+      gBadge.style.color = dk.gang ? '#9ceeff' : '#ffd48a';
+      gBadge.style.background = dk.gang ? '#082b3e' : '#362006';
+    }
+    const gPickBtn = $('#dkGangPickBtn');
+    if (gPickBtn) {
+      gPickBtn.classList.toggle('hidden', !dk.gang);
+      gPickBtn.textContent = `🎛 GANG KANALLARINI SEÇ (${gangCodes.length})`;
+    }
+    const gInfo = $('#dkGangInfo');
+    if (gInfo) {
+      gInfo.textContent = dk.gang
+        ? (gangCodes.length > 1
+            ? `GANG aktif: ${gangCodes.slice(0, 8).join(', ')}${gangCodes.length > 8 ? '…' : ''} aynı tetik ve derinlik ayarını paylaşır.`
+            : 'GANG aktif: Başka kanallarda da GANG seçerek ortak ducking grubu oluşturun.')
+        : 'SINGLE mod: Tetik kaynağı eşiği geçtiğinde yalnızca bu kanal otomatik kısılır.';
+    }
+  }
   if ($('#compKeyListen')) $('#compKeyListen').classList.toggle('on', !!G.scListen);
   $('#dlyDist').textContent = (c.dlyMs * 0.343).toFixed(2) + ' m  /  ' + (c.dlyMs * 0.343 * 3.281).toFixed(1) + ' ft';
   const gainT = clamp(toT(c.gain, -12, 60), 0, 1);
   $('#gainFill').style.height = (gainT * 96) + '%';
   if ($('#gainThumb')) $('#gainThumb').style.top = ((1 - gainT) * 86 + 7) + '%';
 
-  const lcT = clamp(toT(c.lcFreq, 20, 400, true), 0, 1);
+  const lcMaxF = getHpfMaxFreq();
+  $$('[data-ctl="lcFreq"], [data-vctl="lcFreq"]').forEach(el => { el.dataset.max = String(lcMaxF); });
+  const lcT = clamp(toT(c.lcFreq, 20, lcMaxF, true), 0, 1);
   $('#lcFill').style.height = (lcT * 96) + '%';
   if ($('#lcThumb')) $('#lcThumb').style.top = ((1 - lcT) * 86 + 7) + '%';
-  if ($('#lcFreqVal')) $('#lcFreqVal').textContent = Math.round(c.lcFreq) + ' Hz';
+  if ($('#lcFreqVal')) $('#lcFreqVal').textContent = hz(c.lcFreq);
 
   const gThrT = clamp(toT(c.gate.thr, -80, 0), 0, 1);
   $('#gateThrKnob').style.top = ((1 - gThrT) * 86 + 7) + '%';
@@ -2460,7 +2701,7 @@ function renderPages() {
 }
 
 NG.renderAll = function() {
-  renderStrips(); renderMaster(); NG.renderControls(); renderSends(); renderPages(); drawGateComp(); drawPeq(); renderQuGeq28();
+  renderStrips(); renderMaster(); NG.renderControls(); renderSends(); renderPages(); drawGateComp(); drawDucker(); drawPeq(); renderQuGeq28();
   if (S.view === 'automix' && typeof NG.syncAutomixUi === 'function') NG.syncAutomixUi();
   if (S.view === 'kiosk' && NG.Access && typeof NG.Access.renderKioskPanel === 'function') NG.Access.renderKioskPanel();
 };
@@ -2471,6 +2712,7 @@ const VIEW_TITLES = {
   gate:     'NOISE GATE / EXPANDER',
   peq:      '4-BAND PARAMETRIC EQUALIZER & RTA',
   comp:     'COMPRESSOR / DYNAMICS',
+  ducker:   'QU-24 CHANNEL DUCKER · PRIORITY TRIGGER',
   sends:    'BUS 1–6 & FX 1–4 SENDS',
   automix:  'AUTOMIX · 16-CH GAIN SHARING (X / Y)'
 };
@@ -2675,9 +2917,9 @@ NG.setScreen = function(s) {
   else if (s !== 'processing') { $('#phTitle').textContent = s.toUpperCase(); }
 };
 
-/* ---------------- Grafikler (Gate / Comp / PEQ) ---------------- */
+/* ---------------- Grafikler (Gate / Comp / Qu-24 Ducker / PEQ) ---------------- */
 function gateOut(i, g) {
-  const m = g.mode || 'GATE';
+  const m = (S.mixer === 'qu24') ? 'GATE' : (g.mode || 'GATE');
   if (m === 'DUCK') {
     return i > g.thr ? Math.max(-80, i - g.range) : i;
   }
@@ -2687,19 +2929,26 @@ function gateOut(i, g) {
   if (m === 'EXP4') return Math.max(-80, i - g.range, g.thr - (g.thr - i) * 4);
   return Math.max(-80, i - g.range);
 }
+function duckerOut(trigDb, dk) {
+  if (!dk) return trigDb;
+  return trigDb > dk.thr ? Math.max(-72, trigDb - dk.depth) : trigDb;
+}
 function compOutRaw(i, p) {
-  const r = p.mode === 'LIMITER' ? 100 : Math.max(1.05, p.ratio || 3);
+  const isQu = S.mixer === 'qu24';
+  const r = (!isQu && p.mode === 'LIMITER') ? 100 : Math.max(1.05, p.ratio || 3);
   const thr = p.thr;
+  const softW = (isQu && p.quType === 'OPTO') ? 16 : 12;
+  const isSoft = p.knee === 'SOFT' || (isQu && p.quType === 'OPTO');
   let out;
-  if (p.knee === 'SOFT') {
-    const W = 12;
+  if (isSoft) {
+    const W = softW;
     if (i < thr - W / 2) out = i;
     else if (i > thr + W / 2) out = thr + (i - thr) / r;
     else out = i + ((1 / r - 1) * Math.pow(i - thr + W / 2, 2)) / (2 * W);
   } else {
     out = i <= thr ? i : thr + (i - thr) / r;
   }
-  const wet = clamp((p.mix == null ? 100 : p.mix) / 100, 0, 1);
+  const wet = isQu ? 1 : clamp((p.mix == null ? 100 : p.mix) / 100, 0, 1);
   return i * (1 - wet) + out * wet;
 }
 function compOut(i, p) {
@@ -2730,6 +2979,41 @@ function buildGateComp() {
     gg += `<text x="5" y="${300 - pos - 3}" fill="#6b839c" font-size="9.5" font-weight="800">${dbLbl}</text>`;
   }
   $('#gGrid').innerHTML = gg + '<line x1="0" y1="300" x2="300" y2="0" stroke="#2d4660" stroke-dasharray="4 4"/>';
+
+  // Qu-24 Ayrı Ducker Grafiği (#duckBig, -72..+18 dB)
+  const dSvg = $('#duckBig');
+  if (dSvg) {
+    dSvg.innerHTML = '<g id="dGrid"></g><line id="dThrGuide" stroke="rgba(255,159,28,.55)" stroke-width="1.3" stroke-dasharray="3 3"/><path id="dFill" fill="rgba(255,159,28,.16)"/><path id="dLine" fill="none" stroke="#ff9f1c" stroke-width="2.5" vector-effect="non-scaling-stroke"/><circle id="dThr" r="6" fill="#fff" stroke="#ff9f1c" stroke-width="2.2"/><text id="dThrT" fill="#ff9f1c" font-size="11" font-weight="800"></text><text id="dDepT" fill="#ff6b74" font-size="11" font-weight="800"></text><circle id="dLive" r="4.8" fill="#ffae2b"/>';
+    let dg = '';
+    for (let k = 1; k < 4; k++) {
+      const pos = k * 75;
+      const dbLbl = -72 + Math.round(k * 22.5);
+      dg += `<line x1="${pos}" y1="0" x2="${pos}" y2="300" stroke="#1c2430"/><line x1="0" y1="${pos}" x2="300" y2="${pos}" stroke="#1c2430"/>`;
+      dg += `<text x="${pos}" y="294" text-anchor="middle" fill="#7c8fa6" font-size="9.5" font-weight="800">${dbLbl}</text>`;
+      dg += `<text x="5" y="${300 - pos - 3}" fill="#7c8fa6" font-size="9.5" font-weight="800">${dbLbl}</text>`;
+    }
+    $('#dGrid').innerHTML = dg + '<line x1="0" y1="300" x2="300" y2="0" stroke="#364558" stroke-dasharray="4 4"/>';
+
+    let dDrag = false;
+    const updDuckThrFromPtr = e => {
+      const r = dSvg.getBoundingClientRect();
+      if (r.width < 10) return;
+      const t = clamp((e.clientX - r.left) / r.width, 0, 1);
+      const thr = Math.round((-72 + t * 90) * 2) / 2;
+      const obj = cur();
+      if (!obj.ducker && NG.mkDucker) obj.ducker = NG.mkDucker();
+      obj.ducker.thr = clamp(thr, -72, 18);
+      syncQuDuckerGang(obj);
+      const tgt = getSelTarget();
+      if (NG.MixerBridge) NG.MixerBridge.syncControlPath(tgt.idx, 'ducker.thr', obj.ducker.thr, tgt.kind);
+      NG.renderAll();
+    };
+    dSvg.addEventListener('pointerdown', e => { e.stopPropagation(); dDrag = true; dSvg.setPointerCapture(e.pointerId); updDuckThrFromPtr(e); });
+    dSvg.addEventListener('pointermove', e => { if (dDrag) updDuckThrFromPtr(e); });
+    const endD = () => { dDrag = false; };
+    dSvg.addEventListener('pointerup', endD);
+    dSvg.addEventListener('pointercancel', endD);
+  }
 
   // Gate eğrisi üzerinde dokunarak Threshold sürükleme
   let gDrag = false;
@@ -2769,7 +3053,8 @@ function buildGateComp() {
 
 function drawGateComp() {
   const c = cur(), g = c.gate, p = c.comp;
-  const isDuck = g.mode === 'DUCK';
+  const isQu = S.mixer === 'qu24';
+  const isDuck = !isQu && g.mode === 'DUCK';
   const gx = v => (v + 80) / 80 * 300, gy = v => 300 - (v + 80) / 80 * 300;
   const pts = []; for (let i = -80; i <= 0; i += 1) pts.push([gx(i), gy(gateOut(i, g))]);
   const gCol = isDuck ? '#ff9f1c' : '#2ee673';
@@ -2783,14 +3068,14 @@ function drawGateComp() {
   const tg = $('#gThrGuide');
   if (tg) { tg.setAttribute('x1', tx); tg.setAttribute('x2', tx); tg.setAttribute('y1', 0); tg.setAttribute('y2', 300); }
   const tt = $('#gThrT'); tt.setAttribute('x', clamp(tx + 8, 8, 206)); tt.setAttribute('y', clamp(ty - 10, 16, 275)); tt.textContent = 'THR ' + Math.round(g.thr) + ' dB';
-  const rt = $('#gRngT'); rt.setAttribute('x', 8); rt.setAttribute('y', 16); rt.textContent = (isDuck ? 'DUCK -' : 'RNG -') + Math.round(g.range) + ' dB';
+  const rt = $('#gRngT'); rt.setAttribute('x', 8); rt.setAttribute('y', 16); rt.textContent = (isQu ? 'DEPTH -' : (isDuck ? 'DUCK -' : 'RNG -')) + Math.round(g.range) + ' dB';
   $('#gateBig').style.opacity = g.on ? '1' : '0.42';
   const mg = []; for (let i = -80; i <= 0; i += 2) mg.push([(i + 80) / 80 * 100, 60 - (gateOut(i, g) + 80) / 80 * 60]);
   $('#mgGate path').setAttribute('d', mkPath(mg));
   $('#mgGate path').setAttribute('stroke', gCol);
   $('#mgGate').style.opacity = g.on ? '1' : '0.38';
 
-  const isLim = p.mode === 'LIMITER';
+  const isLim = !isQu && p.mode === 'LIMITER';
   const cCol = isLim ? '#ff9f1c' : '#1ec8ff';
   const cFillCol = isLim ? 'rgba(255,159,28,.16)' : 'rgba(30,200,255,.15)';
   const cx = v => (v + 60) / 60 * 300, cy = v => 300 - (v + 60) / 60 * 300;
@@ -2806,7 +3091,7 @@ function drawGateComp() {
   const ctt = $('#cThrT');
   if (ctt) { ctt.setAttribute('x', clamp(ctx - 84, 8, 206)); ctt.setAttribute('y', clamp(cty - 10, 16, 275)); ctt.textContent = 'THR ' + Math.round(p.thr) + ' dB'; }
   const cit = $('#cInfoT');
-  if (cit) { cit.setAttribute('x', 8); cit.setAttribute('y', 16); cit.textContent = `MAKEUP +${(p.makeup || 0).toFixed(1)} dB`; }
+  if (cit) { cit.setAttribute('x', 8); cit.setAttribute('y', 16); cit.textContent = `${isQu ? 'GAIN' : 'MAKEUP'} +${(p.makeup || 0).toFixed(1)} dB`; }
   $('#compBig').style.opacity = p.on ? '1' : '0.42';
 
   const mc = []; for (let i = -60; i <= 0; i += 2) mc.push([(i + 60) / 60 * 100, 60 - (compOutRaw(i, p) + 60) / 60 * 60]);
@@ -2815,16 +3100,65 @@ function drawGateComp() {
   $('#mgComp').style.opacity = p.on ? '1' : '0.38';
 }
 
+function drawDucker() {
+  const dSvg = $('#duckBig');
+  if (!dSvg) return;
+  const c = cur();
+  if (!c) return;
+  if (!c.ducker && NG.mkDucker) c.ducker = NG.mkDucker();
+  const dk = c.ducker;
+  const dx = v => clamp((v + 72) / 90 * 300, 0, 300);
+  const dy = v => clamp(300 - (v + 72) / 90 * 300, 0, 300);
+  const pts = [];
+  for (let i = -72; i <= 18; i += 1) pts.push([dx(i), dy(duckerOut(i, dk))]);
+  const pathD = mkPath(pts);
+  if ($('#dLine')) $('#dLine').setAttribute('d', pathD);
+  if ($('#dFill')) $('#dFill').setAttribute('d', pathD + ' L300,300 L0,300 Z');
+  const tx = dx(dk.thr), ty = dy(dk.thr);
+  if ($('#dThr')) { $('#dThr').setAttribute('cx', tx); $('#dThr').setAttribute('cy', ty); }
+  const tg = $('#dThrGuide');
+  if (tg) { tg.setAttribute('x1', tx); tg.setAttribute('x2', tx); tg.setAttribute('y1', 0); tg.setAttribute('y2', 300); }
+  const tt = $('#dThrT');
+  if (tt) { tt.setAttribute('x', clamp(tx + 8, 8, 206)); tt.setAttribute('y', clamp(ty - 10, 16, 275)); tt.textContent = 'THR ' + Math.round(dk.thr) + ' dB'; }
+  const dt = $('#dDepT');
+  if (dt) { dt.setAttribute('x', 8); dt.setAttribute('y', 16); dt.textContent = 'DEPTH -' + Math.round(dk.depth) + ' dB'; }
+  dSvg.style.opacity = dk.on ? '1' : '0.42';
+}
+
 let PW = 800, PH = 260, selBand = 1, selParam = 'f'; // selBand: 0..(N-1) veya -1 (HPF)
 let curPeqBandCount = 4;
 let curPeqHasHpf = true;
 const QU_COLS = ['#2ee673', '#c97aff', '#1ec8ff', '#3b82f6', '#ff9f1c', '#ff5c8a'];
 const BAND_SHORT_4 = ['B1 · LF', 'B2 · LM', 'B3 · HM', 'B4 · HF'];
+const BAND_SHORT_QU4 = ['B1 · LF', 'B2 · LMF', 'B3 · HMF', 'B4 · HF'];
 const BAND_SHORT_6 = ['B1 · LF', 'B2 · LM', 'B3 · ML', 'B4 · MH', 'B5 · HM', 'B6 · HF'];
+function getHpfMaxFreq() {
+  return S.mixer === 'qu24' ? 2000 : 400;
+}
+function qToQuOct(q) {
+  // Gerçek Qu-24 genişlik gösterimi: 1.5 Oct .. 1/9 Oct
+  const qv = clamp(Number(q) || 1.4, 0.3, 14);
+  const oct = (2 / Math.LN2) * Math.asinh(1 / (2 * qv));
+  if (oct >= 1.35) return '1.5 Oct';
+  if (oct >= 0.92) return '1.0 Oct';
+  if (oct >= 0.65) return '3/4 Oct';
+  if (oct >= 0.44) return '1/2 Oct';
+  if (oct >= 0.29) return '1/3 Oct';
+  if (oct >= 0.19) return '1/4 Oct';
+  if (oct >= 0.14) return '1/6 Oct';
+  return '1/9 Oct';
+}
 function getBandShort(idx, count) {
-  return (count >= 6 ? BAND_SHORT_6 : BAND_SHORT_4)[idx] || ('B' + (idx + 1));
+  if (count >= 6) return BAND_SHORT_6[idx] || ('B' + (idx + 1));
+  if (S.mixer === 'qu24') return BAND_SHORT_QU4[idx] || ('B' + (idx + 1));
+  return BAND_SHORT_4[idx] || ('B' + (idx + 1));
 }
 function getBandAllowedShapes(idx, count) {
+  if (S.mixer === 'qu24') {
+    if (idx === 0) return ['lshelf', 'bell'];
+    if (idx === count - 1) return ['bell', 'hshelf'];
+    return ['bell'];
+  }
   if (idx === 0) return ['lcut', 'lshelf', 'bell', 'veq'];
   if (idx === count - 1) return ['bell', 'veq', 'hshelf', 'hcut'];
   return ['bell', 'veq'];
@@ -3176,7 +3510,7 @@ function drawQuGeq28Rta(t) {
 
 function buildPeq() {
   const svg = $('#peqSvg');
-  svg.innerHTML = `<defs><linearGradient id="peqRtaGrad" gradientUnits="userSpaceOnUse" x1="0" y1="220" x2="0" y2="12"><stop offset="0%" stop-color="#1ec8ff"/><stop offset="56%" stop-color="#2ee673"/><stop offset="76%" stop-color="#ffd026"/><stop offset="88%" stop-color="#ff9f1c"/><stop offset="96%" stop-color="#ff3b47"/></linearGradient></defs><g id="gridG"></g><g id="rtaG" opacity="0.46"></g><path id="hpfAreaP" fill="rgba(122,184,217,0.14)"/><path id="hpfLineP" fill="none" stroke="#7ab8d9" stroke-width="1.8" stroke-dasharray="5 3" vector-effect="non-scaling-stroke"/><g id="bandFillsG"></g><g id="bandStrokesG"></g><path id="eqLineP" fill="none" stroke="#eaff38" stroke-width="2.4" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><g id="nodesG"></g>`;
+  svg.innerHTML = `<defs><linearGradient id="peqRtaGrad" gradientUnits="userSpaceOnUse" x1="0" y1="220" x2="0" y2="12"><stop offset="0%" stop-color="#1ec8ff"/><stop offset="56%" stop-color="#2ee673"/><stop offset="76%" stop-color="#ffd026"/><stop offset="88%" stop-color="#ff9f1c"/><stop offset="96%" stop-color="#ff3b47"/></linearGradient></defs><g id="gridG"></g><g id="rtaG" opacity="0.46"></g><path id="hpfAreaP" fill="rgba(122,184,217,0.14)"/><path id="hpfLineP" fill="none" stroke="#7ab8d9" stroke-width="1.8" stroke-dasharray="5 3" vector-effect="non-scaling-stroke"/><g id="bandFillsG"></g><g id="bandStrokesG"></g><path id="eqLineP" fill="none" stroke="#eaff38" stroke-width="2.4" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><g id="freqLblG" pointer-events="none"></g><g id="nodesG"></g>`;
   const rg = $('#rtaG');
   for (let i = 0; i < PEQ_RTA_BANDS; i++) { const r = document.createElementNS(NS, 'rect'); r.setAttribute('rx', '1'); r.setAttribute('fill', 'url(#peqRtaGrad)'); rg.appendChild(r); }
   ensurePeqBandCount(4, true);
@@ -3223,7 +3557,7 @@ function buildPeq() {
       const r = sl.getBoundingClientRect(), t = clamp((e.clientX - r.left) / r.width, 0, 1);
       const tgt = getSelTarget();
       if (selBand < 0) {
-        const f = Math.round(fromT(t, 20, 400, true));
+        const f = Math.round(fromT(t, 20, getHpfMaxFreq(), true));
         cur().lcFreq = f;
         cur().lc = true;
         if (NG.MixerBridge && tgt.kind === 'ch') { NG.MixerBridge.setHpfOn(tgt.idx, true); NG.MixerBridge.setHpfFreq(tgt.idx, f); }
@@ -3233,7 +3567,14 @@ function buildPeq() {
       const b = cur().eq.bands[selBand];
       if (!b) return;
       if (selParam === 'f') b.f = Math.round(fromT(t, 20, 20000, true));
-      else if (selParam === 'q') b.q = Math.round(fromT(t, 0.3, 10, true) * 10) / 10;
+      else if (selParam === 'q') {
+        b.q = Math.round(fromT(t, 0.3, 10, true) * 10) / 10;
+        // Qu-24 gerçek davranışı: LF veya HF genişliği en sona alınınca otomatik SHELF olur
+        if (S.mixer === 'qu24' && (selBand === 0 || selBand === cur().eq.bands.length - 1)) {
+          if (b.q <= 0.42) b.shape = selBand === 0 ? 'lshelf' : 'hshelf';
+          else if (b.shape === 'lshelf' || b.shape === 'hshelf') b.shape = 'bell';
+        }
+      }
       else b.g = Math.round((-15 + t * 30) * 10) / 10;
       if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, selBand, { [selParam]: b[selParam] }, false, tgt.kind);
       updateQuMatrix(); drawPeq();
@@ -3321,7 +3662,7 @@ function buildPeq() {
     const tgt = getSelTarget();
     const r = svg.getBoundingClientRect(), x = clamp((e.clientX - r.left) / r.width, 0, 1) * PW, y = clamp((e.clientY - r.top) / r.height, 0, 1) * PH;
     if (drag === -1) {
-      const f = clamp(Math.round(fromT(x / PW, 20, 20000, true)), 20, 400);
+      const f = clamp(Math.round(fromT(x / PW, 20, 20000, true)), 20, getHpfMaxFreq());
       cur().lcFreq = f; cur().lc = true;
       if (NG.MixerBridge && tgt.kind === 'ch') { NG.MixerBridge.setHpfOn(tgt.idx, true); NG.MixerBridge.setHpfFreq(tgt.idx, f); }
       updateQuMatrix(); drawPeq();
@@ -3401,12 +3742,17 @@ function buildPeq() {
 
 function updateQuMatrix() {
   const c = cur();
+  const isQu = S.mixer === 'qu24';
   const bands = (c && c.eq && Array.isArray(c.eq.bands)) ? c.eq.bands : [];
   const count = bands.length || 4;
   if (selBand >= count) selBand = Math.max(0, count - 1);
   if (!curPeqHasHpf && selBand < 0) selBand = 0;
 
-  $$('#quMatrix .peq-mh').forEach(h => h.classList.toggle('sel', +h.dataset.bh === selBand));
+  $$('#quMatrix .peq-mh').forEach(h => {
+    const bh = +h.dataset.bh;
+    h.classList.toggle('sel', bh === selBand);
+    if (bh >= 0 && bh < count) h.textContent = getBandShort(bh, count);
+  });
   $$('#quMatrix .qu-cell').forEach(cell => {
     const bIdx = +cell.dataset.b, p = cell.dataset.p, b = bands[bIdx];
     if (!b) return;
@@ -3414,17 +3760,25 @@ function updateQuMatrix() {
     cell.classList.toggle('sel', bIdx === selBand && p === selParam);
     cell.classList.toggle('off', !b.on);
     if (p === 'f') cell.textContent = hz(b.f);
-    else if (p === 'q') cell.textContent = b.q.toFixed(1);
+    else if (p === 'q') {
+      if (isQu) cell.textContent = (b.shape === 'lshelf' || b.shape === 'hshelf') ? 'SHELF' : qToQuOct(b.q);
+      else cell.textContent = b.q.toFixed(1);
+    }
     else cell.textContent = (b.g > 0 ? '+' : '') + b.g.toFixed(1) + ' dB';
   });
 
   const hpBtn = $('#peqHpfBtn');
-  if (hpBtn) hpBtn.textContent = c.lc ? `HPF ${Math.round(c.lcFreq)}` : 'HPF OFF';
+  if (hpBtn) hpBtn.textContent = c.lc ? `HPF ${hz(c.lcFreq)}` : 'HPF OFF';
 
   const isHpf = selBand < 0 && curPeqHasHpf;
   const sb = isHpf ? null : bands[selBand];
-  const shp = sb ? (sb.shape || 'bell') : '';
+  // Qu-24'te desteklenmeyen LCut/HCut/VEQ şekillerini güvenli şekilde BELL'e normalize et
+  let shp = sb ? (sb.shape || 'bell') : '';
   const allowed = isHpf ? [] : getBandAllowedShapes(selBand, count);
+  if (isQu && sb && !allowed.includes(shp)) {
+    shp = 'bell';
+    sb.shape = 'bell';
+  }
   $$('#peqShapes .qu-shp').forEach(btn => {
     const s = btn.dataset.shape;
     const ok = !isHpf && !!sb && allowed.includes(s);
@@ -3432,20 +3786,29 @@ function updateQuMatrix() {
     btn.classList.toggle('on', ok && s === shp);
   });
   const hpTag = $('#peqHpfTag');
-  if (hpTag) hpTag.classList.toggle('hidden', !isHpf);
+  if (hpTag) {
+    hpTag.classList.toggle('hidden', !isHpf);
+    if (isHpf) hpTag.textContent = isQu ? 'HPF · 18 dB/oct (20Hz–2kHz)' : 'HPF · 12 dB/oct (20–400Hz)';
+  }
 
   let t = 0.5, valTxt = '', lblTxt = '';
   if (isHpf) {
-    t = toT(c.lcFreq, 20, 400, true);
+    t = toT(c.lcFreq, 20, getHpfMaxFreq(), true);
     valTxt = hz(c.lcFreq);
-    lblTxt = 'HPF · FREQ';
+    lblTxt = isQu ? 'HPF · 18dB/oct' : 'HPF · FREQ';
     if ($('#peqBandZero')) $('#peqBandZero').textContent = '100Hz';
   } else if (sb) {
     lblTxt = `${getBandShort(selBand, count)} · `;
     if (selParam === 'f') { t = toT(sb.f, 20, 20000, true); valTxt = hz(sb.f); lblTxt += 'FREQ'; }
-    else if (selParam === 'q') { t = toT(sb.q, 0.3, 10, true); valTxt = 'Q ' + sb.q.toFixed(1); lblTxt += 'WIDTH'; }
+    else if (selParam === 'q') {
+      t = toT(sb.q, 0.3, 10, true);
+      valTxt = isQu
+        ? ((sb.shape === 'lshelf' || sb.shape === 'hshelf') ? 'SHELF' : `${qToQuOct(sb.q)} (Q${sb.q.toFixed(1)})`)
+        : ('Q ' + sb.q.toFixed(1));
+      lblTxt += 'WIDTH';
+    }
     else { t = (sb.g + 15) / 30; valTxt = (sb.g > 0 ? '+' : '') + sb.g.toFixed(1) + ' dB'; lblTxt += 'GAIN'; }
-    if ($('#peqBandZero')) $('#peqBandZero').textContent = selParam === 'q' ? 'Q 1.5' : '0 dB';
+    if ($('#peqBandZero')) $('#peqBandZero').textContent = selParam === 'q' ? (isQu ? '1/2 Oct' : 'Q 1.5') : '0 dB';
   }
   if ($('#quSlLbl')) $('#quSlLbl').textContent = lblTxt;
   if ($('#quSlVal')) $('#quSlVal').textContent = valTxt;
@@ -3459,18 +3822,31 @@ function layoutPeq() {
   PW = Math.round(r.width / S.scale); PH = Math.round(r.height / S.scale);
   svg.setAttribute('viewBox', `0 0 ${PW} ${PH}`);
   let h = '';
-  [30, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 15000].forEach(f => {
-    const x = px(f), maj = [50, 100, 200, 500, 1000, 2000, 5000, 10000].includes(f);
-    h += `<line x1="${x}" y1="0" x2="${x}" y2="${PH}" stroke="${maj ? '#1c2c3d' : '#101a26'}"/>`;
-    if (maj) h += `<text x="${x}" y="${PH - 5}" text-anchor="middle" fill="#b8cbe0" font-size="10" font-weight="800">${f >= 1000 ? f / 1000 + 'k' : f}</text>`;
+  let fg = '';
+  // Eksiksiz pro-audio Hz ızgarası & ön plan (RTA/eğri üstü) net frekans etiketleri
+  const freqLines = [20, 30, 50, 100, 200, 300, 500, 1000, 2000, 3000, 5000, 10000, 15000, 20000];
+  const majorFreqs = new Set([50, 100, 200, 500, 1000, 2000, 5000, 10000]);
+  const labelStyle = 'paint-order:stroke;stroke:#060d15;stroke-width:3px;stroke-linejoin:round;';
+  freqLines.forEach(f => {
+    const x = px(f);
+    const maj = majorFreqs.has(f);
+    if (f > 20 && f < 20000) {
+      h += `<line x1="${x.toFixed(1)}" y1="0" x2="${x.toFixed(1)}" y2="${PH}" stroke="${maj ? '#1f3347' : '#111d2a'}"/>`;
+    }
+    const anchor = f === 20 ? 'start' : (f === 20000 ? 'end' : 'middle');
+    const lx = f === 20 ? 5 : (f === 20000 ? (PW - 5) : x);
+    const lbl = f >= 1000 ? (f / 1000 + 'k') : String(f);
+    fg += `<text x="${lx.toFixed(1)}" y="${PH - 5}" text-anchor="${anchor}" fill="${maj ? '#d4e6f7' : '#8aa5bf'}" font-size="${maj ? '10' : '8.8'}" font-weight="800" style="${labelStyle}">${lbl}</text>`;
   });
   [12, 6, 0, -6, -12].forEach(g => {
     const y = py(g);
     const isZero = g === 0;
-    h += `<line x1="0" y1="${y}" x2="${PW}" y2="${y}" stroke="${isZero ? '#6e94ba' : '#142230'}" stroke-width="${isZero ? '1.5' : '1'}"/>` +
-         `<text x="6" y="${y - 4}" fill="${isZero ? '#d8ecff' : '#8fa6bd'}" font-size="${isZero ? '10' : '9.5'}" font-weight="900">${isZero ? '0 dB' : (g > 0 ? '+' + g : g)}</text>`;
+    h += `<line x1="0" y1="${y}" x2="${PW}" y2="${y}" stroke="${isZero ? '#6e94ba' : '#142230'}" stroke-width="${isZero ? '1.5' : '1'}"/>`;
+    fg += `<text x="6" y="${y - 4}" fill="${isZero ? '#e2f1ff' : '#96aec6'}" font-size="${isZero ? '10' : '9.5'}" font-weight="900" style="${labelStyle}">${isZero ? '0 dB' : (g > 0 ? '+' + g : g)}</text>`;
   });
   $('#gridG').innerHTML = h;
+  const fLbl = $('#freqLblG');
+  if (fLbl) fLbl.innerHTML = fg;
   const rtaGrad = $('#peqRtaGrad');
   if (rtaGrad) { rtaGrad.setAttribute('y1', String(PH - 16)); rtaGrad.setAttribute('y2', '10'); }
   const rtaStep = PW / PEQ_RTA_BANDS;
@@ -3482,15 +3858,17 @@ function layoutPeq() {
 
 function drawPeq() {
   const c = cur(), midY = PH / 2, N = 140, freqs = [];
+  const isQu = S.mixer === 'qu24';
   const bands = (c && c.eq && Array.isArray(c.eq.bands)) ? c.eq.bands : [];
   for (let i = 0; i <= N; i++) freqs.push(20 * Math.pow(1000, i / N));
-  // HPF kendi bağımsız kesikli çizgisiyle çizilir — PEQ eğrisini aşağı çekmez
+  // HPF kendi bağımsız kesikli çizgisiyle çizilir (Qu-24: 18 dB/oct, XR18/X32: 12 dB/oct)
   if (curPeqHasHpf && c.lc) {
     const cutPts = [];
     const maxF = Math.min(20000, c.lcFreq * 4);
+    const ord = isQu ? 6 : 4;
     for (let i = 0; i <= 48; i++) {
       const f = 20 * Math.pow(maxF / 20, i / 48);
-      const x = f / c.lcFreq, m = Math.pow(x, 4) / (1 + Math.pow(x, 4));
+      const x = f / c.lcFreq, xp = Math.pow(x, ord), m = xp / (1 + xp);
       cutPts.push([px(f), py(10 * Math.log10(m + 1e-9))]);
     }
     const dLine = mkPath(cutPts);
@@ -3550,12 +3928,17 @@ function drawPeq() {
   if (hud) {
     if (selBand < 0 && curPeqHasHpf) {
       hud.style.setProperty('--hc', '#7ab8d9');
-      hud.textContent = `HPF · ${c.lc ? 'IN' : 'OFF'} · ${hz(c.lcFreq)} (12 dB/oct)`;
+      hud.textContent = `HPF · ${c.lc ? 'IN' : 'OFF'} · ${hz(c.lcFreq)} (${isQu ? '18 dB/oct' : '12 dB/oct'})`;
     } else if (bands[selBand]) {
       const sb = bands[selBand];
-      const shpName = { lcut: 'LCut', lshelf: 'LShv', bell: 'PEQ', veq: 'VEQ', hshelf: 'HShv', hcut: 'HCut' }[sb.shape || 'bell'] || 'PEQ';
+      const shpName = isQu
+        ? ((sb.shape === 'lshelf' || sb.shape === 'hshelf') ? 'SHELF' : 'BELL')
+        : ({ lcut: 'LCut', lshelf: 'LShv', bell: 'PEQ', veq: 'VEQ', hshelf: 'HShv', hcut: 'HCut' }[sb.shape || 'bell'] || 'PEQ');
+      const wTxt = isQu
+        ? ((sb.shape === 'lshelf' || sb.shape === 'hshelf') ? 'SHELF' : qToQuOct(sb.q))
+        : ('Q ' + sb.q.toFixed(1));
       hud.style.setProperty('--hc', QU_COLS[selBand]);
-      hud.textContent = `${getBandShort(selBand, bands.length)} · ${shpName} · ${hz(sb.f)} · ${(sb.g > 0 ? '+' : '') + sb.g.toFixed(1)} dB · Q ${sb.q.toFixed(1)}`;
+      hud.textContent = `${getBandShort(selBand, bands.length)} · ${shpName} · ${hz(sb.f)} · ${(sb.g > 0 ? '+' : '') + sb.g.toFixed(1)} dB · ${wTxt}`;
     }
   }
   const mp = [];
@@ -3690,15 +4073,16 @@ function selectMixer(id) {
   const list = getModalDevices();
   const d = list.find(x => x.id === id) || list[0];
   if (!d) return;
-  S.mixer = d.id;
   $('#portRo').textContent = d.port;
   $('#ipIn').value = d.ip.split(' ')[0];
 
   if (d.id === 'demo') {
-    if (typeof NG.applyMixerLayout === 'function') NG.applyMixerLayout('xr18');
+    if (typeof NG.applyMixerLayout === 'function') NG.applyMixerLayout('demo');
+    S.mixer = 'demo';
     if (NG.MixerBridge) NG.MixerBridge.connect('127.0.0.1', 10024, 'demo');
     $('#mStat').innerHTML = '<i class="led" style="background:var(--cy);box-shadow:0 0 6px var(--cy)"></i><span>Durum: <b>DEMO / OFFLINE</b> sanal motor aktif · Tarayıcı önizleme ve test hazır</span>';
   } else if (!d.ready) {
+    S.mixer = d.id;
     $('#mStat').innerHTML = `<i class="led" style="background:var(--am);box-shadow:0 0 6px var(--am)"></i><span><b>${esc(d.name)}</b> sürücüsü XR18 stabil olduktan sonra eklenecek (protokol: <b>${esc(d.port)}</b>)</span>`;
   } else {
     if (NG.MixerBridge) {
@@ -3707,6 +4091,7 @@ function selectMixer(id) {
       if (typeof NG.MixerBridge._save === 'function') NG.MixerBridge._save();
     }
     if (typeof NG.applyMixerLayout === 'function') NG.applyMixerLayout(d.id);
+    else S.mixer = d.id;
     $('#mStat').innerHTML = `<i class="led"></i><span><b>${esc(d.name)}</b> seçildi · IP adresini doğrulayıp <b>BAĞLAN</b> butonuna dokunun</span>`;
   }
   updateTopMixerChip();
@@ -3800,15 +4185,25 @@ function dbToMeter01(db) {
 }
 
 function resolveKeyDb(c, keyCode) {
-  const ks = String(keyCode || 'SELF').replace(/^MIX(\d+)$/, 'BUS$1');
+  const ks = String(keyCode || 'SELF').toUpperCase().replace(/^MIX(\d+)$/, 'BUS$1');
   if (ks === 'SELF') return c._in;
-  const chM = ks.match(/^CH(\d{2})$/);
+  const chM = ks.match(/^CH(\d{1,2})$/);
   if (chM) {
     const srcCh = S.ch[+chM[1] - 1];
     if (srcCh) return srcCh._in;
   }
+  const stM = ks.match(/^ST(\d+)$/);
+  if (stM) {
+    const caps = NG.getMixerCaps ? NG.getMixerCaps() : { monoCh: 24 };
+    const srcSt = S.ch[caps.monoCh + (+stM[1] - 1)];
+    if (srcSt) return srcSt._in;
+  }
   const busM = ks.match(/^BUS(\d+)$/);
-  if (busM) return (S.ch[0]._in + S.ch[1]._in) / 2;
+  if (busM) {
+    const bObj = S.buses && S.buses[+busM[1] - 1];
+    if (bObj && typeof bObj._in === 'number') return bObj._in;
+    return (S.ch[0]._in + S.ch[1]._in) / 2;
+  }
   return c._in;
 }
 function getGateKeyDb(c) { return resolveKeyDb(c, c.gate && c.gate.keySrc); }
@@ -4060,8 +4455,9 @@ function tick(now) {
     }
   }
   if (S.view === 'gate') {
-    const keyDb = getGateKeyDb(c);
-    const isDuck = c.gate.mode === 'DUCK';
+    const isQu = S.mixer === 'qu24';
+    const keyDb = isQu ? c._in : getGateKeyDb(c);
+    const isDuck = !isQu && c.gate.mode === 'DUCK';
     const gx = (keyDb + 80) / 80 * 300, gy = 300 - (gateOut(keyDb, c.gate) + 80) / 80 * 300;
     const lvC = $('#gLive');
     lvC.setAttribute('cx', clamp(gx, 0, 300));
@@ -4085,17 +4481,51 @@ function tick(now) {
     }
   }
   if (S.view === 'comp') {
-    const p = c.comp, cKey = clamp(getCompKeyDb(c), -60, 0);
+    const isQu = S.mixer === 'qu24';
+    const p = c.comp, cKey = clamp(isQu ? c._in : getCompKeyDb(c), -60, 0);
     const cx = (cKey + 60) / 60 * 300, cy = 300 - (compOut(cKey, p) + 60) / 60 * 300;
     const cLv = $('#cLive');
     cLv.setAttribute('cx', clamp(cx, 0, 300)); cLv.setAttribute('cy', clamp(cy, 0, 300));
-    cLv.setAttribute('fill', p.mode === 'LIMITER' ? '#ff9f1c' : '#2ee673');
+    cLv.setAttribute('fill', (!isQu && p.mode === 'LIMITER') ? '#ff9f1c' : '#2ee673');
     $('#compGrBig').style.height = clamp(c._gr / 18, 0, 1) * 96 + '%';
     $('#compGrVal').textContent = c._gr >= 0.05 ? ('-' + c._gr.toFixed(1)) : '0.0';
     $('#grNow').textContent = c._gr >= 0.05 ? ('-' + c._gr.toFixed(1) + ' dB') : '0.0 dB';
     hist.push(c._gr); hist.shift();
     const hp = hist.map((v, k) => [k * 2, clamp(v / 18, 0, 1) * 20 + 2]);
     $('#grHist').innerHTML = `<path d="${mkPath(hp)}" fill="none" stroke="#ff9f1c" stroke-width="1.8" vector-effect="non-scaling-stroke"/>`;
+  }
+  if (S.view === 'ducker') {
+    if (!c.ducker && NG.mkDucker) c.ducker = NG.mkDucker();
+    const dk = c.ducker;
+    const trigDb = clamp(resolveKeyDb(c, dk.trigger || 'CH01'), -72, 18);
+    const ducking = dk.on && trigDb > dk.thr;
+    const tgtDuckGr = ducking ? clamp(dk.depth, 0, 60) : 0;
+    const spdK = dk.att === 'FAST' ? 0.55 : (dk.att === 'SLOW' ? 0.16 : 0.32);
+    const relK = dk.rel === 'FAST' ? 0.45 : (dk.rel === 'SLOW' ? 0.10 : 0.22);
+    c._duckGr = (c._duckGr || 0) + (tgtDuckGr - (c._duckGr || 0)) * (tgtDuckGr > (c._duckGr || 0) ? spdK : relK);
+    const dx = clamp((trigDb + 72) / 90 * 300, 0, 300);
+    const dy = clamp(300 - (duckerOut(trigDb, dk) + 72) / 90 * 300, 0, 300);
+    const dLv = $('#dLive');
+    if (dLv) {
+      dLv.setAttribute('cx', dx);
+      dLv.setAttribute('cy', dy);
+      dLv.setAttribute('fill', ducking ? '#ff3b47' : '#ffae2b');
+    }
+    if ($('#duckGrBig')) $('#duckGrBig').style.height = clamp((c._duckGr || 0) / 60, 0, 1) * 96 + '%';
+    if ($('#duckGrVal')) $('#duckGrVal').textContent = (c._duckGr || 0) >= 0.5 ? ('-' + Math.round(c._duckGr)) : '0';
+    const dSt = $('#duckStat');
+    if (dSt) {
+      dSt.classList.remove('closed', 'ducking', 'bypass');
+      if (!dk.on) {
+        dSt.classList.add('bypass');
+        if ($('#dkStatT')) $('#dkStatT').textContent = 'BYPASS · QU-24 DUCKER KAPALI';
+      } else if (ducking) {
+        dSt.classList.add('ducking');
+        if ($('#dkStatT')) $('#dkStatT').textContent = `DUCKING AKTİF · -${Math.round(c._duckGr || dk.depth)} dB (${getDuckerTriggerLabel(dk.trigger)})`;
+      } else {
+        if ($('#dkStatT')) $('#dkStatT').textContent = `DUCKER HAZIR · TETİK: ${getDuckerTriggerLabel(dk.trigger)}`;
+      }
+    }
   }
   if (S.view === 'peq') {
     if (isQu24OutputTarget() && quEqSubMode === 'geq') {
@@ -4296,10 +4726,167 @@ function wireNav() {
     };
   }
   $('#compReset').onclick = () => {
+    const tgt = getSelTarget();
     Object.assign(cur().comp, mkCh(S.sel).comp);
-    if (NG.MixerBridge) NG.MixerBridge.setComp(S.sel, cur().comp, true);
+    if (NG.MixerBridge) NG.MixerBridge.setComp(tgt.idx, cur().comp, true, tgt.kind);
     NG.renderAll();
   };
+  const quGatePresetMap = {
+    vocal:  { on: true, thr: -46, range: 18, att: 8,  hold: 120, rel: 320 },
+    speech: { on: true, thr: -42, range: 24, att: 6,  hold: 160, rel: 280 },
+    kick:   { on: true, thr: -34, range: 45, att: 1,  hold: 60,  rel: 140 },
+    tom:    { on: true, thr: -38, range: 35, att: 2,  hold: 85,  rel: 260 }
+  };
+  $$('#quGatePresets [data-qugpre]').forEach(btn => {
+    btn.onclick = () => {
+      const p = quGatePresetMap[btn.dataset.qugpre];
+      if (!p) return;
+      Object.assign(cur().gate, p, { mode: 'GATE' });
+      if (NG.MixerBridge) NG.MixerBridge.setGate(S.sel, cur().gate, true);
+      NG.renderAll();
+      showCprToast(`✓ Qu-24 Gate Preset: ${btn.dataset.qugpre.toUpperCase()}`);
+    };
+  });
+  const btnJumpDk = $('#btnJumpDucker');
+  if (btnJumpDk) btnJumpDk.onclick = () => setView('ducker');
+  const setDuckerGang = isGang => {
+    const obj = cur();
+    if (!obj.ducker && NG.mkDucker) obj.ducker = NG.mkDucker();
+    obj.ducker.gang = !!isGang;
+    if (obj.ducker.gang) {
+      // Mevcut bir Gang üyesi varsa ayarlarını miras al, yoksa bu kanalın ayarlarını yay
+      const existing = (S.ch || []).find(ch => ch && ch !== obj && ch.ducker && ch.ducker.gang);
+      if (existing) {
+        const d = existing.ducker;
+        obj.ducker.trigger = d.trigger;
+        obj.ducker.thr = d.thr;
+        obj.ducker.depth = d.depth;
+        obj.ducker.att = d.att;
+        obj.ducker.hold = d.hold;
+        obj.ducker.rel = d.rel;
+      } else {
+        syncQuDuckerGang(obj);
+      }
+    }
+    const tgt = getSelTarget();
+    if (NG.MixerBridge) NG.MixerBridge.syncControlPath(tgt.idx, 'ducker.gang', obj.ducker.gang, tgt.kind);
+    NG.renderAll();
+  };
+  if ($('#dkModeSingle')) $('#dkModeSingle').onclick = () => setDuckerGang(false);
+  if ($('#dkModeGang')) $('#dkModeGang').onclick = () => setDuckerGang(true);
+  const dkGangPick = $('#dkGangPickBtn');
+  if (dkGangPick) {
+    dkGangPick.onclick = () => {
+      const modal = ensureScPickModal();
+      const renderGangModal = () => {
+        const curObj = cur();
+        if (!curObj.ducker && NG.mkDucker) curObj.ducker = NG.mkDucker();
+        const caps = NG.getMixerCaps ? NG.getMixerCaps() : { monoCh: 24, totalCh: 27 };
+        const chBtns = Array.from({ length: S.ch.length }, (_, i) => {
+          const ch = S.ch[i];
+          if (!ch.ducker && NG.mkDucker) ch.ducker = NG.mkDucker();
+          const on = !!ch.ducker.gang;
+          return `<button type="button" class="scpk-ch${on ? ' on' : ''}" data-gch="${i}" style="--cc:${ch.color || '#2ee673'}">
+            <b>${chCode(i)}</b><span>${esc(ch.name || chCode(i))}</span>
+          </button>`;
+        }).join('');
+        const grpIdxs = S.mixer === 'qu24' ? [7, 8] : [];
+        const grpBtns = grpIdxs.map(bi => {
+          const bo = S.buses && S.buses[bi];
+          if (!bo) return '';
+          if (!bo.ducker && NG.mkDucker) bo.ducker = NG.mkDucker();
+          const on = !!bo.ducker.gang;
+          const bLbl = NG.getBusCode ? NG.getBusCode(bi) : ('BUS ' + (bi + 1));
+          return `<button type="button" class="scpk-bus${on ? ' on' : ''}" data-gbus="${bi}">
+            <b>${bLbl}</b><span>${esc(bo.name || bLbl)}</span>
+          </button>`;
+        }).join('');
+        modal.innerHTML = `
+          <div class="scpk-win" role="dialog" aria-modal="true">
+            <div class="scpk-head">
+              <div>
+                <b>🎛 QU-24 DUCKER GANG · KANALLARI SEÇ</b>
+                <small>GANG'e alınan tüm kanallar aynı tetik kaynağı, Threshold, Depth ve Attack/Hold/Release ile birlikte kısılır</small>
+              </div>
+              <button type="button" class="scpk-x" id="scpkClose">✓ TAMAM</button>
+            </div>
+            <div class="scpk-sub">GİRİŞ KANALLARI (CH1–CH${caps.monoCh} · ST1–ST3) — ÇOKLU SEÇİM</div>
+            <div class="scpk-chgrid">${chBtns}</div>
+            ${grpBtns ? `<div class="scpk-sub">STEREO GRUPLAR (GRP 1-2 · GRP 3-4)</div><div class="scpk-busgrid">${grpBtns}</div>` : ''}
+          </div>`;
+        const closeBtn = $('#scpkClose', modal);
+        if (closeBtn) closeBtn.onclick = () => modal.classList.add('hidden');
+        modal.querySelectorAll('[data-gch]').forEach(btn => {
+          btn.onclick = () => {
+            const ci = +btn.dataset.gch;
+            const ch = S.ch[ci];
+            if (!ch) return;
+            if (!ch.ducker && NG.mkDucker) ch.ducker = NG.mkDucker();
+            ch.ducker.gang = !ch.ducker.gang;
+            if (ch.ducker.gang) {
+              ch.ducker.on = true;
+              syncQuDuckerGang(curObj);
+            }
+            if (NG.MixerBridge) NG.MixerBridge.syncControlPath(ci, 'ducker.gang', ch.ducker.gang, 'ch');
+            NG.renderAll();
+            renderGangModal();
+          };
+        });
+        modal.querySelectorAll('[data-gbus]').forEach(btn => {
+          btn.onclick = () => {
+            const bi = +btn.dataset.gbus;
+            const bo = S.buses && S.buses[bi];
+            if (!bo) return;
+            if (!bo.ducker && NG.mkDucker) bo.ducker = NG.mkDucker();
+            bo.ducker.gang = !bo.ducker.gang;
+            if (bo.ducker.gang) {
+              bo.ducker.on = true;
+              syncQuDuckerGang(curObj);
+            }
+            if (NG.MixerBridge) NG.MixerBridge.syncControlPath(bi, 'ducker.gang', bo.ducker.gang, 'bus');
+            NG.renderAll();
+            renderGangModal();
+          };
+        });
+      };
+      renderGangModal();
+      modal.classList.remove('hidden');
+    };
+  }
+  $$('#quPreSrcBox [data-qupresrc]').forEach(btn => {
+    btn.onclick = () => {
+      const mode = btn.dataset.qupresrc;
+      const tgt = getSelTarget();
+      if (tgt.kind !== 'ch' || !S.qu24) return;
+      if (!Array.isArray(S.qu24.chSrc)) S.qu24.chSrc = Array(S.ch.length).fill('local');
+      S.qu24.chSrc[tgt.idx] = mode;
+      if (S.ch[tgt.idx]) S.ch[tgt.idx].src = mode === 'usb' ? 'USB B' : (mode === 'dsnake' ? 'dSNAKE' : 'LOCAL XLR');
+      if (NG.MixerBridge && NG.MixerBridge.setQuChInputSource) NG.MixerBridge.setQuChInputSource(tgt.idx, mode);
+      NG.renderAll();
+      if (S.screen === 'routing' && NG.renderRouting) NG.renderRouting();
+      showCprToast(`${chCode(tgt.idx)} → ${mode === 'dsnake' ? 'dSNAKE' : (mode === 'usb' ? ('USB (' + (S.qu24.usbGlobal === 'usbb' ? 'USB-B' : 'Qu-Drive') + ')') : 'LOCAL XLR')}`);
+    };
+  });
+  $$('#quPreSrcBox [data-qugusb]').forEach(btn => {
+    btn.onclick = () => {
+      if (!S.qu24) return;
+      S.qu24.usbGlobal = btn.dataset.qugusb === 'usbb' ? 'usbb' : 'qudrive';
+      if (NG.MixerBridge && NG.MixerBridge.setQuGlobalUsbSource) NG.MixerBridge.setQuGlobalUsbSource(S.qu24.usbGlobal);
+      NG.renderAll();
+      if (S.screen === 'routing' && NG.renderRouting) NG.renderRouting();
+      showCprToast(`Global USB Source: ${S.qu24.usbGlobal === 'usbb' ? 'USB-B (PC / DAW)' : 'Qu-Drive (USB Disk)'}`);
+    };
+  });
+  if ($('#dkReset')) {
+    $('#dkReset').onclick = () => {
+      const obj = cur();
+      const tgt = getSelTarget();
+      obj.ducker = NG.mkDucker ? NG.mkDucker() : { on: false, gang: false, trigger: 'CH01', thr: -30, depth: 18, att: 'FAST', hold: 'MED', rel: 'MED' };
+      if (NG.MixerBridge) NG.MixerBridge.setDucker(tgt.idx, obj.ducker, true, tgt.kind);
+      NG.renderAll();
+      showCprToast('↺ Qu-24 Ducker sıfırlandı');
+    };
+  }
   $('#keyListen').onclick = e => e.currentTarget.classList.toggle('on');
   if ($('#compKeyListen')) {
     $('#compKeyListen').onclick = () => {

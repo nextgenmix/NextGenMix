@@ -3274,13 +3274,14 @@ svg{display:block}
 .scpk-head b { display: block; font-size: 11.5px; font-weight: 900; color: #fff; letter-spacing: 0.3px; }
 .scpk-head small { display: block; font-size: 8.5px; color: var(--cy); font-weight: 700; margin-top: 1px; }
 .scpk-x {
-  width: 28px;
+  min-width: 28px;
   height: 28px;
+  padding: 0 8px;
   border-radius: 6px;
   background: #142334;
   border: 1px solid #2b4560;
   color: #dceaf7;
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 900;
   flex: none;
   cursor: pointer;
@@ -3765,4 +3766,429 @@ svg{display:block}
   background: #102030;
   border: 1px solid #26435e;
   color: #cfe6fc;
+}
+
+/* =========================================================
+   v81 · ALLEN & HEATH QU-24 GATE, 4-TİP COMP & AYRI DUCKER
+   ========================================================= */
+.qu24-only { display: none !important; }
+#v-preamp.qu24-mode .qu24-only,
+#v-gate.qu24-mode .qu24-only,
+#v-comp.qu24-mode .qu24-only { display: flex !important; }
+#v-preamp.qu24-mode .beh-only,
+#v-gate.qu24-mode .beh-only,
+#v-comp.qu24-mode .beh-only { display: none !important; }
+
+/* Qu-24 Preamp Kanal İçi Source (LOCAL Kırmızı · dSNAKE Sarı · USB Mavi + Global USB) */
+.qu-src-wrap {
+  flex-direction: column;
+  gap: 5px;
+}
+.qu-src-row3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.qu-src-btn {
+  height: 34px;
+  border-radius: 5px;
+  background: #0b141f;
+  border: 1.2px solid #22374c;
+  color: #7d96ae;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 900;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, color 0.12s, box-shadow 0.12s;
+}
+.qu-src-btn.s-loc.on {
+  background: linear-gradient(180deg, #b81d29 0%, #6e1017 100%);
+  border-color: #ff7a84;
+  color: #fff;
+  box-shadow: 0 0 10px rgba(255, 59, 71, 0.35);
+}
+.qu-src-btn.s-dsn.on {
+  background: linear-gradient(180deg, #c97d08 0%, #784803 100%);
+  border-color: #ffd073;
+  color: #fff9eb;
+  box-shadow: 0 0 10px rgba(255, 174, 43, 0.35);
+}
+.qu-src-btn.s-usb.on {
+  background: linear-gradient(180deg, #127ea6 0%, #094b66 100%);
+  border-color: #6ce0ff;
+  color: #f0fbff;
+  box-shadow: 0 0 10px rgba(30, 200, 255, 0.35);
+}
+.qu-src-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.qu-src-active {
+  font-family: var(--mono);
+  font-size: 7.6px;
+  font-weight: 900;
+  color: #cbdcf0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.qu-src-active.s-loc { color: #ff8a92; }
+.qu-src-active.s-dsn { color: #ffd17a; }
+.qu-src-active.s-usb { color: #7ee6ff; }
+.qu-gusb-seg {
+  display: flex;
+  gap: 2px;
+  flex: none;
+}
+.qu-gusb-seg button {
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: #09131e;
+  border: 1px solid #203449;
+  color: #7c96b0;
+  font-family: var(--mono);
+  font-size: 7px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.qu-gusb-seg button.on {
+  background: #0b3a52;
+  border-color: #38d4ff;
+  color: #fff;
+}
+
+/* v86 · Qu-24 Gerçek Donanım Preamp (dSNAKE PAD · Akıllı +48V · Tek GAIN/TRIM · Direct Out) */
+.pre-sw-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+.pre-sw-row.has-pad {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.pre-sw-row.no-48v {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.qu-pad-btn {
+  display: none;
+}
+.pre-sw-row.has-pad .qu-pad-btn {
+  display: flex;
+}
+.pre-sw-row.no-48v #pre48vBtn {
+  display: none;
+}
+.chipb.amber.on {
+  background: linear-gradient(180deg, #d9820b 0%, #8a4f04 100%);
+  border-color: #ffd37a;
+  color: #fff8e6;
+  box-shadow: 0 0 9px rgba(255, 174, 43, 0.35);
+}
+.chipb.amber.on small {
+  color: #ffe4ad;
+}
+#v-preamp.qu24-mode.is-st-ch .pre-link-card {
+  display: none !important;
+}
+.qu-dirout-box {
+  width: 100%;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 6px;
+  margin-top: 2px;
+  border-top: 1px solid #1a2d40;
+}
+.qu-dirout-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--mono);
+  font-size: 8px;
+  font-weight: 900;
+  color: #ffb84d;
+  letter-spacing: 0.3px;
+}
+.qu-dirout-hdr small {
+  font-size: 7px;
+  color: #7d96ae;
+  font-weight: 800;
+}
+.qu-dirout-taps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  width: 100%;
+}
+.qu-dirout-taps button {
+  height: 22px;
+  border-radius: 4px;
+  background: #0a131f;
+  border: 1px solid #1e3247;
+  color: #7e97b0;
+  font-family: var(--mono);
+  font-size: 7.8px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.qu-dirout-taps button.on {
+  background: #2f1f07;
+  border-color: #ffae2b;
+  color: #ffe09e;
+}
+.sm-p.ppad {
+  display: none;
+}
+.sm-p.ppad.show {
+  display: inline-flex;
+  background: rgba(255, 174, 43, 0.22);
+  border-color: #ffae2b;
+  color: #ffd98a;
+}
+
+/* Birleşik MIXER Şeridinde Qu-24 Kaynak Rozeti (LOC / dSN / USB) */
+.sm-src-tag {
+  display: none;
+  font-family: var(--mono);
+  font-size: 6.4px;
+  font-weight: 900;
+  padding: 1px 3px;
+  border-radius: 3px;
+  line-height: 1;
+}
+.sm-src-tag.show { display: inline-flex; align-items: center; }
+.sm-src-tag.s-loc { background: #381016; border: 1px solid #a82e38; color: #ff9ca3; }
+.sm-src-tag.s-dsn { background: #382406; border: 1px solid #c98614; color: #ffd98a; }
+.sm-src-tag.s-usb { background: #082c3f; border: 1px solid #26b8e8; color: #8eeaff; }
+
+.dk-gang-pick {
+  height: 28px;
+  font-size: 8.5px;
+  font-weight: 900;
+  width: 100%;
+}
+.dk-gang-pick.hidden { display: none !important; }
+
+/* Qu-24 Gate Sol Panel */
+.qu-dyn-box {
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  background: #070e16;
+  border: 1px solid #1d3247;
+  min-height: 0;
+}
+.qu-dyn-hdr {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.qu-dyn-hdr b {
+  font-size: 9px;
+  font-weight: 900;
+  color: var(--gr);
+  letter-spacing: 0.35px;
+}
+.qu-dyn-hdr span {
+  font-family: var(--mono);
+  font-size: 7.5px;
+  font-weight: 800;
+  color: var(--mu);
+}
+.qu-dyn-note {
+  margin: 0;
+  font-size: 8.2px;
+  line-height: 1.35;
+  color: #9cb4cb;
+}
+.qu-dyn-note b { color: var(--am); }
+.qu-dyn-prelbl {
+  font-size: 7.6px;
+  font-weight: 900;
+  color: var(--mu);
+  letter-spacing: 0.35px;
+}
+.qu-dyn-presets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.qu-dyn-presets button {
+  height: 36px;
+  border-radius: 5px;
+  background: #0c1724;
+  border: 1px solid #22384f;
+  padding: 3px 5px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  cursor: pointer;
+}
+.qu-dyn-presets button:hover {
+  border-color: var(--gr);
+  background: #0f241c;
+}
+.qu-dyn-presets button b {
+  font-size: 8.4px;
+  font-weight: 900;
+  color: #e6f2ff;
+}
+.qu-dyn-presets button small {
+  font-family: var(--mono);
+  font-size: 7px;
+  color: #7ea0bd;
+}
+.qu-jump-ducker {
+  margin-top: auto;
+  height: 30px;
+  font-size: 8.5px;
+  font-weight: 900;
+  background: #2b1a05 !important;
+  border-color: #9c6212 !important;
+  color: #ffd085 !important;
+}
+.qu-jump-ducker:hover {
+  border-color: #ffae2b !important;
+  color: #fff !important;
+}
+
+/* Qu-24 Compressor 4-Tip Paneli */
+.qu-comp-box {
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+.qu-comp-types {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  flex: 1;
+}
+.qu-comp-types button {
+  border-radius: 6px;
+  background: linear-gradient(180deg, #0e1926 0%, #09111b 100%);
+  border: 1.2px solid #22384e;
+  padding: 6px 7px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  text-align: left;
+  cursor: pointer;
+  min-height: 46px;
+}
+.qu-comp-types button b {
+  font-size: 9px;
+  font-weight: 900;
+  color: #dceaf7;
+  letter-spacing: 0.25px;
+}
+.qu-comp-types button small {
+  font-size: 7.2px;
+  font-weight: 700;
+  color: #7c97b0;
+  line-height: 1.15;
+}
+.qu-comp-types button.on {
+  background: linear-gradient(180deg, #134a69 0%, #0b2d42 100%);
+  border-color: #45d4ff;
+  box-shadow: 0 0 10px rgba(30, 200, 255, 0.28);
+}
+.qu-comp-types button.on b { color: #ffffff; }
+.qu-comp-types button.on small { color: #a8ecff; }
+.qu-knee-seg { margin-top: auto; }
+
+.hsl.auto-locked {
+  opacity: 0.44;
+  pointer-events: none;
+}
+.hsl.auto-locked .val {
+  color: var(--am) !important;
+}
+
+/* Qu-24 Ayrı Ducker Görünümü (#v-ducker) */
+.duck-v3 .pillbtn.amber.on {
+  background: linear-gradient(180deg, #ffae2b 0%, #c97804 100%);
+  border-color: #ffe0a3;
+  color: #1c0f00;
+  box-shadow: 0 0 12px rgba(255, 159, 28, 0.4);
+}
+.dk-gang-info {
+  font-size: 8px;
+  line-height: 1.35;
+  color: #c7b18e;
+  background: rgba(255, 159, 28, 0.08);
+  border: 1px solid rgba(255, 159, 28, 0.22);
+  border-radius: 5px;
+  padding: 5px 7px;
+  margin-top: auto;
+}
+.dk-spd-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 2px;
+}
+.dk-spd-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.dk-spd-row span {
+  font-size: 7.6px;
+  font-weight: 900;
+  color: var(--mu);
+  letter-spacing: 0.35px;
+}
+.dk-seg3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.dk-seg3 button {
+  height: 27px;
+  border-radius: 5px;
+  background: #0c1622;
+  border: 1px solid #23394f;
+  color: #8ea7bf;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.dk-seg3 button.on {
+  background: linear-gradient(180deg, #ffae2b 0%, #bf7104 100%);
+  border-color: #ffe0a3;
+  color: #1c0f00;
+  box-shadow: 0 0 8px rgba(255, 159, 28, 0.35);
+}
+#duckGrBig {
+  background: linear-gradient(180deg, #ff3b47 0%, #ff9f1c 100%) !important;
+}
+
+/* Birleşik MIXER Şeridinde Qu-24 Ducker Aktif Rozeti */
+.sm-dk-tag {
+  display: none;
+  font-family: var(--mono);
+  font-size: 6.5px;
+  font-weight: 900;
+  padding: 1px 3px;
+  border-radius: 3px;
+  background: #3d2204;
+  border: 1px solid #ffae2b;
+  color: #ffd58a;
+  cursor: pointer;
+  line-height: 1;
+}
+.sm-dk-tag.show {
+  display: inline-flex;
+  align-items: center;
 }

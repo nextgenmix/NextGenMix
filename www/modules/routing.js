@@ -10,15 +10,38 @@ const { $, $$, S, G, BUS_NAMES, FX_NAMES, TAPS, OUT_TAPS, chCode, getFaderMeta, 
 // Varsayılan Routing alt durumları
 /* routing.js üst kısmındaki S.rt içine quickIdx: -1 ekle */
 S.rt = Object.assign({
-  tab: 'io',       // 'io' | 'custom' | 'groups'
-  ioSub: 'inputs', // 'inputs' | 'outputs' | 'usb'
-  ioView: 'list',  // 'list' | 'matrix'
-  ioPort: 'xlr',   // 'xlr' | 'usb'
-  layer: 'c1',     // 'c1' | 'c2' | 'c3'
-  filter: 'all',   // 'all' | 'ch' | 'aux' | 'busfx'
-  grpSub: 'dca',   // 'dca' | 'mg'
-  quickIdx: -1     // -1: kapalı, 0..3: hızlı atama seçili grup
+  tab: 'io',          // 'io' | 'custom' | 'groups'
+  ioSub: 'inputs',    // 'inputs' | 'outputs' | 'usb'
+  ioView: 'dots',     // 'dots' (varsayılan kompakt noktalı matris) | 'matrix' (16x16 X-Point) | 'list'
+  ioPort: 'xlr',      // 'xlr' | 'usb'
+  patchLocked: false, // true: sahnede yanlış dokunma koruması
+  quDsnakeZoom: 0,    // 0: ekrana tam sığdır, 1: orta, 2: büyük
+  quDsnakeInZoom: 0,  // 0: ekrana tam sığdır (24x24), 1: orta, 2: büyük
+  layer: 'c1',        // 'c1' | 'c2' | 'c3'
+  filter: 'all',      // 'all' | 'ch' | 'aux' | 'busfx'
+  grpSub: 'dca',      // 'dca' | 'mg'
+  quickIdx: -1        // -1: kapalı, 0..3: hızlı atama seçili grup
 }, S.rt);
+if (S.rt.ioView === 'list' && !S.rt._userPickedView) S.rt.ioView = 'dots';
+
+function isPatchLockedGuard() {
+  if (!S.rt.patchLocked) return false;
+  if (typeof NG.showToast === 'function') NG.showToast('🔒 Patch Kilidi aktif · Değiştirmek için kilidi açın');
+  return true;
+}
+function patchLockBtnHtml() {
+  return `<button type="button" class="rt-patch-lock${S.rt.patchLocked ? ' locked' : ''}" data-patchlock="1" title="Sahnede yanlış dokunmayı önlemek için I/O Patch'i kilitle/aç">${S.rt.patchLocked ? '🔒 KİLİTLİ' : '🔓 PATCH AÇIK'}</button>`;
+}
+function wirePatchLock(root) {
+  const b = $('[data-patchlock]', root);
+  if (b) {
+    b.onclick = () => {
+      S.rt.patchLocked = !S.rt.patchLocked;
+      if (typeof NG.showToast === 'function') NG.showToast(S.rt.patchLocked ? '🔒 I/O Patch Kilitlendi' : '🔓 I/O Patch Kilidi Açıldı');
+      NG.renderRouting();
+    };
+  }
+}
 
 let dragState = null;
 
@@ -75,8 +98,9 @@ function renderBotRail() {
       const sub = S.qu24.ioSub || 'inputs';
       rail.innerHTML = `
         <div class="rt-rtitle">QU-24 I/O<br>dSNAKE</div>
-        <button class="rb cyan ${sub === 'inputs' ? 'on' : ''}" data-quio="inputs">INPUTS<br>(1–24 · ST)</button>
-        <button class="rb amber ${sub === 'dsnake' ? 'on' : ''}" data-quio="dsnake">dSNAKE<br>&amp; ME-1</button>
+        <button class="rb cyan ${sub === 'inputs' ? 'on' : ''}" data-quio="inputs">INPUT<br>SOURCE</button>
+        <button class="rb amber ${sub === 'dsnakeIn' ? 'on' : ''}" data-quio="dsnakeIn">dSNAKE IN<br>(1–24)</button>
+        <button class="rb green ${sub === 'dsnake' ? 'on' : ''}" data-quio="dsnake">dSNAKE OUT<br>(1–12)</button>
         <button class="rb ${sub === 'qudrive' ? 'on' : ''}" data-quio="qudrive">Qu-DRIVE<br>18-CH</button>
         <div class="grow"></div>
         <button class="rb amber o2" id="rtQuLocal">1:1<br>LOCAL</button>
@@ -247,32 +271,85 @@ function renderX32IoScreen(center) {
 
   if (sub === 'inputs') {
     const blocks = ['1-8', '9-16', '17-24', '25-32'];
+    const x32View = io.ioView === 'blocks' ? 'blocks' : 'matrix';
+    const x32Rows = [
+      { key: 'loc',  cls: 'r-loc',  lbl: 'LOCAL',   sub: 'XLR 1–32',      base: 0,  min: 0,  max: 3 },
+      { key: 'aesa', cls: 'r-dsn',  lbl: 'AES50 A', sub: 'Stagebox A',    base: 4,  min: 4,  max: 9 },
+      { key: 'aesb', cls: 'r-aesb', lbl: 'AES50 B', sub: 'Stagebox B',    base: 10, min: 10, max: 15 },
+      { key: 'card', cls: 'r-usb',  lbl: cardLbl,   sub: 'USB / Dante',   base: 16, min: 16, max: 19 }
+    ];
+    const bodyHtml = x32View === 'matrix' ? `
+      <div class="rt-qu-mx-scroll${S.rt.patchLocked ? ' locked' : ''}">
+        <div class="rt-qu-mx" style="grid-template-columns: 112px repeat(4, minmax(120px, 1fr)); grid-template-rows: 38px repeat(4, 48px);">
+          <div class="rt-qu-mx-corner">KAYNAK ↓ / BLOK →</div>
+          ${blocks.map((blk, bi) => {
+            const val = io.inBlocks[bi] ?? bi;
+            return `<div class="rt-qu-mx-ch" style="--sc:#1ec8ff"><b>CH ${blk}</b><span>${fmtSrc(X32_IN_SOURCES[val] || '')}</span></div>`;
+          }).join('')}
+          ${x32Rows.map(row => `
+            <div class="rt-qu-mx-rlbl ${row.cls}">
+              <b>${row.lbl}</b>
+              <small>${row.sub}</small>
+            </div>
+            ${blocks.map((blk, bi) => {
+              const val = io.inBlocks[bi] ?? bi;
+              const isOn = val >= row.min && val <= row.max;
+              const targetVal = row.base + bi;
+              return `<button type="button" class="rt-qu-dot ${row.cls}${isOn ? ' on' : ''}" data-x32dot="${bi}:${blk}:${targetVal}" title="CH ${blk} → ${row.lbl} ${blk}">
+                <i></i>${isOn ? `<span class="rt-x32-mx-sub">${fmtSrc(X32_IN_SOURCES[val] || '')}</span>` : ''}
+              </button>`;
+            }).join('')}
+          `).join('')}
+        </div>
+      </div>` : `
+      <div class="rt-x32-blkgrid">
+        ${blocks.map((blk, bi) => {
+          const val = io.inBlocks[bi] ?? bi;
+          const srcTxt = fmtSrc(X32_IN_SOURCES[val] || X32_IN_SOURCES[0]);
+          const cls = val >= 16 ? 'is-card' : (val >= 4 ? 'is-aes' : 'is-loc');
+          return `
+            <button type="button" class="rt-x32-blk ${cls}" data-x32blk="IN|${bi}|${blk}">
+              <small>INPUTS CH ${blk}</small>
+              <b>${srcTxt}</b>
+              <span>Dokun · Kaynak Değiştir ▾</span>
+            </button>`;
+        }).join('')}
+      </div>`;
+
     shell.innerHTML = `
       <section class="rt-card cyan-b rt-io-top">
         <div class="rt-head">
           <div class="rt-title">
             <b>X32 / M32 INPUT BLOCK ROUTING · LOCAL / STAGEBOX AES50 / ${cardLbl}</b>
-            <span>/config/routing/IN/1-8..25-32 · Her 8'li kanal bloğuna dokunup kaynağı seçin</span>
+            <span>/config/routing/IN/1-8..25-32 · Standart noktalı matris veya detaylı 8'li ofset seçimi</span>
           </div>
-          <span class="rt-pill-tag">32-CH · 8-BLK</span>
+          <div class="rt-head-tools">
+            ${patchLockBtnHtml()}
+            <div class="rt-qu-vswitch">
+              <button type="button" class="${x32View === 'matrix' ? 'on' : ''}" data-x32iov="matrix">● MATRİS</button>
+              <button type="button" class="${x32View === 'blocks' ? 'on' : ''}" data-x32iov="blocks">☰ BLOK SEÇ</button>
+            </div>
+          </div>
         </div>
-        <div class="rt-x32-blkgrid">
-          ${blocks.map((blk, bi) => {
-            const val = io.inBlocks[bi] ?? bi;
-            const srcTxt = fmtSrc(X32_IN_SOURCES[val] || X32_IN_SOURCES[0]);
-            const cls = val >= 16 ? 'is-card' : (val >= 4 ? 'is-aes' : 'is-loc');
-            return `
-              <button type="button" class="rt-x32-blk ${cls}" data-x32blk="IN|${bi}|${blk}">
-                <small>INPUTS CH ${blk}</small>
-                <b>${srcTxt}</b>
-                <span>Dokun · Kaynak Değiştir ▾</span>
-              </button>`;
-          }).join('')}
-        </div>
+        ${bodyHtml}
         <div class="rt-x32-note">
-          💡 <b>S16 / S32 / DL16 / DL32 Stagebox:</b> Sol alttan <b>STAGEBOX AES50 A</b> ile tüm 32 kanalı tek dokunuşta stagebox'a; <b>CARD / DANTE</b> ile Virtual Soundcheck'e geçirebilirsiniz.
+          💡 <b>S16 / S32 / DL16 / DL32 Stagebox:</b> Matriste tek dokunuşla 8'li bloğu değiştirin; özel ofset (örn. AES50 A 33–40) için <b>☰ BLOK SEÇ</b> sekmesini kullanın.
         </div>
       </section>`;
+
+    wirePatchLock(shell);
+    $$('[data-x32iov]', shell).forEach(b => b.onclick = () => {
+      io.ioView = b.dataset.x32iov === 'blocks' ? 'blocks' : 'matrix';
+      NG.renderRouting();
+    });
+    $$('[data-x32dot]', shell).forEach(b => b.onclick = () => {
+      if (isPatchLockedGuard()) return;
+      const [biStr, blk, valStr] = b.dataset.x32dot.split(':');
+      const bi = +biStr, v = +valStr;
+      io.inBlocks[bi] = v;
+      if (NG.MixerBridge && NG.MixerBridge.setX32RoutingBlock) NG.MixerBridge.setX32RoutingBlock('IN', blk, v);
+      NG.renderRouting();
+    });
   } else if (sub === 'aes50') {
     const blocks6 = ['1-8', '9-16', '17-24', '25-32', '33-40', '41-48'];
     shell.innerHTML = `
@@ -449,13 +526,57 @@ function renderQu24IoScreen(center) {
   shell.className = 'rt-io-shell rt-qu-wrap';
 
   if (sub === 'inputs') {
-    shell.innerHTML = `
-      <div class="rt-x32-head">
-        <div>
-          <b>QU-24 INPUT SOURCE PATCH · CH 01–24 &amp; ST 1–3</b>
-          <small>NRPN 0x32 · Her kanal için Local XLR, dSNAKE Stagebox veya USB-B / Qu-Drive kaynağını tek dokunuşla seçin</small>
-        </div>
-      </div>
+    const viewMode = qu.ioView === 'list' ? 'list' : 'matrix';
+    const gUsb = qu.usbGlobal === 'usbb' ? 'usbb' : 'qudrive';
+    const gUsbLbl = gUsb === 'usbb' ? 'USB-B (PC)' : 'QU-DRIVE';
+    const setChSrc = (idx, mode) => {
+      if (!Array.isArray(qu.chSrc)) qu.chSrc = Array(S.ch.length).fill('local');
+      qu.chSrc[idx] = mode;
+      if (S.ch[idx]) S.ch[idx].src = mode === 'usb' ? 'USB B' : (mode === 'dsnake' ? 'dSNAKE' : 'LOCAL XLR');
+      if (NG.MixerBridge && NG.MixerBridge.setQuChInputSource) NG.MixerBridge.setQuChInputSource(idx, mode);
+    };
+
+    const matrixRows = [
+      { key: 'local',  cls: 'r-loc', lbl: 'LOCAL',  sub: 'Arka XLR' },
+      { key: 'dsnake', cls: 'r-dsn', lbl: 'dSNAKE', sub: 'Stagebox' },
+      { key: 'usb',    cls: 'r-usb', lbl: 'USB',    sub: gUsbLbl }
+    ];
+
+    const mkQuMatrixBlock = (startIdx, endIdx, blockTitle) => {
+      const slice = [];
+      for (let i = startIdx; i < Math.min(endIdx, S.ch.length); i++) slice.push(i);
+      const padCnt = Math.max(0, 16 - slice.length);
+      return `
+        <div class="rt-qu-mx-scroll${S.rt.patchLocked ? ' locked' : ''}">
+          <div class="rt-qu-mx" style="grid-template-columns: 88px repeat(16, minmax(0, 1fr));">
+            <div class="rt-qu-mx-corner">${blockTitle}</div>
+            ${slice.map(i => {
+              const c = S.ch[i];
+              return `<div class="rt-qu-mx-ch" style="--sc:${c.color || '#1ec8ff'}" title="${chCode(i)} · ${c.name || ''}">
+                <b>${chCode(i)}</b>
+                <span>${(c.name || chCode(i)).slice(0, 6)}</span>
+              </div>`;
+            }).join('')}${Array(padCnt).fill('<div class="rt-qu-mx-pad"></div>').join('')}
+            ${matrixRows.map(row => `
+              <div class="rt-qu-mx-rlbl ${row.cls}">
+                <b>${row.lbl}</b>
+                <small>${row.sub}</small>
+              </div>
+              ${slice.map(i => {
+                const cur = (qu.chSrc && qu.chSrc[i]) || 'local';
+                const isOn = cur === row.key;
+                return `<button type="button" class="rt-qu-dot ${row.cls}${isOn ? ' on' : ''}" data-qusrc="${i}:${row.key}" title="${chCode(i)} → ${row.lbl}"><i></i></button>`;
+              }).join('')}${Array(padCnt).fill('<div class="rt-qu-mx-pad"></div>').join('')}
+            `).join('')}
+          </div>
+        </div>`;
+    };
+
+    const bodyHtml = viewMode === 'matrix' ? `
+      <div class="rt-qu-mx-stack">
+        ${mkQuMatrixBlock(0, 16, 'CH1 – CH16')}
+        ${mkQuMatrixBlock(16, S.ch.length, 'CH17–24 · ST')}
+      </div>` : `
       <div class="rt-qu-ingrid">
         ${S.ch.map((c, i) => {
           const cur = (qu.chSrc && qu.chSrc[i]) || 'local';
@@ -470,68 +591,195 @@ function renderQu24IoScreen(center) {
             </div>`;
         }).join('')}
       </div>`;
-    $$('[data-qusrc]', shell).forEach(btn => btn.onclick = () => {
-      const [idxStr, mode] = btn.dataset.qusrc.split(':');
-      const idx = +idxStr;
-      qu.chSrc[idx] = mode;
-      if (S.ch[idx]) S.ch[idx].src = mode === 'usb' ? 'USB B' : (mode === 'dsnake' ? 'dSNAKE' : 'LOCAL XLR');
-      if (NG.MixerBridge && NG.MixerBridge.setQuChInputSource) NG.MixerBridge.setQuChInputSource(idx, mode);
+
+    shell.innerHTML = `
+      <div class="rt-x32-head rt-qu-inhead">
+        <div>
+          <b>QU-24 INPUT SOURCE PATCH · CH1–24 &amp; ST1–3</b>
+          <small>LOCAL (Kırmızı) · dSNAKE (Sarı) · USB (Mavi · ${gUsbLbl}) · 2 Blok Parmak Dostu Matris</small>
+        </div>
+        <div class="rt-head-tools">
+          ${patchLockBtnHtml()}
+          <div class="rt-qu-vswitch">
+            <button type="button" class="${viewMode === 'matrix' ? 'on' : ''}" data-quiov="matrix">● MATRİS</button>
+            <button type="button" class="${viewMode === 'list' ? 'on' : ''}" data-quiov="list">☰ LİSTE</button>
+          </div>
+        </div>
+      </div>
+      <div class="rt-qu-ctrlbar">
+        <div class="rt-qu-gusb">
+          <span>GLOBAL USB SOURCE:</span>
+          <button type="button" class="${gUsb === 'qudrive' ? 'on' : ''}" data-qugusb="qudrive">💾 QU-DRIVE (DİSK)</button>
+          <button type="button" class="${gUsb === 'usbb' ? 'on' : ''}" data-qugusb="usbb">💻 USB-B (PC / DAW)</button>
+        </div>
+        <div class="rt-qu-bulk">
+          <button type="button" class="b-loc" data-qubulk="local">TÜMÜ LOCAL</button>
+          <button type="button" class="b-dsn" data-qubulk="dsnake">TÜMÜ dSNAKE</button>
+          <button type="button" class="b-usb" data-qubulk="usb18">1–18 USB</button>
+        </div>
+      </div>
+      ${bodyHtml}`;
+
+    wirePatchLock(shell);
+    $$('[data-quiov]', shell).forEach(btn => btn.onclick = () => {
+      qu.ioView = btn.dataset.quiov === 'list' ? 'list' : 'matrix';
+      NG.renderRouting();
+    });
+    $$('[data-qugusb]', shell).forEach(btn => btn.onclick = () => {
+      if (isPatchLockedGuard()) return;
+      qu.usbGlobal = btn.dataset.qugusb === 'usbb' ? 'usbb' : 'qudrive';
+      if (NG.MixerBridge && NG.MixerBridge.setQuGlobalUsbSource) NG.MixerBridge.setQuGlobalUsbSource(qu.usbGlobal);
+      if (typeof NG.showToast === 'function') NG.showToast(`Global USB Source: ${qu.usbGlobal === 'usbb' ? 'USB-B (PC / DAW)' : 'Qu-Drive (USB Disk)'}`);
       NG.renderRouting();
       if (NG.renderAll) NG.renderAll();
     });
-  } else if (sub === 'dsnake') {
+    $$('[data-qubulk]', shell).forEach(btn => btn.onclick = () => {
+      if (isPatchLockedGuard()) return;
+      const m = btn.dataset.qubulk;
+      const cnt = m === 'usb18' ? Math.min(18, S.ch.length) : S.ch.length;
+      const tgtMode = m === 'usb18' ? 'usb' : m;
+      for (let i = 0; i < cnt; i++) setChSrc(i, tgtMode);
+      if (typeof NG.showToast === 'function') NG.showToast(`✓ ${m === 'usb18' ? 'CH1–18 → USB' : ('Tüm kanallar → ' + tgtMode.toUpperCase())}`);
+      NG.renderRouting();
+      if (NG.renderAll) NG.renderAll();
+    });
+    $$('[data-qusrc]', shell).forEach(btn => btn.onclick = () => {
+      if (isPatchLockedGuard()) return;
+      const [idxStr, mode] = btn.dataset.qusrc.split(':');
+      setChSrc(+idxStr, mode);
+      NG.renderRouting();
+      if (NG.renderAll) NG.renderAll();
+    });
+  } else if (sub === 'dsnakeIn') {
+    if (!Array.isArray(qu.dsnakeIn) || qu.dsnakeIn.length < 24) {
+      qu.dsnakeIn = Array.from({ length: 24 }, (_, i) => i + 1);
+    }
+    const zLvl = Math.max(0, Math.min(2, Number(S.rt.quDsnakeInZoom ?? 0)));
+    const sockets = Array.from({ length: 24 }, (_, i) => i + 1);
+    const colTpl = zLvl === 0
+      ? '128px repeat(24, minmax(0, 1fr))'
+      : `128px repeat(24, minmax(var(--dl-ch, 36px), 1fr))`;
     shell.innerHTML = `
-      <div class="rt-x32-head">
+      <div class="rt-x32-head rt-qu-inhead">
         <div>
-          <b>dSNAKE STAGEBOX OUTPUTS (AR2412 / AB168 / AR84) &amp; ME-1 PERSONAL MONITOR</b>
-          <small>Sahnede bağlı dSNAKE stagebox XLR çıkışlarını Mix 1–10, Grp 1–4, Matrix 1–4 veya Main LR'ye atayın</small>
+          <b>dSNAKE STAGEBOX INPUTS (SOKET 1–24 → CH1–24) · CROSSPOINT X-MATRİS</b>
+          <small>AR2412 / AB168 sahne soketlerini (sütun) istediğiniz Qu-24 giriş kanalına (satır) serbestçe patch'leyin (çift patch destekli)</small>
+        </div>
+        <div class="rt-head-tools">
+          <button type="button" class="rt-btn o-amber" id="rtQuDsnIn11" style="height:30px;padding:0 9px;font-size:9px;">1:1 SIFIRLA</button>
+          <div class="rt-dl-zoom" title="Matris hücre boyutunu büyüt / küçült">
+            <button type="button" id="rtDlInZoomIn">+</button>
+            <button type="button" id="rtDlInZoomOut">−</button>
+          </div>
+          ${patchLockBtnHtml()}
         </div>
       </div>
-      <div class="rt-qu-dsplit">
-        <div class="rt-qu-dcol">
-          <div class="rt-qu-dtitle">dSNAKE XLR OUTPUTS (OUT 1–12)</div>
-          <div class="rt-qu-outgrid">
-            ${qu.dsnakeOut.map((val, oi) => `
-              <button type="button" class="rt-qu-outcard" data-quout="${oi}">
-                <span>dSNAKE OUT ${oi + 1}</span>
-                <b>${val}</b>
-              </button>
+      <div class="rt-dl-wrap${S.rt.patchLocked ? ' locked' : ''}">
+        <div class="rt-dl-mx is-in z${zLvl}" style="grid-template-columns: ${colTpl};">
+          <div class="rt-dl-corner">CH ↓ / SOKET →</div>
+          ${sockets.map(s => `<div class="rt-dl-colh" style="--cc:#ffae2b"><b>${s}</b><small>IN</small></div>`).join('')}
+          ${sockets.map((_, ci) => {
+            const c = S.ch[ci] || {};
+            const curS = qu.dsnakeIn[ci] || (ci + 1);
+            const nm = (c.name && c.name !== chCode(ci)) ? c.name.slice(0, 7) : '';
+            return `
+              <div class="rt-dl-rowh"><b>${chCode(ci)}</b><em>${nm}</em><span>✓ ${curS}</span></div>
+              ${sockets.map(s => `
+                <button type="button" class="rt-dl-cell${curS === s ? ' on' : ''}" data-quinxpt="${ci}|${s}" title="${chCode(ci)} ← dSNAKE IN ${s}"></button>
+              `).join('')}`;
+          }).join('')}
+        </div>
+      </div>`;
+    wirePatchLock(shell);
+    if ($('#rtDlInZoomIn', shell)) $('#rtDlInZoomIn', shell).onclick = () => { S.rt.quDsnakeInZoom = Math.min(2, zLvl + 1); NG.renderRouting(); };
+    if ($('#rtDlInZoomOut', shell)) $('#rtDlInZoomOut', shell).onclick = () => { S.rt.quDsnakeInZoom = Math.max(0, zLvl - 1); NG.renderRouting(); };
+    if ($('#rtQuDsnIn11', shell)) {
+      $('#rtQuDsnIn11', shell).onclick = () => {
+        if (isPatchLockedGuard()) return;
+        qu.dsnakeIn = Array.from({ length: 24 }, (_, i) => i + 1);
+        if (typeof NG.showToast === 'function') NG.showToast('✓ dSNAKE IN 1:1 sıfırlandı (CH1–24 ← IN 1–24)');
+        NG.renderRouting();
+      };
+    }
+    $$('[data-quinxpt]', shell).forEach(btn => btn.onclick = () => {
+      if (isPatchLockedGuard()) return;
+      const [ciStr, sStr] = btn.dataset.quinxpt.split('|');
+      const ci = +ciStr, sock = +sStr;
+      qu.dsnakeIn[ci] = sock;
+      if (typeof NG.showToast === 'function') NG.showToast(`✓ ${chCode(ci)} ← dSNAKE IN ${sock}`);
+      NG.renderRouting();
+    });
+  } else if (sub === 'dsnake') {
+    const zLvl = Math.max(0, Math.min(2, Number(S.rt.quDsnakeZoom ?? 0)));
+    const shortOpt = opt => opt.replace('MIX ', 'M').replace('GRP ', 'G').replace('MTX ', 'X').replace('MAIN ', 'LR ');
+    const colHtml = opt => {
+      const s = shortOpt(opt);
+      const parts = s.split(' ');
+      return parts.length > 1 ? `<b>${parts[0]}</b><small>${parts[1]}</small>` : `<b>${s}</b>`;
+    };
+    const optCol = opt => opt.startsWith('MAIN') ? '#1ec8ff' : (opt.startsWith('MTX') ? '#38bdf8' : (opt.startsWith('GRP') ? '#2ee673' : '#ffae2b'));
+    const colTpl = zLvl === 0
+      ? `112px repeat(${QU_DSNAKE_OUT_OPTS.length}, minmax(0, 1fr))`
+      : `112px repeat(${QU_DSNAKE_OUT_OPTS.length}, minmax(var(--dl-ch, 42px), 1fr))`;
+    const altAesOpts = ['LR POST', 'LR PRE', 'MTX 1-2', 'MTX 3-4', 'GRP 1-2', 'GRP 3-4', 'PAFL'];
+    const curAlt = qu.altOutSrc || 'LR POST';
+    const curAes = qu.aesOutSrc || 'LR POST';
+    shell.innerHTML = `
+      <div class="rt-x32-head rt-qu-inhead">
+        <div>
+          <b>dSNAKE STAGEBOX OUTPUTS (OUT 1–12) · CROSSPOINT X-MATRİS</b>
+          <small>AR2412 / AB168 / AR84 fiziksel XLR çıkışlarını (satır) Mix / Grp / Matrix / Main L-R kaynaklarına (sütun) tek dokunuşla patch'leyin</small>
+        </div>
+        <div class="rt-head-tools">
+          <div class="rt-dl-zoom" title="Matris hücre boyutunu büyüt / küçült">
+            <button type="button" id="rtDlZoomIn">+</button>
+            <button type="button" id="rtDlZoomOut">−</button>
+          </div>
+          ${patchLockBtnHtml()}
+        </div>
+      </div>
+      <div class="rt-dl-wrap${S.rt.patchLocked ? ' locked' : ''}">
+        <div class="rt-dl-mx z${zLvl}" style="grid-template-columns: ${colTpl};">
+          <div class="rt-dl-corner">OUT ↓ / BUS →</div>
+          ${QU_DSNAKE_OUT_OPTS.map(opt => `<div class="rt-dl-colh" style="--cc:${optCol(opt)}">${colHtml(opt)}</div>`).join('')}
+          ${qu.dsnakeOut.map((val, oi) => `
+            <div class="rt-dl-rowh"><b>OUT ${oi + 1}</b><span>✓ ${shortOpt(val)}</span></div>
+            ${QU_DSNAKE_OUT_OPTS.map(opt => `
+              <button type="button" class="rt-dl-cell${val === opt ? ' on' : ''}" data-quxpt="${oi}|${opt}" title="dSNAKE OUT ${oi + 1} ← ${opt}"></button>
             `).join('')}
-          </div>
-        </div>
-        <div class="rt-qu-dcol">
-          <div class="rt-qu-dtitle">MATRIX 1–4 &amp; ME-1 MONITOR BUS</div>
-          <div class="rt-qu-infocard">
-            <div class="rt-qu-irow"><span>MTX 1-2 (SUB / FOAYE)</span><b>${(S.buses[9] && S.buses[9].name) || 'MTX 1-2'}</b></div>
-            <div class="rt-qu-irow"><span>MTX 3-4 (YAYIN / KAYIT)</span><b>${(S.buses[10] && S.buses[10].name) || 'MTX 3-4'}</b></div>
-            <div class="rt-qu-irow"><span>ME-1 PERSONAL MONITOR</span><b>40-CH Direct Out · Post-Preamp</b></div>
-            <div class="rt-qu-irow"><span>dSNAKE PORT HIZI</span><b>48 kHz · Cat5e (120m max)</b></div>
-            <div class="rt-qu-irow"><span>MIDI CHANNEL (TCP 51325)</span><b>CH ${(qu.midiCh || 0) + 1}</b></div>
-          </div>
+          `).join('')}
         </div>
       </div>
-      ${quOutPickIdx >= 0 ? `
-        <div class="rt-x32-modal-bd" id="rtQuModal">
-          <div class="rt-x32-modal">
-            <div class="rt-x32-mh">
-              <b>dSNAKE OUT ${quOutPickIdx + 1} KAYNAK SEÇ</b>
-              <button type="button" class="rt-x32-mclose" id="rtQuModalClose">✕ KAPAT</button>
-            </div>
-            <div class="rt-x32-mgrid">
-              ${QU_DSNAKE_OUT_OPTS.map(opt => `
-                <button type="button" class="${qu.dsnakeOut[quOutPickIdx] === opt ? 'on' : ''}" data-quoutpick="${opt}">${opt}</button>
-              `).join('')}
-            </div>
+      <div class="rt-qu-rearouts${S.rt.patchLocked ? ' locked' : ''}">
+        <div class="rt-qu-rearblk">
+          <div class="rt-qu-rearhd"><b>LOCAL · ALT OUT (TRS)</b><span>${curAlt}</span></div>
+          <div class="rt-qu-rearpills">
+            ${altAesOpts.map(o => `<button type="button" class="${curAlt === o ? 'on' : ''}" data-qualtaes="alt|${o}">${o}</button>`).join('')}
           </div>
-        </div>` : ''}`;
-    $$('[data-quout]', shell).forEach(b => b.onclick = () => { quOutPickIdx = +b.dataset.quout; NG.renderRouting(); });
-    const closeM = $('#rtQuModalClose', shell);
-    if (closeM) closeM.onclick = () => { quOutPickIdx = -1; NG.renderRouting(); };
-    const bd = $('#rtQuModal', shell);
-    if (bd) bd.onclick = e => { if (e.target === bd) { quOutPickIdx = -1; NG.renderRouting(); } };
-    $$('[data-quoutpick]', shell).forEach(b => b.onclick = () => {
-      qu.dsnakeOut[quOutPickIdx] = b.dataset.quoutpick;
-      quOutPickIdx = -1;
+        </div>
+        <div class="rt-qu-rearblk is-aes">
+          <div class="rt-qu-rearhd"><b>LOCAL · AES OUT (XLR)</b><span>${curAes}</span></div>
+          <div class="rt-qu-rearpills">
+            ${altAesOpts.map(o => `<button type="button" class="${curAes === o ? 'on' : ''}" data-qualtaes="aes|${o}">${o}</button>`).join('')}
+          </div>
+        </div>
+      </div>`;
+    wirePatchLock(shell);
+    if ($('#rtDlZoomIn', shell)) $('#rtDlZoomIn', shell).onclick = () => { S.rt.quDsnakeZoom = Math.min(2, zLvl + 1); NG.renderRouting(); };
+    if ($('#rtDlZoomOut', shell)) $('#rtDlZoomOut', shell).onclick = () => { S.rt.quDsnakeZoom = Math.max(0, zLvl - 1); NG.renderRouting(); };
+    $$('[data-quxpt]', shell).forEach(btn => btn.onclick = () => {
+      if (isPatchLockedGuard()) return;
+      const [oiStr, opt] = btn.dataset.quxpt.split('|');
+      qu.dsnakeOut[+oiStr] = opt;
+      if (typeof NG.showToast === 'function') NG.showToast(`✓ dSNAKE OUT ${+oiStr + 1} ← ${opt}`);
+      NG.renderRouting();
+    });
+    $$('[data-qualtaes]', shell).forEach(btn => btn.onclick = () => {
+      if (isPatchLockedGuard()) return;
+      const [kind, src] = btn.dataset.qualtaes.split('|');
+      if (kind === 'alt') qu.altOutSrc = src;
+      else qu.aesOutSrc = src;
+      if (typeof NG.showToast === 'function') NG.showToast(`✓ Qu-24 ${kind === 'alt' ? 'ALT OUT' : 'AES OUT'} ← ${src}`);
       NG.renderRouting();
     });
   } else {
@@ -633,6 +881,67 @@ function renderQu24IoScreen(center) {
   center.appendChild(shell);
 }
 
+function renderXr18DotsMatrix(body) {
+  const rows = [
+    { key: 'LOCAL XLR', cls: 'r-loc', lbl: 'LOCAL', sub: 'XLR / Line' },
+    { key: 'USB B',     cls: 'r-usb', lbl: 'USB B', sub: '18-CH Return' }
+  ];
+  body.innerHTML = `
+    <div class="rt-qu-ctrlbar" style="margin-bottom:6px;">
+      <div class="rt-qu-gusb">
+        <span>XR18 / MR18 HIZLI KAYNAK SEÇİMİ:</span>
+      </div>
+      <div class="rt-qu-bulk">
+        <button type="button" class="b-loc" data-xrbulk="LOCAL XLR">TÜMÜ LOCAL XLR</button>
+        <button type="button" class="b-usb" data-xrbulk="USB B">TÜMÜ USB (VSC)</button>
+      </div>
+    </div>
+    <div class="rt-qu-mx-scroll${S.rt.patchLocked ? ' locked' : ''}">
+      <div class="rt-qu-mx" style="grid-template-columns: 88px repeat(${S.ch.length}, minmax(0, 1fr)); grid-template-rows: 38px repeat(2, 46px);">
+        <div class="rt-qu-mx-corner">CH1–16 · AUX</div>
+        ${S.ch.map((c, i) => `
+          <div class="rt-qu-mx-ch" style="--sc:${c.color || '#1ec8ff'}" title="${chCode(i)} · ${c.name || ''}">
+            <b>${chCode(i)}</b>
+            <span>${(c.name || chCode(i)).slice(0, 6)}</span>
+          </div>`).join('')}
+        ${rows.map(row => `
+          <div class="rt-qu-mx-rlbl ${row.cls}">
+            <b>${row.lbl}</b>
+            <small>${row.sub}</small>
+          </div>
+          ${S.ch.map((c, i) => {
+            const isOn = (c.src || 'LOCAL XLR') === row.key;
+            return `<button type="button" class="rt-qu-dot ${row.cls}${isOn ? ' on' : ''}" data-xrsrc="${i}|${row.key}" title="${chCode(i)} → ${row.lbl}"><i></i></button>`;
+          }).join('')}
+        `).join('')}
+      </div>
+    </div>`;
+
+  $$('[data-xrbulk]', body).forEach(b => b.onclick = () => {
+    if (isPatchLockedGuard()) return;
+    const target = b.dataset.xrbulk;
+    const isUsb = target === 'USB B';
+    S.ch.forEach((ch, idx) => {
+      ch.src = target;
+      if (NG.MixerBridge) NG.MixerBridge.setInputSource(idx, isUsb);
+    });
+    if (typeof NG.showToast === 'function') NG.showToast(`✓ Tüm kanallar → ${target}`);
+    NG.renderRouting();
+    if (NG.renderAll) NG.renderAll();
+  });
+  $$('[data-xrsrc]', body).forEach(b => b.onclick = () => {
+    if (isPatchLockedGuard()) return;
+    const [iStr, target] = b.dataset.xrsrc.split('|');
+    const idx = +iStr;
+    if (S.ch[idx]) {
+      S.ch[idx].src = target;
+      if (NG.MixerBridge) NG.MixerBridge.setInputSource(idx, target === 'USB B');
+    }
+    NG.renderRouting();
+    if (NG.renderAll) NG.renderAll();
+  });
+}
+
 function renderIoScreen(center) {
   if (S.mixer === 'x32') { renderX32IoScreen(center); return; }
   if (S.mixer === 'qu24' && S.qu24) { renderQu24IoScreen(center); return; }
@@ -643,6 +952,7 @@ function renderIoScreen(center) {
     demo: ['OFFLINE · STAGEBOX IN', 'OFFLINE · VIRTUAL SOUNDCHECK']
   };
   const [src1Lbl, src2Lbl] = mixerLabels[S.mixer] || mixerLabels.xr18;
+  const ioV = ['dots', 'matrix', 'list'].includes(S.rt.ioView) ? S.rt.ioView : 'dots';
 
   const shell = document.createElement('div');
   shell.className = 'rt-io-shell';
@@ -651,17 +961,21 @@ function renderIoScreen(center) {
       <div class="rt-head">
         <div class="rt-title">
           <b>${S.rt.ioSub === 'inputs' ? 'INPUT PATCH · ANALOG SAHNE ↔ USB VIRTUAL SOUNDCHECK' : S.rt.ioSub === 'outputs' ? 'AUX / MAIN OUTPUT PATCH · FİZİKSEL XLR ÇIKIŞLARI' : 'USB 18x18 & ULTRANET P16 ROUTING'}</b>
-          <span>${S.rt.ioView === 'matrix' ? 'X-Point Çapraz Nokta Matrisi: Kesişim kutusuna dokunarak port atayın' : 'Hızlı Kanal Patch: Her kanal için fiziksel XLR veya USB kaynağını seçin'}</span>
+          <span>${ioV === 'dots' ? 'Standart Noktalı Matris: LOCAL XLR (Kırmızı) ↔ USB B (Mavi) tek dokunuşla seçin' : (ioV === 'matrix' ? 'X-Point Çapraz Nokta Matrisi: Kesişim kutusuna dokunarak port atayın' : 'Hızlı Kanal Patch: Her kanal için fiziksel XLR veya USB kaynağını seçin')}</span>
         </div>
-        <div class="rt-actions">
+        <div class="rt-head-tools">
+          ${S.rt.ioSub === 'inputs' ? patchLockBtnHtml() : ''}
           ${S.rt.ioSub === 'inputs' ? `
-            <button class="rt-btn ${S.rt.ioView === 'list' ? 'on' : ''}" id="ioViewList">☰ LİSTE</button>
-            <button class="rt-btn ${S.rt.ioView === 'matrix' ? 'on' : ''}" id="ioViewMat">⊞ X-MATRİS</button>
+            <div class="rt-qu-vswitch">
+              <button type="button" class="${ioV === 'dots' ? 'on' : ''}" id="ioViewDots">● MATRİS</button>
+              <button type="button" class="${ioV === 'matrix' ? 'on' : ''}" id="ioViewMat">⊞ X-MATRİS</button>
+              <button type="button" class="${ioV === 'list' ? 'on' : ''}" id="ioViewList">☰ LİSTE</button>
+            </div>
           ` : ''}
         </div>
       </div>
 
-      ${S.rt.ioSub === 'inputs' ? `
+      ${S.rt.ioSub === 'inputs' && ioV !== 'dots' ? `
         <div class="rt-src-bar">
           <button class="rt-stab ${S.rt.ioPort === 'xlr' ? 'on' : ''}" data-ioport="xlr">
             <span>🎤 ${src1Lbl}</span>
@@ -690,9 +1004,13 @@ function renderIoScreen(center) {
 
   center.appendChild(shell);
 
+  wirePatchLock(shell);
+  if ($('#ioViewDots', shell)) {
+    $('#ioViewDots', shell).onclick = () => { S.rt.ioView = 'dots'; S.rt._userPickedView = true; NG.renderRouting(); };
+  }
   if ($('#ioViewList', shell)) {
-    $('#ioViewList', shell).onclick = () => { S.rt.ioView = 'list'; NG.renderRouting(); };
-    $('#ioViewMat', shell).onclick = () => { S.rt.ioView = 'matrix'; NG.renderRouting(); };
+    $('#ioViewList', shell).onclick = () => { S.rt.ioView = 'list'; S.rt._userPickedView = true; NG.renderRouting(); };
+    $('#ioViewMat', shell).onclick = () => { S.rt.ioView = 'matrix'; S.rt._userPickedView = true; NG.renderRouting(); };
   }
   $$('[data-ioport]', shell).forEach(b => b.onclick = () => {
     S.rt.ioPort = b.dataset.ioport;
@@ -703,7 +1021,8 @@ function renderIoScreen(center) {
 
   const body = $('#rtIoBody', shell);
   if (S.rt.ioSub === 'inputs') {
-    if (S.rt.ioView === 'matrix') renderInputMatrix(body);
+    if (ioV === 'dots') renderXr18DotsMatrix(body);
+    else if (ioV === 'matrix') renderInputMatrix(body);
     else renderInputList(body);
   } else if (S.rt.ioSub === 'outputs') {
     renderOutputList(body);
