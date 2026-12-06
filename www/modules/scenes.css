@@ -918,3 +918,224 @@
   align-items: center;
   gap: 7px;
 }
+
+/* ---- Birleşik Pro Kanal Kütüphanesi (Scenes → Kütüphane) ---- */
+.sc-lib-topacts {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.sc-lib-filters {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex: none;
+}
+.sc-lib-src {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+.sc-lib-src button {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 5px;
+  background: #0d1724;
+  border: 1px solid #22364d;
+  color: var(--mu);
+  font-size: 9.5px;
+  font-weight: 900;
+}
+.sc-lib-src button.on {
+  background: rgba(30, 200, 255, 0.2);
+  border-color: #35c8ff;
+  color: #eaf8ff;
+}
+.sc-lib-search {
+  flex: 1;
+  min-width: 110px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 5px;
+  background: #050a11;
+  border: 1px solid #22384f;
+  color: #eaf6ff;
+  font-size: 11px;
+  outline: none;
+}
+.sc-lib-search:focus { border-color: #35c8ff; }
+.sc-lib-cats {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  flex: none;
+}
+.sc-lib-cats button {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: #0c1623;
+  border: 1px solid #1f3349;
+  color: var(--mu);
+  font-size: 9.5px;
+  font-weight: 800;
+}
+.sc-lib-cats button.on {
+  background: rgba(255, 159, 28, 0.22);
+  border-color: #ff9f1c;
+  color: #ffdfa8;
+}
+.sc-lib-chk {
+  width: 15px;
+  height: 15px;
+  accent-color: #35c8ff;
+  cursor: pointer;
+}
+.sc-48tag {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(255, 159, 28, 0.22);
+  color: #ffcf7d;
+  font-size: 8.5px;
+  font-weight: 900;
+}
+.sc-lib-tip {
+  background: rgba(255, 159, 28, 0.08);
+  border: 1px solid rgba(255, 159, 28, 0.34);
+  border-radius: 7px;
+  padding: 8px 10px;
+  flex: 1;
+  min-height: 54px;
+  overflow-y: auto;
+}
+.sc-lib-tip b {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 900;
+  color: #ffcb7a;
+  margin-bottom: 3px;
+}
+.sc-lib-tip p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #e4eef7;
+}
+
+/* ---- Sadeleştirilmiş "Benim Presetlerim" & Pro Library Geçiş Şeridi ---- */
+.sc-userlib-wrap {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sc-lib-cols {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 6px;
+}
+.sc-userlib-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 11px;
+  background: linear-gradient(90deg, rgba(16, 40, 62, 0.92) 0%, #09121e 100%);
+  border: 1px solid #2b4c6b;
+  border-radius: 8px;
+  flex: none;
+}
+.sc-ulb-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.sc-ulb-txt b {
+  font-size: 11.5px;
+  font-weight: 900;
+  color: #eaf7ff;
+  letter-spacing: 0.4px;
+}
+.sc-ulb-txt span {
+  font-size: 10.5px;
+  color: var(--mu);
+}
+.sc-open-prolib {
+  height: 36px;
+  padding: 0 15px;
+  font-size: 11px;
+  white-space: nowrap;
+  flex: none;
+}
+.sc-ulib-empty {
+  padding: 22px 16px;
+  text-align: center;
+  color: var(--mu);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sc-ulib-empty b {
+  font-size: 13px;
+  color: #e5f3ff;
+}
+.sc-ulib-empty p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.sc-ulib-right-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sc-ulib-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.48;
+  color: var(--mu);
+  padding: 10px;
+  background: #0b1420;
+  border: 1px dashed #223850;
+  border-radius: 7px;
+}
+.sc-qsave-box {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px;
+  background: #0b1522;
+  border: 1px solid #2a4763;
+  border-radius: 8px;
+}
+.sc-qsave-h {
+  font-size: 12px;
+  font-weight: 900;
+  color: #38bdf8;
+}
+.sc-qsave-box label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 900;
+  color: var(--mu);
+}
+.sc-qsave-box input,
+.sc-qsave-box textarea {
+  background: #050a11;
+  border: 1px solid #253d56;
+  border-radius: 6px;
+  padding: 8px 10px;
+  color: #eef7ff;
+  font-size: 12px;
+  font-family: inherit;
+}

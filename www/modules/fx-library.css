@@ -1,0 +1,171 @@
+/* =========================================================
+   NEXTGEN MIX · modules/fx-library.css
+   FX Rack Kütüphanesi (Hazır Saha FX + Kullanıcı FX Kaydı)
+   ========================================================= */
+
+.fxl-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 96;
+  background: rgba(3, 7, 13, 0.82);
+  backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.fxl-backdrop.hidden {
+  display: none !important;
+}
+.fxl-modal {
+  width: min(1060px, 96vw);
+  height: min(670px, 92vh);
+  background: linear-gradient(180deg, #0b1420 0%, #070d15 100%);
+  border: 1px solid #2b4764;
+  border-radius: 12px;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.78);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.fxl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+  background: #060b12;
+  border-bottom: 1px solid #1b2e42;
+  flex: none;
+}
+.fxl-hleft {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.fxl-brand {
+  font-size: 13px;
+  font-weight: 900;
+  color: #eaf6ff;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+}
+.fxl-slotsw {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.fxl-sw-arr {
+  width: 30px;
+  height: 32px;
+  border-radius: 6px;
+  background: #101e2e;
+  border: 1px solid #28435e;
+  color: #cfe8ff;
+  font-size: 11px;
+  font-weight: 900;
+}
+.fxl-sw-cur {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 6px;
+  background: #0c1826;
+  border: 1px solid #35c8ff;
+  border-left: 4px solid var(--fc, #35c8ff);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.fxl-sw-cur em {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 900;
+  color: #38bdf8;
+}
+.fxl-sw-cur b {
+  font-size: 11.5px;
+  color: #eef9ff;
+}
+.fxl-sw-cur small {
+  font-size: 9px;
+  font-weight: 900;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(30, 200, 255, 0.16);
+  color: #8ee3ff;
+}
+.fxl-hright {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.fxl-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1.08fr 1.12fr;
+  gap: 12px;
+  padding: 12px;
+  overflow: hidden;
+}
+.fxl-left,
+.fxl-right {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  background: #08101a;
+  border: 1px solid #1a2c40;
+  border-radius: 9px;
+  padding: 10px;
+}
+
+.fxl-params-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.fxl-mode-pill {
+  padding: 4px 8px;
+  border-radius: 5px;
+  font-size: 9.5px;
+  font-weight: 900;
+}
+.fxl-mode-pill.snd {
+  background: rgba(30, 200, 255, 0.2);
+  border: 1px solid #35c8ff;
+  color: #9be8ff;
+}
+.fxl-mode-pill.ins {
+  background: rgba(255, 159, 28, 0.22);
+  border: 1px solid #ff9f1c;
+  color: #ffd894;
+}
+
+/* FX Ekranı Üst Çubuk LIB Tuşu */
+.fx-lib-cta {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #1b4f6e 0%, #0d2b3e 100%);
+  border: 1px solid #35c8ff;
+  color: #e9f9ff;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+}
+.fx-lib-cta:hover {
+  border-color: #82e3ff;
+  box-shadow: 0 0 12px rgba(53, 200, 255, 0.35);
+}
+
+@media (max-height: 540px) {
+  .fxl-backdrop { padding: 6px; }
+  .fxl-modal { width: 98vw; height: 96vh; }
+  .fxl-body { padding: 6px; gap: 6px; }
+}

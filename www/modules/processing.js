@@ -3986,6 +3986,12 @@ function syncBank() {
   const targetLeft = el.offsetLeft - box.clientWidth / 2 + el.clientWidth / 2;
   box.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
 }
+NG.selectChannel = idx => {
+  if (!S || !Array.isArray(S.ch) || !S.ch.length) return;
+  const i = clamp(Number(idx) || 0, 0, S.ch.length - 1);
+  selectTarget('ch', i);
+  syncBank();
+};
 
 /* ---------------- Başlat ---------------- */
 if (NG.MixerBridge && typeof NG.MixerBridge._loadSaved === 'function') {
@@ -4001,6 +4007,14 @@ wireControls();
 wireNav();
 const ammBtn = $('[data-view="automix"]', $('#railTop')) || $('#btnAutomix');
 if (ammBtn) ammBtn.onclick = () => setView('automix');
+const libRailBtn = $('#btnRailLib');
+if (libRailBtn) {
+  libRailBtn.onclick = () => {
+    if (NG.ChannelLibrary && typeof NG.ChannelLibrary.open === 'function') {
+      NG.ChannelLibrary.open({ chIdx: S.sel || 0 });
+    }
+  };
+}
 wireModal();
 updateTopMixerChip();
 NG.renderAll();

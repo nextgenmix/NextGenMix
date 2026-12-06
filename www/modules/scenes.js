@@ -556,7 +556,7 @@ NG.renderScenes = function() {
       <button type="button" class="sc-nav-btn ${st.tab === 'cue' ? 'on' : ''}" data-sctab="cue">🎭 Cue List</button>
       <button type="button" class="sc-nav-btn ${st.tab === 'scenes' ? 'on' : ''}" data-sctab="scenes">🎬 Scenes</button>
       <button type="button" class="sc-nav-btn ${st.tab === 'filter' ? 'on' : ''}" data-sctab="filter">🛡 Recall Safe</button>
-      <button type="button" class="sc-nav-btn ${st.tab === 'presets' ? 'on' : ''}" data-sctab="presets">🎚 Ch Presets</button>
+      <button type="button" class="sc-nav-btn ${st.tab === 'presets' ? 'on' : ''}" data-sctab="presets">💾 Benim<br>Presetlerim</button>
       <button type="button" class="sc-nav-btn ${st.tab === 'show' ? 'on' : ''}" data-sctab="show">💾 Show / XR18</button>
       <div class="grow"></div>
       <button type="button" class="rb cyan o2" id="scBackProc">◀ PROC.<br>DÖN</button>
@@ -850,111 +850,179 @@ function buildPresetEqSvg(p) {
 }
 
 function getVisiblePresets(st) {
-  if (S.mixer === 'qu24' && NG.qu24 && Array.isArray(NG.qu24.chPresets)) {
-    const quList = NG.qu24.chPresets.map((qp, idx) => ({
-      id: 'QU' + String(idx + 1).padStart(2, '0'),
-      name: qp.name,
-      cat: qp.cat || 'Qu-24 Lib',
-      locked: true,
-      time: 'Qu-24 ROM',
-      note: 'Qu-24 sahne / enstrüman kütüphanesi (LIBRARY/LIB000..021).',
-      data: {
-        lc: !!qp.hpfOn,
-        lcFreq: qp.hpf || 100,
-        gate: { on: !!qp.gateOn, thr: qp.gateThr || -48, range: 24, att: 6, hold: 120, rel: 280 },
-        comp: { on: !!qp.compOn, thr: qp.compThr || -18, ratio: qp.compRat || 3, makeup: qp.compMk || 1.5, att: 12, rel: 140 },
-        eq: {
-          on: true,
-          bands: (qp.eq || []).map((b, bi) => ({
-            n: ['1·LF', '2·LM', '3·HM', '4·HF'][bi] || ('B' + (bi + 1)),
-            on: true, f: b.f, g: b.g, q: b.q,
-            shape: bi === 0 ? 'lshelf' : (bi === 3 ? 'hshelf' : 'bell')
-          }))
-        }
-      }
-    }));
-    return quList.concat(st.presets);
-  }
-  return st.presets;
+  const lib = NG.ChannelLibrary;
+  if (!lib) return [];
+  const q = String(st.libSearch || '').trim().toLowerCase();
+  return lib.getUserPresets().filter(p => {
+    if (q && !`${p.name} ${p.cat || ''} ${p.tip || ''}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
 }
 
 function buildPresetsHtml(st) {
+  const lib = NG.ChannelLibrary;
+  if (!lib) return '<div class="cl-empty">Kütüphane yükleniyor…</div>';
+
+  const allUser = lib.getUserPresets();
   const visPresets = getVisiblePresets(st);
   const selIdx = clamp(st.presetSel || 0, 0, Math.max(0, visPresets.length - 1));
-  const p = visPresets[selIdx] || visPresets[0];
+  const p = visPresets[selIdx] || null;
   const tgtIdx = clamp(st.targetCh || 0, 0, S.ch.length - 1);
   const tgtCh = S.ch[tgtIdx] || S.ch[0];
+  if (!Array.isArray(st.libChecked)) st.libChecked = [];
+  if (!st.libBlks) st.libBlks = { pre: true, peq: true, gate: true, comp: true, fx: false, meta: false };
+
   const blkDefs = [
-    ['pre',   'Preamp / HPF'],
-    ['gate',  'Gate / Ducker'],
-    ['peq',   '4-Bant PEQ'],
-    ['comp',  'Compressor'],
-    ['sends', 'Sends / Pan']
+    ['pre',  'HPF / Pre'],
+    ['peq',  '4-Bant PEQ'],
+    ['gate', 'Gate'],
+    ['comp', 'Comp'],
+    ['fx',   'FX Önerisi'],
+    ['meta', 'Ad & İkon']
   ];
+  const chkCnt = st.libChecked.length;
 
   return `
-    <div class="sc-col-left">
-      <div class="sc-top-bar">
-        <b class="sc-sec-title">🎚 ${S.mixer === 'qu24' ? 'QU-24 + ' : ''}CHANNEL PRESET KÜTÜPHANESİ (${visPresets.length})</b>
-        <button type="button" class="sc-new-btn" id="cpSaveNew">+ ${chCode(tgtIdx)}'DEN KAYDET</button>
-      </div>
-      <div class="sc-table-wrap">
-        <table class="sc-table">
-          <thead>
-            <tr><th>NO</th><th>PRESET ADI</th><th>KATEGORİ</th><th>KAYNAK</th></tr>
-          </thead>
-          <tbody>
-            ${visPresets.map((item, idx) => `
-              <tr class="${idx === selIdx ? 'sel' : ''}" data-cprow="${idx}">
-                <td class="mono">${item.id}</td>
-                <td>${item.locked ? '🔒 ' : ''}${esc(item.name)}</td>
-                <td>${esc(item.cat)}</td>
-                <td class="mono">${item.time}</td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-    <div class="sc-col-right">
-      <div class="cp-target-box">
-        <div class="cp-target-head">
-          <span>HEDEF KANAL SEÇ:</span>
-          <b>${chCode(tgtIdx)} · ${esc(tgtCh.name)}</b>
+    <div class="sc-userlib-wrap">
+      <!-- ÜST HIZLI GEÇİŞ ÇUBUĞU: PRO LIBRARY & SİHİRBAZ AÇ -->
+      <div class="sc-userlib-banner">
+        <div class="sc-ulb-txt">
+          <b>💾 BENİM KANAL PRESETLERİM &amp; JSON YEDEKLEME</b>
+          <span>Kendi kaydettiğiniz veya JSON ile yüklediğiniz kanal ayarları burada saklanır. Hazır Fabrika presetleri ve Sahne Sihirbazı için Pro Library’yi açın.</span>
         </div>
-        <div class="cp-ch-strip">
-          ${S.ch.map((ch, ci) => `
-            <button type="button" class="cp-ch-btn ${ci === tgtIdx ? 'on' : ''}" data-cptgt="${ci}" title="${chCode(ci)} · ${esc(ch.name)}">
-              ${chCode(ci).replace(/^CH/, '')}
-            </button>
-          `).join('')}
+        <button type="button" class="sc-go-btn sc-open-prolib" id="cpOpenProLib">
+          📚 PRO LIBRARY &amp; SİHİRBAZI AÇ (${chCode(tgtIdx)})
+        </button>
+      </div>
+
+      <div class="sc-lib-cols">
+        <!-- SOL: SADECE KULLANICININ KAYDETTİĞİ / YÜKLEDİĞİ PRESETLER -->
+        <div class="sc-col-left">
+          <div class="sc-top-bar">
+            <b class="sc-sec-title">💾 KAYITLI PRESETLERİM (${allUser.length})</b>
+            <div class="sc-lib-topacts">
+              <button type="button" class="sc-cbtn cyan" id="cpImportBtn">📥 JSON YÜKLE</button>
+              <button type="button" class="sc-cbtn amber" id="cpExportSel" ${!allUser.length ? 'disabled' : ''}>📤 ${chkCnt ? `SEÇİLİ (${chkCnt})` : 'TÜMÜ'} JSON KAYDET</button>
+              <input type="file" id="cpImportFile" accept=".json,application/json" style="display:none">
+            </div>
+          </div>
+
+          <div class="sc-lib-filters">
+            <input type="text" class="sc-lib-search" id="cpLibSearch" value="${esc(st.libSearch || '')}" placeholder="🔍 Kendi kayıtlarım içinde ara...">
+          </div>
+
+          <div class="sc-table-wrap">
+            ${visPresets.length ? `
+              <table class="sc-table">
+                <thead>
+                  <tr><th style="width:28px">✓</th><th>PRESET ADI</th><th>KATEGORİ</th><th>SAAT</th></tr>
+                </thead>
+                <tbody>
+                  ${visPresets.map((item, idx) => {
+                    const checked = st.libChecked.includes(item.id);
+                    return `
+                    <tr class="${idx === selIdx ? 'sel' : ''}" data-cprow="${idx}">
+                      <td><input type="checkbox" class="sc-lib-chk" data-lchk="${esc(item.id)}" ${checked ? 'checked' : ''}></td>
+                      <td>${item.icon || '⭐'} ${esc(item.name)}${item.phantomWarn ? ' <span class="sc-48tag">+48V</span>' : ''}</td>
+                      <td>${esc(item.cat || 'Benim Kayıtlarım')}</td>
+                      <td class="mono">${esc(item.time || '—')}</td>
+                    </tr>`;
+                  }).join('')}
+                </tbody>
+              </table>` : `
+              <div class="sc-ulib-empty">
+                <b>Henüz kayıtlı kullanıcı presetiniz yok</b>
+                <p>Sağdaki <b>+ ${chCode(tgtIdx)} KANALINI KAYDET</b> ile mevcut kanal ayarlarınızı (HPF, EQ, Gate, Comp, FX) buraya kaydedebilir veya <b>📥 JSON YÜKLE</b> ile önceki yedeklerinizi aktarabilirsiniz.</p>
+                <p>Hazır enstrüman/vokal kütüphanesi ve toplu Sahne Sihirbazı için yukarıdaki <b>📚 PRO LIBRARY &amp; SİHİRBAZI AÇ</b> tuşunu kullanın.</p>
+              </div>`}
+          </div>
+        </div>
+
+        <!-- SAĞ: HEDEF KANAL + BLOK TİKLERİ (EQ / GATE / COMP / FX) + KAYDET / UYGULA -->
+        <div class="sc-col-right">
+          <div class="cp-target-box">
+            <div class="cp-target-head">
+              <span>HEDEF KANAL SEÇ:</span>
+              <b>${chCode(tgtIdx)} · ${esc(tgtCh.name)}</b>
+            </div>
+            <div class="cp-ch-strip">
+              ${S.ch.map((ch, ci) => `
+                <button type="button" class="cp-ch-btn ${ci === tgtIdx ? 'on' : ''}" data-cptgt="${ci}" title="${chCode(ci)} · ${esc(ch.name)}">
+                  ${chCode(ci).replace(/^CH/, '')}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          ${st.quickSaveOpen ? `
+            <div class="sc-qsave-box">
+              <div class="sc-qsave-h">💾 ${chCode(tgtIdx)} (${esc(tgtCh.name)}) KANALINI PRESET OLARAK KAYDET</div>
+              <label>PRESET ADI:<input type="text" id="cpQSaveName" maxlength="32" value="${esc(tgtCh.name)} Ayarım"></label>
+              <label>💡 SAHA / MİKROFON NOTU (İSTEĞE BAĞLI):
+                <textarea id="cpQSaveTip" rows="3" placeholder="Örn: Bağlama Line · 1.2 kHz ötme temizlendi · FX1 Hall -12 dB"></textarea>
+              </label>
+              <div class="sc-go-row">
+                <button type="button" class="sc-go-btn" id="cpQSaveConfirm">✓ KAYDET</button>
+                <button type="button" class="sc-cbtn" id="cpQSaveCancel" style="height:40px">✕ İPTAL</button>
+              </div>
+            </div>
+          ` : (p ? `
+            <div class="sc-name-row">
+              <div class="sc-num-badge">${p.icon || '⭐'}</div>
+              <input class="sc-name-in" id="cpNameIn" value="${esc(p.name)}">
+              ${lib.hasUndo() ? '<button type="button" class="sc-cbtn amber" id="cpUndoBtn">↩ GERİ AL</button>' : ''}
+            </div>
+
+            <div class="cp-eq-preview">
+              <span>EQ ÖNİZLEME &amp; SPEKTRUM</span>
+              ${lib.buildEqPreviewSvg(p)}
+            </div>
+
+            <div class="sc-lib-tip">
+              <b>💡 KAYIT NOTU</b>
+              <p>${esc(p.tip || 'Bu preset için not eklenmemiş.')}</p>
+            </div>
+
+            <div class="cp-blocks-row">
+              ${blkDefs.map(([k, lbl]) => `
+                <button type="button" class="cp-blk-btn ${st.libBlks[k] ? 'on' : ''}" data-cpblk="${k}">
+                  ${st.libBlks[k] ? '✓ ' : ''}${lbl}
+                </button>
+              `).join('')}
+            </div>
+
+            ${st.libConfirmOverwrite ? `
+              <div class="cl-warn-bar">
+                <span>⚠ <b>${chCode(tgtIdx)} (${esc(tgtCh.name)})</b> kanalında mevcut ayarlar var! Silinip üzerine yazılsın mı?</span>
+                <div class="cl-warn-acts">
+                  <button type="button" class="cl-btn red" id="cpConfYes">✓ EVET, ÜZERİNE YAZ</button>
+                  <button type="button" class="cl-btn" id="cpConfNo">✕ İPTAL</button>
+                </div>
+              </div>` : ''}
+
+            <div class="sc-go-row">
+              <button type="button" class="sc-go-btn" id="cpApplyBtn">▶ ${chCode(tgtIdx)} KANALINA UYGULA</button>
+              <button type="button" class="sc-new-btn" id="cpSaveNew">+ ${chCode(tgtIdx)} KAYDET</button>
+              <button type="button" class="sc-cbtn red" id="cpDelBtn" style="height:40px" title="Seçili preseti sil">🗑</button>
+            </div>
+          ` : `
+            <div class="sc-ulib-right-empty">
+              <div class="cp-blocks-row">
+                ${blkDefs.map(([k, lbl]) => `
+                  <button type="button" class="cp-blk-btn ${st.libBlks[k] ? 'on' : ''}" data-cpblk="${k}">
+                    ${st.libBlks[k] ? '✓ ' : ''}${lbl}
+                  </button>
+                `).join('')}
+              </div>
+              <p class="sc-ulib-hint">Yukarıdaki blok tikleriyle (HPF/Pre, PEQ, Gate, Comp, FX, Ad/İkon) yüklerken hangi ayarların kanala aktarılacağını belirleyebilirsiniz.</p>
+              <div class="sc-go-row" style="margin-top:auto">
+                <button type="button" class="sc-go-btn" id="cpSaveNew">+ ${chCode(tgtIdx)} (${esc(tgtCh.name)}) KANALINI KAYDET</button>
+                ${lib.hasUndo() ? '<button type="button" class="sc-cbtn amber" id="cpUndoBtn" style="height:40px">↩ GERİ AL</button>' : ''}
+              </div>
+            </div>
+          `)}
         </div>
       </div>
-
-      <div class="sc-name-row">
-        <div class="sc-num-badge">${p.id}</div>
-        <input class="sc-name-in" id="cpNameIn" value="${esc(p.name)}" ${p.locked ? 'readonly' : ''}>
-      </div>
-
-      <div class="cp-eq-preview">
-        <span>EQ ÖNİZLEME</span>
-        ${buildPresetEqSvg(p)}
-      </div>
-
-      <div class="cp-blocks-row">
-        ${blkDefs.map(([k, lbl]) => `
-          <button type="button" class="cp-blk-btn ${st.presetBlocks[k] ? 'on' : ''}" data-cpblk="${k}">
-            ${st.presetBlocks[k] ? '✓ ' : ''}${lbl}
-          </button>
-        `).join('')}
-      </div>
-
-      <div class="sc-go-row">
-        <button type="button" class="sc-go-btn" id="cpApplyBtn">▶ ${chCode(tgtIdx)} KANALINA UYGULA</button>
-        <button type="button" class="sc-cbtn red" id="cpDelBtn" style="height:40px">🗑 SİL</button>
-      </div>
-      <textarea class="sc-note-area" id="cpNoteIn" ${p.locked ? 'readonly' : ''}>${esc(p.note || '')}</textarea>
     </div>`;
 }
 
@@ -1237,65 +1305,149 @@ function wireScenesEvents(root, st) {
     return;
   }
 
-  /* --- 4) CHANNEL PRESETS OLAYLARI --- */
+  /* --- 4) BENİM PRESETLERİM & JSON YÖNETİMİ OLAYLARI --- */
   if (st.tab === 'presets') {
-    $$('[data-cptgt]', root).forEach(b => b.onclick = () => { st.targetCh = +b.dataset.cptgt; NG.renderScenes(); });
-    $$('[data-cprow]', root).forEach(tr => tr.onclick = () => { st.presetSel = +tr.dataset.cprow; NG.renderScenes(); });
-    $$('[data-cpblk]', root).forEach(b => b.onclick = () => { st.presetBlocks[b.dataset.cpblk] = !st.presetBlocks[b.dataset.cpblk]; NG.renderScenes(); });
+    const lib = NG.ChannelLibrary;
+    if (!lib) return;
+    if (!Array.isArray(st.libChecked)) st.libChecked = [];
+    if (!st.libBlks) st.libBlks = { pre: true, peq: true, gate: true, comp: true, fx: false, meta: false };
 
-    const visPresets = getVisiblePresets(st);
-    const selP = visPresets[clamp(st.presetSel || 0, 0, Math.max(0, visPresets.length - 1))];
-    if (selP && !selP.locked) {
-      if ($('#cpNameIn', root)) $('#cpNameIn', root).onchange = e => { selP.name = e.target.value.trim() || selP.name; saveScenesLocal(); NG.renderScenes(); };
-      if ($('#cpNoteIn', root)) $('#cpNoteIn', root).onchange = e => { selP.note = e.target.value; saveScenesLocal(); };
+    const openProLib = $('#cpOpenProLib', root);
+    if (openProLib) openProLib.onclick = () => {
+      const tgtIdx = clamp(st.targetCh || 0, 0, S.ch.length - 1);
+      if (typeof NG.setScreen === 'function') NG.setScreen('processing');
+      if (typeof NG.selectChannel === 'function') NG.selectChannel(tgtIdx);
+      lib.open({ mode: 'channel', chIdx: tgtIdx });
+    };
+
+    $$('[data-cptgt]', root).forEach(b => b.onclick = () => { st.targetCh = +b.dataset.cptgt; st.libConfirmOverwrite = false; NG.renderScenes(); });
+    $$('[data-cpblk]', root).forEach(b => b.onclick = () => { st.libBlks[b.dataset.cpblk] = !st.libBlks[b.dataset.cpblk]; NG.renderScenes(); });
+    $$('[data-cprow]', root).forEach(tr => tr.onclick = e => {
+      if (e.target.closest('.sc-lib-chk')) return;
+      st.presetSel = +tr.dataset.cprow;
+      st.libConfirmOverwrite = false;
+      st.quickSaveOpen = false;
+      NG.renderScenes();
+    });
+    $$('[data-lchk]', root).forEach(chk => chk.onchange = () => {
+      const id = chk.dataset.lchk;
+      const i = st.libChecked.indexOf(id);
+      if (chk.checked && i < 0) st.libChecked.push(id);
+      else if (!chk.checked && i >= 0) st.libChecked.splice(i, 1);
+      NG.renderScenes();
+    });
+
+    const srch = $('#cpLibSearch', root);
+    if (srch) {
+      srch.oninput = () => {
+        st.libSearch = srch.value;
+        st.presetSel = 0;
+        const pos = srch.selectionStart;
+        NG.renderScenes();
+        const next = document.getElementById('cpLibSearch');
+        if (next) { next.focus(); try { next.setSelectionRange(pos, pos); } catch (_) {} }
+      };
     }
 
-    $('#cpSaveNew', root).onclick = () => {
+    const nameIn = $('#cpNameIn', root);
+    if (nameIn) {
+      nameIn.onchange = () => {
+        const pList = getVisiblePresets(st);
+        const p = pList[clamp(st.presetSel || 0, 0, Math.max(0, pList.length - 1))];
+        if (p && p.source === 'user') {
+          p.name = nameIn.value.trim() || p.name;
+          if (lib.replaceUserPresets) lib.replaceUserPresets(lib.getUserPresets());
+          NG.renderScenes();
+        }
+      };
+    }
+
+    const expBtn = $('#cpExportSel', root);
+    if (expBtn) expBtn.onclick = () => {
+      const n = lib.exportLibraryJson(st.libChecked.length ? st.libChecked : null);
+      if (typeof NG.showToast === 'function') NG.showToast(n ? `📤 ${n} preset JSON olarak dışa aktarıldı` : '⚠ Önce en az bir preset kaydedin');
+    };
+
+    const impB = $('#cpImportBtn', root), impF = $('#cpImportFile', root);
+    if (impB && impF) {
+      impB.onclick = () => impF.click();
+      impF.onchange = e => {
+        const f = e.target.files && e.target.files[0];
+        if (!f) return;
+        const rd = new FileReader();
+        rd.onload = () => {
+          try {
+            const res = lib.importLibraryJson(JSON.parse(String(rd.result || '{}')));
+            if (typeof NG.showToast === 'function') NG.showToast(res.ok ? `✓ ${res.count} preset eklendi` : `✕ ${res.error}`);
+            st.presetSel = 0;
+            NG.renderScenes();
+          } catch (_) {
+            if (typeof NG.showToast === 'function') NG.showToast('✕ Geçersiz JSON dosyası');
+          }
+        };
+        rd.readAsText(f);
+      };
+    }
+
+    const saveNewBtn = $('#cpSaveNew', root);
+    if (saveNewBtn) saveNewBtn.onclick = () => {
+      st.quickSaveOpen = true;
+      st.libConfirmOverwrite = false;
+      NG.renderScenes();
+    };
+    const qsCancel = $('#cpQSaveCancel', root);
+    if (qsCancel) qsCancel.onclick = () => { st.quickSaveOpen = false; NG.renderScenes(); };
+    const qsConfirm = $('#cpQSaveConfirm', root);
+    if (qsConfirm) qsConfirm.onclick = () => {
       const tgtIdx = clamp(st.targetCh || 0, 0, S.ch.length - 1);
-      const c = S.ch[tgtIdx];
-      const id = 'P' + String(st.presets.length + 1).padStart(2, '0');
-      st.presets.push({
-        id, name: c.name + ' Preseti', cat: 'Özel Kanal', locked: false,
-        time: nowTimeStr(), note: `${chCode(tgtIdx)} kanalından kaydedildi.`, fullCh: deepClone(c)
-      });
-      st.presetSel = getVisiblePresets(st).length - 1;
-      saveScenesLocal();
+      const tgtCh = S.ch[tgtIdx] || S.ch[0];
+      const nm = ($('#cpQSaveName', root)?.value || '').trim() || (tgtCh.name + ' Ayarım');
+      const tip = ($('#cpQSaveTip', root)?.value || '').trim();
+      lib.saveChannelAsPreset(tgtIdx, nm, 'Benim Kayıtlarım', tip);
+      st.quickSaveOpen = false;
+      st.presetSel = 0;
       NG.renderScenes();
     };
 
-    $('#cpApplyBtn', root).onclick = () => {
+    const undoBtn = $('#cpUndoBtn', root);
+    if (undoBtn) undoBtn.onclick = () => { lib.undoLast(); st.libConfirmOverwrite = false; NG.renderScenes(); };
+
+    const applyBtn = $('#cpApplyBtn', root);
+    if (applyBtn) applyBtn.onclick = () => {
       const pList = getVisiblePresets(st);
       const p = pList[clamp(st.presetSel || 0, 0, Math.max(0, pList.length - 1))];
       const tgtIdx = clamp(st.targetCh || 0, 0, S.ch.length - 1);
-      const c = S.ch[tgtIdx];
-      if (!p || !c) return;
-      if (p.fullCh) {
-        if (st.presetBlocks.pre) { c.lc = p.fullCh.lc; c.lcFreq = p.fullCh.lcFreq; c.gain = p.fullCh.gain; c.phase = p.fullCh.phase; }
-        if (st.presetBlocks.gate) c.gate = deepClone(p.fullCh.gate);
-        if (st.presetBlocks.peq) c.eq = deepClone(p.fullCh.eq);
-        if (st.presetBlocks.comp) c.comp = deepClone(p.fullCh.comp);
-        if (st.presetBlocks.sends) { c.pan = p.fullCh.pan; c.sends = deepClone(p.fullCh.sends); }
-      } else if (p.data) {
-        if (st.presetBlocks.pre) { c.lc = !!p.data.lc; c.lcFreq = p.data.lcFreq || 80; }
-        if (st.presetBlocks.gate && p.data.gate) Object.assign(c.gate, p.data.gate);
-        if (st.presetBlocks.peq && p.data.eq) c.eq = deepClone(p.data.eq);
-        if (st.presetBlocks.comp && p.data.comp) Object.assign(c.comp, p.data.comp);
+      if (!p) return;
+      if (p.kind === 'channel' && lib.isChannelPopulated(tgtIdx)) {
+        st.libConfirmOverwrite = true;
+        NG.renderScenes();
+        return;
       }
-      if (NG.MixerBridge) NG.MixerBridge.pushFullChannel(tgtIdx, c, st.presetBlocks);
-      if (NG.renderAll) NG.renderAll();
-      const btn = $('#cpApplyBtn', root);
-      if (btn) { btn.textContent = `✓ ${chCode(tgtIdx)} UYGULANDI`; setTimeout(() => { if ($('#cpApplyBtn')) $('#cpApplyBtn').textContent = `▶ ${chCode(tgtIdx)} KANALINA UYGULA`; }, 900); }
+      lib.applyPresetToChannel(p, tgtIdx, st.libBlks);
+      NG.renderScenes();
     };
 
-    $('#cpDelBtn', root).onclick = () => {
+    const confYes = $('#cpConfYes', root);
+    if (confYes) confYes.onclick = () => {
       const pList = getVisiblePresets(st);
       const p = pList[clamp(st.presetSel || 0, 0, Math.max(0, pList.length - 1))];
-      if (!p || p.locked || st.presets.length <= 1) return;
-      const realIdx = st.presets.indexOf(p);
-      if (realIdx >= 0) st.presets.splice(realIdx, 1);
-      st.presetSel = clamp(st.presetSel, 0, getVisiblePresets(st).length - 1);
-      saveScenesLocal();
+      const tgtIdx = clamp(st.targetCh || 0, 0, S.ch.length - 1);
+      if (p) lib.applyPresetToChannel(p, tgtIdx, st.libBlks);
+      st.libConfirmOverwrite = false;
       NG.renderScenes();
+    };
+    const confNo = $('#cpConfNo', root);
+    if (confNo) confNo.onclick = () => { st.libConfirmOverwrite = false; NG.renderScenes(); };
+
+    const delBtn = $('#cpDelBtn', root);
+    if (delBtn) delBtn.onclick = () => {
+      const pList = getVisiblePresets(st);
+      const p = pList[clamp(st.presetSel || 0, 0, Math.max(0, pList.length - 1))];
+      if (p && p.source === 'user') {
+        lib.deleteUserPreset(p.id);
+        st.presetSel = Math.max(0, st.presetSel - 1);
+        NG.renderScenes();
+      }
     };
     return;
   }
@@ -1308,7 +1460,9 @@ function wireScenesEvents(root, st) {
   $('#shExportJson', root).onclick = () => {
     const rawDrv = (NG.MixerBridge && NG.MixerBridge.driverId) ? String(NG.MixerBridge.driverId).toLowerCase() : 'xr18';
     const fam = rawDrv === 'demo' ? 'xr18' : rawDrv;
-    const blob = new Blob([JSON.stringify({ v: 2, driverId: fam, channelCount: Array.isArray(S.ch) ? S.ch.length : 17, list: st.list, cues: st.cues, rf: st.rf, presets: st.presets }, null, 2)], { type: 'application/json' });
+    const userLibrary = (NG.ChannelLibrary && NG.ChannelLibrary.getUserPresets) ? NG.ChannelLibrary.getUserPresets() : [];
+    const userFxLibrary = (NG.FxLibrary && NG.FxLibrary.getUserPresets) ? NG.FxLibrary.getUserPresets() : [];
+    const blob = new Blob([JSON.stringify({ v: 2, driverId: fam, channelCount: Array.isArray(S.ch) ? S.ch.length : 17, list: st.list, cues: st.cues, rf: st.rf, presets: st.presets, userLibrary, userFxLibrary }, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `nextgen_mix_${fam}_scenes.json`;
@@ -1342,6 +1496,12 @@ function wireScenesEvents(root, st) {
           if (Array.isArray(data.cues) && data.cues.length) st.cues = data.cues;
           if (data.rf) st.rf = data.rf;
           if (Array.isArray(data.presets) && data.presets.length) st.presets = data.presets;
+          if (Array.isArray(data.userLibrary) && NG.ChannelLibrary && NG.ChannelLibrary.replaceUserPresets) {
+            NG.ChannelLibrary.replaceUserPresets(data.userLibrary);
+          }
+          if (Array.isArray(data.userFxLibrary) && NG.FxLibrary && NG.FxLibrary.replaceUserPresets) {
+            NG.FxLibrary.replaceUserPresets(data.userFxLibrary);
+          }
           saveScenesLocal();
           NG.renderScenes();
         } catch (err) {

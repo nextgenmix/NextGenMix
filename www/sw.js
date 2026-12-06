@@ -1,5 +1,5 @@
 /* NextGen Mix — service worker (network-first, offline shell fallback) */
-const CACHE = 'ngmix-shell-v70';
+const CACHE = 'ngmix-shell-v74';
 const SHELL = [
   './',
   './index.html',
@@ -18,6 +18,12 @@ const SHELL = [
   './modules/processing.js',
   './modules/fx.css',
   './modules/fx.js',
+  './modules/fx-library.css',
+  './modules/fx-library.js',
+  './modules/channel-library.css',
+  './modules/channel-library.js',
+  './modules/stage-wizard.css',
+  './modules/stage-wizard.js',
   './modules/scenes.css',
   './modules/scenes.js',
   './modules/tools.css',

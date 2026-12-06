@@ -1,0 +1,867 @@
+/* =========================================================
+   NEXTGEN MIX · modules/channel-library.css
+   Pro Channel Library Modal + Kanal Taşı / Yer Değiştir +
+   Sol Ray Yuvarlak Qu-24 Tarzı LIB Tuşu
+   ========================================================= */
+
+/* ---- Sol Rayda Qu-24 Tarzı Yuvarlak LIB Tuşu (Sol Üst Menü ile INPUTS arasında) ---- */
+.rb-lib {
+  width: 56px;
+  height: 56px;
+  margin: auto auto 4px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 28%, #1d5a7a 0%, #0d2b3e 65%, #081926 100%);
+  border: 2px solid #35c8ff;
+  color: #e9f9ff;
+  font-weight: 900;
+  font-size: 10px;
+  letter-spacing: 0.7px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  flex: none;
+  box-shadow: 0 0 14px rgba(30, 200, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  transition: transform 0.12s, box-shadow 0.14s, border-color 0.14s;
+}
+.rb-lib i {
+  font-style: normal;
+  font-size: 14px;
+  line-height: 1;
+}
+.rb-lib:hover {
+  border-color: #82e3ff;
+  box-shadow: 0 0 18px rgba(56, 212, 255, 0.45);
+}
+.rb-lib:active {
+  transform: scale(0.94);
+}
+#app.is-phone .rb-lib {
+  width: 44px;
+  height: 36px;
+  border-radius: 10px;
+  font-size: 9px;
+}
+#app.is-phone .rb-lib i {
+  font-size: 11px;
+}
+
+/* ---- Modal Backdrop & Shell ---- */
+.cl-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(3, 7, 13, 0.82);
+  backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.cl-backdrop.hidden {
+  display: none !important;
+}
+.cl-modal {
+  position: relative;
+  width: min(1140px, 97vw);
+  height: min(710px, 93vh);
+  background: linear-gradient(180deg, #0b1420 0%, #070d15 100%);
+  border: 1px solid #243b54;
+  border-radius: 12px;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.75);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ---- Modal Üst Çubuk & Aç-Kapa Yapmadan Kanal Değiştirici ---- */
+.cl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #060b12;
+  border-bottom: 1px solid #1b2e42;
+  flex: none;
+}
+.cl-hleft {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: none;
+}
+.cl-brand {
+  font-size: 13px;
+  font-weight: 900;
+  color: #eaf6ff;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+}
+.cl-mode-sub {
+  font-size: 10.5px;
+  font-weight: 900;
+  color: #38bdf8;
+  letter-spacing: 0.4px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: rgba(30, 200, 255, 0.12);
+  border: 1px solid rgba(53, 200, 255, 0.35);
+}
+.cl-chsw {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.cl-chsw-arr {
+  width: 30px;
+  height: 32px;
+  border-radius: 6px;
+  background: #101e2e;
+  border: 1px solid #28435e;
+  color: #cfe8ff;
+  font-size: 11px;
+  font-weight: 900;
+}
+.cl-chsw-arr:active {
+  transform: scale(0.94);
+}
+.cl-chsw-mid {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: #0c1826;
+  border: 1px solid #35c8ff;
+  border-left: 4px solid var(--sc, #35c8ff);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #eef9ff;
+  max-width: 195px;
+}
+.cl-chsw-mid em {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 900;
+  color: #38bdf8;
+  flex: none;
+}
+.cl-chsw-mid span {
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cl-chsw-mid i {
+  font-style: normal;
+  font-size: 10px;
+  color: #79b8dc;
+  flex: none;
+}
+
+/* ---- Dokunmatik Yüzer Kanal Seçici Pencere (ZERO <select>) ---- */
+.cl-chpop-bd {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: rgba(3, 8, 15, 0.78);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+.cl-chpop {
+  width: min(760px, 94%);
+  max-height: 86%;
+  background: #091320;
+  border: 1px solid #35c8ff;
+  border-radius: 11px;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.8);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cl-chpop-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cl-chpop-h b {
+  font-size: 12px;
+  font-weight: 900;
+  color: #38bdf8;
+  letter-spacing: 0.4px;
+}
+.cl-chpop-grid {
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+.cl-chpop-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 9px;
+  background: #0e1a29;
+  border: 1px solid #21374f;
+  border-left: 4px solid var(--sc, #1ec8ff);
+  border-radius: 7px;
+  text-align: left;
+  min-width: 0;
+}
+.cl-chpop-cell.on {
+  background: rgba(30, 200, 255, 0.22);
+  border-color: #35c8ff;
+}
+.cl-chpop-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  width: 100%;
+}
+.cl-chpop-top b {
+  font-size: 11px;
+  font-weight: 900;
+  color: #eff8ff;
+}
+.cl-chpop-top em {
+  font-style: normal;
+  font-size: 8.5px;
+  font-weight: 900;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.cl-chpop-top em.busy {
+  background: rgba(255, 159, 28, 0.22);
+  color: #ffd180;
+}
+.cl-chpop-top em.free {
+  background: rgba(46, 230, 115, 0.16);
+  color: #93ffba;
+}
+.cl-chpop-cell span {
+  font-size: 10.5px;
+  color: var(--mu);
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cl-hmodes {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.cl-hmodes button {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 6px;
+  background: #0e1926;
+  border: 1px solid #22374d;
+  color: var(--mu);
+  font-size: 10.5px;
+  font-weight: 900;
+}
+.cl-hmodes button.on {
+  background: rgba(30, 200, 255, 0.22);
+  border-color: #35c8ff;
+  color: #effaff;
+}
+.cl-hright {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+
+.cl-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  padding: 12px;
+  overflow: hidden;
+}
+
+/* ---- İki Sütunlu Kütüphane Gövdesi ---- */
+.cl-split {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1.05fr 1.15fr;
+  gap: 12px;
+  min-height: 0;
+}
+.cl-left,
+.cl-right {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  background: #08101a;
+  border: 1px solid #1a2c40;
+  border-radius: 9px;
+  padding: 10px;
+}
+
+.cl-src-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  flex: none;
+}
+.cl-src-row button {
+  height: 32px;
+  border-radius: 6px;
+  background: #0e1926;
+  border: 1px solid #22364d;
+  color: var(--mu);
+  font-size: 10px;
+  font-weight: 900;
+}
+.cl-src-row button.on {
+  background: rgba(30, 200, 255, 0.2);
+  border-color: #35c8ff;
+  color: #eaf8ff;
+}
+
+.cl-search-row {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+.cl-search-row input {
+  width: 100%;
+  height: 34px;
+  padding: 0 32px 0 10px;
+  border-radius: 6px;
+  background: #050a10;
+  border: 1px solid #22384f;
+  color: #eaf6ff;
+  font-size: 12px;
+  outline: none;
+}
+.cl-search-row input:focus {
+  border-color: #35c8ff;
+}
+.cl-search-row button {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  background: #142436;
+  color: var(--mu);
+  font-size: 11px;
+}
+
+.cl-cat-row {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  flex: none;
+}
+.cl-cat-row button {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: #0d1723;
+  border: 1px solid #1e3247;
+  color: var(--mu);
+  font-size: 10px;
+  font-weight: 800;
+}
+.cl-cat-row button.on {
+  background: rgba(255, 159, 28, 0.22);
+  border-color: #ff9f1c;
+  color: #ffdfa8;
+}
+
+.cl-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-right: 2px;
+}
+.cl-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  background: #0c1522;
+  border: 1px solid #1a2d40;
+  border-left: 3px solid var(--ic, #1ec8ff);
+  border-radius: 7px;
+  text-align: left;
+  flex: none;
+}
+.cl-item:hover {
+  background: #101e2e;
+}
+.cl-item.on {
+  background: rgba(30, 200, 255, 0.16);
+  border-color: #35c8ff;
+}
+.cl-ico {
+  font-size: 16px;
+  flex: none;
+}
+.cl-itxt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cl-itxt b {
+  font-size: 12px;
+  font-weight: 800;
+  color: #edf6ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cl-itxt small {
+  font-size: 10px;
+  color: var(--mu);
+}
+.cl-tag {
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 900;
+  padding: 2px 6px;
+  border-radius: 4px;
+  flex: none;
+}
+.cl-tag.fac {
+  background: rgba(30, 200, 255, 0.16);
+  color: #7ee3ff;
+}
+.cl-tag.usr {
+  background: rgba(46, 230, 115, 0.2);
+  color: #8effb7;
+}
+
+/* ---- Sağ Önizleme & Saha İpucu ---- */
+.cl-prev-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  background: #0c1623;
+  border: 1px solid #1e3348;
+  border-left: 4px solid var(--ic, #1ec8ff);
+  border-radius: 7px;
+}
+.cl-prev-ico {
+  font-size: 22px;
+}
+.cl-prev-t {
+  flex: 1;
+  min-width: 0;
+}
+.cl-prev-t b {
+  display: block;
+  font-size: 14px;
+  color: #f0f8ff;
+}
+.cl-prev-t span {
+  font-size: 10.5px;
+  color: var(--mu);
+}
+.cl-48v-pill {
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: rgba(255, 159, 28, 0.22);
+  border: 1px solid #ff9f1c;
+  color: #ffdd9e;
+  font-size: 10px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.cl-eq-svg {
+  width: 100%;
+  height: 82px;
+  background: #050a11;
+  border: 1px solid #1a2d40;
+  border-radius: 7px;
+  flex: none;
+}
+.cl-noeq {
+  padding: 12px;
+  text-align: center;
+  background: #060c14;
+  border: 1px dashed #22384f;
+  border-radius: 7px;
+  font-size: 11px;
+  color: var(--mu);
+}
+
+.cl-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.cl-stat {
+  background: #0b1521;
+  border: 1px solid #1a2d40;
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.cl-stat span {
+  display: block;
+  font-size: 9px;
+  font-weight: 900;
+  color: var(--mu);
+}
+.cl-stat b {
+  display: block;
+  font-size: 10.5px;
+  color: #dceeff;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cl-tip-card {
+  background: rgba(255, 159, 28, 0.08);
+  border: 1px solid rgba(255, 159, 28, 0.35);
+  border-radius: 7px;
+  padding: 9px 11px;
+  flex: 1;
+  overflow-y: auto;
+}
+.cl-tip-card b {
+  display: block;
+  font-size: 10px;
+  font-weight: 900;
+  color: #ffcb7a;
+  letter-spacing: 0.4px;
+  margin-bottom: 4px;
+}
+.cl-tip-card p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.48;
+  color: #e4eef7;
+}
+
+.cl-blks {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.cl-blks-lbl {
+  font-size: 9.5px;
+  font-weight: 900;
+  color: var(--mu);
+}
+.cl-blk-pills {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+.cl-blk-pills button {
+  height: 30px;
+  border-radius: 5px;
+  background: #0d1723;
+  border: 1px solid #203449;
+  color: var(--mu);
+  font-size: 10.5px;
+  font-weight: 800;
+}
+.cl-blk-pills button.on {
+  background: rgba(46, 230, 115, 0.16);
+  border-color: #2ee673;
+  color: #9effc2;
+}
+
+/* ---- Dolu Kanal Uyarı Çubuğu ---- */
+.cl-warn-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: rgba(255, 59, 71, 0.14);
+  border: 1px solid #ff4d57;
+  border-radius: 7px;
+}
+.cl-warn-bar span {
+  font-size: 11.5px;
+  color: #ffd5d8;
+}
+.cl-warn-acts {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* ---- Alt Butonlar & Kayıt Formu ---- */
+.cl-act-row {
+  display: flex;
+  gap: 7px;
+  margin-top: auto;
+  flex: none;
+}
+.cl-apply-big {
+  flex: 1;
+}
+.cl-btn {
+  height: 38px;
+  padding: 0 13px;
+  border-radius: 7px;
+  background: #122030;
+  border: 1px solid #28405a;
+  color: #dcebf8;
+  font-size: 11px;
+  font-weight: 900;
+}
+.cl-btn.green {
+  background: linear-gradient(180deg, #27d669 0%, #149144 100%);
+  border-color: #96ffbe;
+  color: #031e0d;
+}
+.cl-btn.cyan {
+  background: rgba(30, 200, 255, 0.2);
+  border-color: #35c8ff;
+  color: #e9f9ff;
+}
+.cl-btn.amber {
+  background: rgba(255, 159, 28, 0.22);
+  border-color: #ff9f1c;
+  color: #ffe2ad;
+}
+.cl-btn.red {
+  background: rgba(255, 59, 71, 0.24);
+  border-color: #ff4d57;
+  color: #ffd6d9;
+}
+.cl-btn:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.cl-save-box {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  flex: 1;
+}
+.cl-sb-title {
+  font-size: 13px;
+  font-weight: 900;
+  color: #38bdf8;
+}
+.cl-sb-sub {
+  font-size: 11px;
+  color: var(--mu);
+}
+.cl-save-box label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 900;
+  color: var(--mu);
+}
+.cl-save-box input,
+.cl-save-box textarea {
+  background: #050a11;
+  border: 1px solid #243b54;
+  border-radius: 6px;
+  padding: 8px 10px;
+  color: #edf6ff;
+  font-size: 12px;
+  font-family: inherit;
+}
+.cl-sb-lbl {
+  font-size: 10px;
+  font-weight: 900;
+  color: var(--mu);
+}
+.cl-save-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cl-save-cats button {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 7px;
+  background: #0d1826;
+  border: 1px solid #22374d;
+  color: #b7cde0;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+.cl-save-cats button.on {
+  background: rgba(30, 200, 255, 0.22);
+  border-color: #35c8ff;
+  color: #eef9ff;
+}
+.cl-sb-acts {
+  display: flex;
+  gap: 8px;
+  margin-top: auto;
+}
+
+/* ---- Kanal Taşı / Yer Değiştir (Swap / Move) ---- */
+.cl-swap-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+.cl-swap-info {
+  padding: 8px 12px;
+  background: #08111c;
+  border: 1px solid #1c3147;
+  border-radius: 7px;
+}
+.cl-swap-info b {
+  display: block;
+  font-size: 12px;
+  color: #38bdf8;
+}
+.cl-swap-info span {
+  font-size: 11px;
+  color: var(--mu);
+}
+.cl-swap-cols {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  min-height: 0;
+}
+.cl-swap-col {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  background: #08101a;
+  border: 1px solid #1a2d40;
+  border-radius: 8px;
+  padding: 9px;
+  min-height: 0;
+}
+.cl-swap-chd {
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--mu);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cl-swap-chd b {
+  color: #eef7ff;
+}
+.cl-busy-tag {
+  font-style: normal;
+  font-size: 9px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(255, 159, 28, 0.24);
+  color: #ffcf7d;
+}
+.cl-free-tag {
+  font-style: normal;
+  font-size: 9px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(46, 230, 115, 0.18);
+  color: #93ffba;
+}
+.cl-ch-grid {
+  flex: 1;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  align-content: start;
+}
+.cl-ch-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 6px 7px;
+  background: #0c1623;
+  border: 1px solid #1d3146;
+  border-left: 3px solid var(--sc, #1ec8ff);
+  border-radius: 6px;
+  min-width: 0;
+}
+.cl-ch-cell b {
+  font-size: 10px;
+  color: #e6f4ff;
+}
+.cl-ch-cell span {
+  font-size: 9.5px;
+  color: var(--mu);
+  width: 100%;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cl-ch-cell.on-src {
+  background: rgba(30, 200, 255, 0.24);
+  border-color: #35c8ff;
+}
+.cl-ch-cell.on-dst {
+  background: rgba(255, 159, 28, 0.24);
+  border-color: #ff9f1c;
+}
+.cl-ch-cell.is-same {
+  opacity: 0.45;
+}
+.cl-swap-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.cl-chk {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  color: #ffcb7a;
+  cursor: pointer;
+}
+.cl-swap-btns {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.cl-empty {
+  padding: 20px;
+  text-align: center;
+  color: var(--mu);
+  font-size: 12px;
+}
+
+/* ---- Cep Telefonu Yatay Modu Uyumu ---- */
+#app.is-phone ~ .cl-backdrop .cl-modal,
+.cl-backdrop .cl-modal {
+  max-height: 94vh;
+}
+@media (max-height: 540px) {
+  .cl-backdrop { padding: 6px; }
+  .cl-modal { width: 98vw; height: 96vh; }
+  .cl-head { padding: 6px 10px; }
+  .cl-hmodes button { height: 26px; padding: 0 7px; font-size: 9.5px; }
+  .cl-body { padding: 6px; }
+  .cl-eq-svg { height: 54px; }
+  .cl-btn { height: 32px; font-size: 10px; }
+}

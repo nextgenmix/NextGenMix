@@ -44,15 +44,16 @@ Masaüstü tarayıcıda açıldığında `NativeUdp` bulunmadığı için uygula
 - **CUSTOM LAYER**: Sürükle-bırak fader dizilimi, sınırsız `＋ BLANK` ayırıcı ve `localStorage` kalıcılığı.
 - **DCA / MUTE GRP**: XR18'de 17 kanallı (`4 DCA / 4 MG`), X32'de 40 kanallı (`8 DCA / 6 MG`), Qu-24'te 27 kanallı (`4 DCA / 4 MG`) hızlı atama matrisi.
 
-### 3. FX Rack (`www/modules/fx.js`)
+### 3. FX Rack & FX Kütüphanesi (`www/modules/fx.js`, `fx-library.js`)
 - **40 Gerçek XR18 / X32 Efekti + Qu-24 iLive RackExtra FX Kütüphanesi**: XR18/X32 için 40 efekt; Qu-24 seçiliyken gerçek **`SMR Live (EMT 250, Hall 480, Plate, Arena, Room)`**, **`Stereo Tap Delay (Delay Vocal, Ping Pong, Slapback)`**, **`ADT Classic`**, **`Symphonic / Chorus / Flanger / Phaser`** ve **`Gated Verb`**.
 - **X32 8 FX Slotu (`FX 1–4 SND/INS | FX 5–8 INS L/R`)**: `FX 1–4` için bağımsız dokunmatik **`L / R`** Bus kaynak seçici (`/fx/1..4/source/l|r`) ve 4 banka kanal fader (`CH 1–8 .. 25–32`); `FX 5–8` için gerçek donanım **`INSERT ONLY (L/R)`** desteği + `1–16 | 17–32` kanal Insert banka seçici.
+- **📚 FX LIB (Hazır Saha FX & Kullanıcı FX Kaydı)**: 18 hazır sahne FX preseti (*Solist Sıcak Hall*, *Türkü/Bağlama Plate*, *Koro Doğal Oda*, *Snare Gated Verb*, *1/8 Dotted & Slapback Delay*, *LA-2A*, *Master Glue*, *DeEsser* vb.), aktif FX slotunun tüm parametrelerini (31-bant GEQ dahil) isim & saha notuyla kaydetme, aç-kapa yapmadan **`◀ FX1..FX8 ▶`** slot değiştirme, JSON Export/Import & Undo.
 - **23 Canlı 60fps Canvas Animasyon**, büyütülmüş fırçalanmış metal LED halkalı encoder'lar, belirgin gömülü `SELECT FX`, tek `⚙ FRONT PANEL` geçişi, `FX ACTIVE / FX MUTE / RESET` kısayolları ve **31 bant çizilebilir GEQ + canlı RTA** (`SIDE A/B` dokunmatik yüzer hedef penceresi, `LINK A=B`, `FLAT 0 dB`).
 - **Gerçek `SEND | INSERT` + Dual A/B Insert** dokunmatik hedef ızgarası ve yalnızca 4 tempo efektinde açılan koşullu **`⏱ TAP · BPM`**.
 
 ### 4. Scenes & Evrensel Cue List (`www/modules/scenes.js`)
 - **🎭 Cue List**: Canlı sahne barı (`AKTİF`, `SIRADAKİ`, `◀ PREV`, `▶ GO NEXT`, `↩ UNDO`, Show süresi), gerçek zamanlı **Crossfade motoru** ve **Auto-Follow** geri sayım.
-- **🎬 Scenes**, **🛡 Recall Safe** (satır/sütun toplu seçim), **🎚 Ch Presets** (17 kanallı + canlı SVG EQ önizleme) ve **💾 Show / XR18 64-Snapshot** bankası (`/-snap/...`) + JSON Export/Import.
+- **🎬 Scenes**, **🛡 Recall Safe** (satır/sütun toplu seçim), sadeleştirilmiş **💾 Benim Presetlerim** (yalnızca kullanıcının kaydettiği / JSON yüklediği presetler, blok tikleri, JSON Export/Import ve `📚 PRO LIBRARY & SİHİRBAZI AÇ` tek tık geçişi) ve **💾 Show / XR18 64-Snapshot** bankası (`/-snap/...`) + tam JSON yedek (`userLibrary` & `userFxLibrary` dahil).
 
 ### 5. Tools (`www/modules/tools.js`)
 - **RTA / AFS**: 64 bant 60fps RTA, Peak Hold, `FREEZE`, `MAIN LR / BUS 1–6` hedef seçimi ve gerçek 6 bantlı XR18 PEQ **`⚡ ÖTEN FREKANSI KES`**.
@@ -72,6 +73,12 @@ Masaüstü tarayıcıda açıldığında `NativeUdp` bulunmadığı için uygula
 - **iPhone SE (`667×375`) Dahil Otomatik & Manuel Telefon Düzeni**: Ekran boyutuna göre otomatik (`≤ 540px` yükseklik veya `≤ 940px` genişlik) ya da `Setup → SYSTEM SETUP → EKRAN DÜZENİ (OTO | TABLET | TELEFON)`; tablet görünümüne (`1280×800`) dokunmaz.
 - **Tam Boy Fader ↔ Akıllı 2 Sayfalı DSP**: `🎛 DSP` / `🎚 FADER` geçişi, yalnızca telefonda aktif **`◀ 1/2 ▸`** DSP sayfa okları (`CH VIEW`, `PREAMP`, `PEQ`, `GATE`, `COMP`, `SENDS`), başlık çubuğunda hızlı `PEQ/GATE/COMP IN` bypass, tam boy sağ **Master LR Fader** (kanal içi stereo `L | R` metre + alt `PAFL/SOF`), katlanabilir 2 sütunlu sağ **`MIX ▾`** çekmecesi ve kompakt dokunmatik modal/`Scenes` düzeni.
 - **Telefona Özel FX & Sekme Düzeni**: Altta 4 yatay FX Rack slotu, solda **`FX DÜZENLE`** + **`EFEKTİ KANALA UYGULA (1–8 / 9–16)`** dinamik banka seçici, kaydırılabilir 2 sütunlu **Front Panel**, dengeli `Routing → Custom Layer`, tam boy `Recall Safe`, taşmasız `Show/XR18` ve `Tools` ekranları.
+
+### 8. Pro Channel Library (`LIB`) & Akıllı Sahne / Akustik Bateri Sihirbazı (`channel-library.js`, `stage-wizard.js`)
+- **Tek Merkezli Dokunmatik `📚 LIB` Penceresi (Sıfır `<select>`)**: Processing sol rayındaki Qu-24 tarzı yuvarlak `LIB` tuşundan açılır; aç-kapa yapmadan **`◀ [CH01 ▾] ▶`** + yüzer kanal grid'i ile kanal değiştirir, canlı SVG EQ önizlemesi ve saha/mikrofon notları sunar.
+- **6 Evrensel Enstrüman Ailesinde 45 Fabrika Kanalı + 24 Tek-Blok (`Gate / Comp / PEQ`) Şablonu**: `Vokal & Konuşma`, `Akustik Bateri`, `Perküsyon & Vurmalılar`, `Telliler & Yaylılar` (*Kontrabas 120 Hz wolf-note notch*, *Dombra*, *Balalayka*, *Sitar*, *Bağlama*, *Ud*, *Kanun*, *Keman/Kemençe* dahil), `Üflemeliler` ve `Tuşlular & Playback`.
+- **🥁 Özel Akustik Bateri & Sahne Kurulum Sihirbazı**: 6 akordiyon bölümü, `4 / 7 / 11 Mik` tek-tık bateri paketleri, çift Kick + `Snare Bottom (Ø Faz Ters)`, fazla Tom/Zil için otomatik L→R Pan + zil-kesici Gate + 320–420 Hz HPF, bozuk/yedek XLR atlama, çevrimdışı akustik çakışma önleme (*Gitar+Kemençe+Cajon*, *Kick+Bas*, *Kontrabas*, *Koro 3:1*, *Automix X*), dolu kanal uyarısı ve tüm sahne **Geri Al (Undo)**.
+- **⇄ Kanal Taşı / Yer Değiştir (Swap / Move / Copy)**: Müzisyen sahne yeri veya bozuk XLR değiştiğinde tüm kanal ayarlarını (`+48V` güvenlik korumalı) saniyeler içinde taşır.
 
 ---
 

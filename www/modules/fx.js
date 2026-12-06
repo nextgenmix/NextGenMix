@@ -403,7 +403,7 @@ NG.applyFxTypeFromDriver = function(slotIdx, typeId) {
   ensureFxState(fx);
 };
 
-function selectFxType(slotIdx, typeId) {
+function selectFxType(slotIdx, typeId, opts = {}) {
   const fx = S.fxRack[slotIdx];
   if (!fx) return;
   const cat = findCatalogById(typeId);
@@ -430,14 +430,17 @@ function selectFxType(slotIdx, typeId) {
   }
   delete fx.ext;
   ensureFxState(fx);
-  if (NG.MixerBridge) {
+  if (NG.MixerBridge && !opts.silentRender) {
     NG.MixerBridge.setFxType(slotIdx, cat.id);
     NG.MixerBridge.setFxInsertMode(slotIdx, fx.mode === 'INSERT');
   }
   pickerOpen = false;
-  if (NG.renderAll) NG.renderAll();
-  NG.renderFx();
+  if (!opts.silentRender) {
+    if (NG.renderAll) NG.renderAll();
+    NG.renderFx();
+  }
 }
+NG.selectFxTypeForSlot = selectFxType;
 
 /* ---------------- Modern A&H SQ/CQ LED-Halkalı Döner Kontrol (Tavuk kafası YOK!) ---------------- */
 function getMain4Meta(fx) {
@@ -1026,12 +1029,13 @@ NG.renderFx = function() {
           <small>${isInsert ? (fx.dual ? 'DUAL INSERT (L/R)' : 'STEREO INSERT') : 'SEND / RETURN'}</small>
         </div>
         <div class="fx-pick-well">
-          <button type="button" class="fx-pick-cta" id="fxOpenPicker" title="40 XR18 efektinden birini seç">
+          <button type="button" class="fx-pick-cta" id="fxOpenPicker" title="Efekt motoru seç">
             <i>🎛</i>
             <span>EFEKT SEÇ</span>
             <em>▾</em>
           </button>
         </div>
+        <button type="button" class="fx-lib-cta" id="fxOpenLib" title="Hazır FX Presetleri &amp; Kendi FX Ayarını Kaydet">📚 FX LIB</button>
         ${isX32 && !isInsert && !isInsOnly ? `
           <div class="fx-lr-src">
             <button type="button" data-fxsrcopen="L" title="X32 FX Source L">L:<b>B${curSrcL}</b></button>
@@ -1149,7 +1153,13 @@ function wireFxEvents(root, idx) {
     NG.renderFx();
   });
 
-  // Üst bar: Efekt Seçici Modalı
+  // Üst bar: Efekt Seçici Modalı & FX Kütüphanesi (FX LIB)
+  const openLib = $('#fxOpenLib', root);
+  if (openLib) openLib.onclick = () => {
+    if (NG.FxLibrary && typeof NG.FxLibrary.open === 'function') {
+      NG.FxLibrary.open({ slotIdx: idx });
+    }
+  };
   const openPk = $('#fxOpenPicker', root);
   if (openPk) openPk.onclick = () => {
     const curCat = findCatalogById(S.mixer === 'qu24' ? fx.quTypeId : fx.xrTypeId);
