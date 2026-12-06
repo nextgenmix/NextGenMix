@@ -67,7 +67,7 @@ function selectTarget(kind, idx) {
   const viewCapMap = { overview: 'overview', preamp: 'preamp', peq: 'peq', gate: 'gate', comp: 'comp', sends: 'sends', automix: 'automix' };
   const req = viewCapMap[S.view];
   if (req && !caps[req]) {
-    const fallback = caps.peq ? 'peq' : (caps.overview ? 'overview' : 'preamp');
+    const fallback = caps.peq ? 'peq' : 'preamp';
     setView(fallback);
     return;
   }
@@ -76,20 +76,20 @@ function selectTarget(kind, idx) {
 }
 
 /* ---------------- Hızlı MG / DCA Düzenleme Paneli (Üst DSP Alanında) ---------------- */
-let grpEditPrevView = 'overview';
+let grpEditPrevView = 'mixer';
 
 function openGrpEdit(kind, idx) {
   if (S.grpEdit && S.grpEdit.kind === kind && S.grpEdit.idx === idx && S.view === 'grpedit') {
     closeGrpEdit();
     return;
   }
-  if (S.view !== 'grpedit') grpEditPrevView = S.view || 'overview';
+  if (S.view !== 'grpedit') grpEditPrevView = S.view || 'mixer';
   S.grpEdit = { kind, idx };
   setView('grpedit');
 }
 
 function closeGrpEdit() {
-  const prev = grpEditPrevView && grpEditPrevView !== 'grpedit' ? grpEditPrevView : 'overview';
+  const prev = grpEditPrevView && grpEditPrevView !== 'grpedit' ? grpEditPrevView : 'mixer';
   S.grpEdit = null;
   setView(prev);
 }
@@ -278,10 +278,55 @@ NG.buildStrips = function() {
 
     const stripCode = (meta.kind === 'ch') ? chCode(meta.chIdx) : meta.code;
     const isDcaStrip = meta.kind === 'dca';
+    const hasMixerDsp = (meta.kind === 'ch' || meta.kind === 'bus' || meta.kind === 'main' || meta.kind === 'fx');
+    const mixerStripHtml = hasMixerDsp ? `
+      <div class="st-mixer" data-mixerstrip="1">
+        <div class="sm-blk b-pre" data-minigo="preamp" title="Preamp / Config aç">
+          <div class="sm-hd"><b class="sm-chcode">${esc(stripCode)}</b><em class="sm-gain">+18dB</em></div>
+          <div class="sm-pre-pills">
+            <span class="sm-p p48">${meta.kind === 'ch' ? '48V' : 'INS'}</span>
+            <span class="sm-p ppol">${meta.kind === 'ch' ? 'Ø' : 'LR'}</span>
+            <span class="sm-p phpf">${meta.kind === 'ch' ? 'HPF' : 'ST'}</span>
+          </div>
+        </div>
+        <div class="sm-blk b-gate" data-minigo="gate" title="Gate aç">
+          <div class="sm-hd"><b>GATE</b><span class="sm-st sm-g-st">OFF</span></div>
+          <div class="sm-sub sm-g-sub">-50 dB</div>
+          <div class="sm-bar sm-g-bar"><i></i></div>
+        </div>
+        <div class="sm-blk b-peq" data-minigo="peq" title="PEQ aç">
+          <div class="sm-hd"><b>PEQ</b><span class="sm-st sm-e-st">IN</span></div>
+          <div class="sm-eq-wrap">
+            <svg class="sm-eq" viewBox="0 0 72 48" preserveAspectRatio="none">
+              <line x1="0" y1="12" x2="72" y2="12" stroke="#112131" stroke-width="0.8"/>
+              <line x1="0" y1="24" x2="72" y2="24" stroke="#223b54" stroke-width="1"/>
+              <line x1="0" y1="36" x2="72" y2="36" stroke="#112131" stroke-width="0.8"/>
+              <path class="sm-eq-fill" d="" fill="rgba(30,200,255,.20)"/>
+              <path class="sm-eq-line" d="" fill="none" stroke="#38d4ff" stroke-width="1.6"/>
+            </svg>
+          </div>
+        </div>
+        <div class="sm-blk b-comp" data-minigo="comp" title="Comp / Dynamics aç">
+          <div class="sm-hd"><b>COMP</b><span class="sm-st sm-c-st">OFF</span></div>
+          <div class="sm-sub sm-c-sub">-18 · 3:1</div>
+          <div class="sm-bar sm-c-bar"><i></i></div>
+        </div>
+        <div class="sm-blk b-sends" data-minigo="sends" title="Sends &amp; Pan aç">
+          <div class="sm-pan-row"><div class="sm-pan"><i class="sm-pan-dot"></i></div><span class="sm-pan-txt">C</span></div>
+          <div class="sm-sends-bars">${Array.from({ length: 10 }, (_, k) => `<span class="sm-sb${k >= 6 ? ' fx' : ''}"><i></i></span>`).join('')}</div>
+        </div>
+      </div>` : `
+      <div class="st-mixer" data-mixerstrip="1">
+        <div class="st-mixer-meta">
+          <b class="sm-meta-title">${esc(stripCode)}</b>
+          <small class="sm-meta-sub">${isDcaStrip ? 'DCA GRUBU' : 'FX SEND'}</small>
+          <div class="sm-meta-chips"></div>
+        </div>
+      </div>`;
     const botBtnHtml = isDcaStrip
       ? `<div class="dca-bot-row"><button class="pafl spill-btn${G.dcaSpill === meta.dcaIdx ? ' on' : ''}" title="Bu DCA grubuna bağlı kanalları yanına aç">SPILL</button><button class="pafl grp-edit-btn" title="Bu DCA grubunun kanallarını düzenle">⚙ DÜZ</button></div>`
       : `<button class="pafl">PAFL</button>`;
-    el.innerHTML = `<button class="mute">MUTE</button><div class="sname"></div>
+    el.innerHTML = `${mixerStripHtml}<button class="mute">MUTE</button><div class="sname"></div>
       <div class="fbody">
         <div class="lside"><span class="dcasq">DCA</span><span class="mgsq">MG</span></div>
         <div class="ftrack"><div class="groove"><div class="fill"></div></div>${ticks}<div class="cap"><i></i></div></div>
@@ -289,6 +334,41 @@ NG.buildStrips = function() {
       </div>
       <div class="dbv"></div>${botBtnHtml}`;
     box.appendChild(el);
+
+    // Birleşik MIXER şeridindeki DSP bloklarına dokununca doğrudan o DSP ekranını aç
+    if (hasMixerDsp) {
+      $$('[data-minigo]', el).forEach(mBtn => {
+        mBtn.onclick = e => {
+          e.stopPropagation();
+          const goView = mBtn.dataset.minigo;
+          if (meta.kind === 'ch') selectTarget('ch', meta.chIdx);
+          else if (meta.kind === 'bus') selectTarget('bus', meta.busIdx);
+          else if (meta.kind === 'fx') selectTarget('fx', meta.fxIdx);
+          else if (meta.kind === 'main') selectTarget('main', 0);
+          const caps = NG.getTargetCaps(getSelTarget());
+          setView(caps[goView] !== false ? goView : (caps.peq ? 'peq' : 'preamp'));
+        };
+      });
+    } else if (meta.kind === 'fxsend') {
+      const mMeta = $('.st-mixer-meta', el);
+      if (mMeta) {
+        mMeta.style.cursor = 'pointer';
+        mMeta.onclick = e => {
+          e.stopPropagation();
+          S.fxSel = meta.fxIdx;
+          NG.setScreen('fx');
+        };
+      }
+    } else if (isDcaStrip) {
+      const mMeta = $('.st-mixer-meta', el);
+      if (mMeta) {
+        mMeta.style.cursor = 'pointer';
+        mMeta.onclick = e => {
+          e.stopPropagation();
+          openGrpEdit('dca', meta.dcaIdx);
+        };
+      }
+    }
 
     const tr = $('.ftrack', el);
     bindFader(tr, () => meta.getDb(), v => {
@@ -345,13 +425,20 @@ NG.buildStrips = function() {
       });
     }
     el.addEventListener('click', e => {
-      if (box.dataset.dragged === '1' || e.target.closest('.ftrack,.mute,.pafl,.grp-edit-btn')) return;
+      if (box.dataset.dragged === '1' || e.target.closest('.ftrack,.mute,.pafl,.grp-edit-btn,.st-mixer')) return;
+      const hitNameOrNum = !!e.target.closest('.sname,.chid');
+      const openProcFromMixer = () => {
+        if (S.view !== 'mixer' || app.classList.contains('is-phone') || !hitNameOrNum) return;
+        const caps = NG.getTargetCaps(getSelTarget());
+        setView(caps.preamp !== false ? 'preamp' : 'peq');
+      };
       if (meta.kind === 'ch') {
         const now = performance.now();
         const isDbl = (e.detail >= 2) || (lastStripClick.idx === meta.chIdx && (now - lastStripClick.ts) < 460);
         lastStripClick.idx = meta.chIdx;
         lastStripClick.ts = isDbl ? 0 : now;
         selectTarget('ch', meta.chIdx);
+        openProcFromMixer();
         if (isDbl && isCprAllowedView()) {
           openCprModal();
         }
@@ -359,12 +446,14 @@ NG.buildStrips = function() {
         G.mTarget = 'main';
         G.sendsFdr = false;
         selectTarget('main', 0);
+        openProcFromMixer();
         renderMaster();
       } else if (meta.kind === 'bus') {
         G.mTarget = 'bus' + meta.busIdx;
         G.lastSendTarget = G.mTarget;
         G.sendsFdr = true;
         selectTarget('bus', meta.busIdx);
+        openProcFromMixer();
         renderMaster();
       } else if (meta.kind === 'fxsend') {
         const now = performance.now();
@@ -395,6 +484,7 @@ NG.buildStrips = function() {
           G.sendsFdr = false;
         }
         selectTarget('fx', meta.fxIdx);
+        openProcFromMixer();
         renderMaster();
       }
     });
@@ -1549,6 +1639,200 @@ function wireControls() {
   });
 }
 
+const MINI_EQ_FREQS = Array.from({ length: 21 }, (_, i) => 20 * Math.pow(1000, i / 20));
+function buildMiniEqSvgPaths(eqObj, lcOn, lcFreq) {
+  const bands = (eqObj && Array.isArray(eqObj.bands)) ? eqObj.bands : [];
+  const eqOn = !!(eqObj && eqObj.on);
+  let d = '';
+  for (let i = 0; i < MINI_EQ_FREQS.length; i++) {
+    const f = MINI_EQ_FREQS[i];
+    let g = 0;
+    if (eqOn) {
+      for (let b = 0; b < bands.length; b++) g += bandGainAt(bands[b], f);
+    }
+    if (lcOn && lcFreq > 20 && f < lcFreq * 3.5) {
+      const x = f / lcFreq;
+      const m = Math.pow(x, 4) / (1 + Math.pow(x, 4));
+      g += 10 * Math.log10(m + 1e-9);
+    }
+    const xPos = (i / 20) * 72;
+    const yPos = 24 - clamp(g, -15, 15) * (20 / 15);
+    d += (i === 0 ? 'M' : 'L') + xPos.toFixed(1) + ',' + yPos.toFixed(1) + ' ';
+  }
+  const line = d.trim();
+  return { line, fill: line ? (line + ' L72,24 L0,24 Z') : '' };
+}
+
+function renderMixerStripDsp(el, meta) {
+  const box = $('.st-mixer', el);
+  if (!box) return;
+
+  // DCA / FX SEND bilgi alanı
+  if (meta.kind === 'dca' || meta.kind === 'fxsend') {
+    const mTitle = $('.sm-meta-title', box);
+    const mSub = $('.sm-meta-sub', box);
+    const mChips = $('.sm-meta-chips', box);
+    if (meta.kind === 'dca') {
+      const di = meta.dcaIdx;
+      const mems = S.ch.map((ch, ci) => (ch.dca && ch.dca[di]) ? chCode(ci) : null).filter(Boolean);
+      if (mTitle) mTitle.textContent = meta.name || ('DCA ' + (di + 1));
+      if (mSub) mSub.textContent = mems.length ? `${mems.length} KANAL BAĞLI` : 'KANAL ATANMAMIŞ';
+      if (mChips) mChips.innerHTML = mems.slice(0, 12).map(code => `<span>${code}</span>`).join('');
+    } else {
+      const slot = S.fxRack && S.fxRack[meta.fxIdx];
+      if (mTitle) mTitle.textContent = `FX${meta.fxIdx + 1} SEND`;
+      if (mSub) mSub.textContent = slot ? slot.name : 'FX SLOT';
+      if (mChips) mChips.innerHTML = slot && slot.sub ? `<span>${esc(slot.sub)}</span>` : '';
+    }
+    return;
+  }
+
+  let obj = null;
+  const monoN = NG.getMixerCaps ? NG.getMixerCaps().monoCh : 16;
+  const isCh = meta.kind === 'ch';
+  const isAux = isCh && meta.chIdx >= monoN;
+  const isBus = meta.kind === 'bus';
+  const isMain = meta.kind === 'main';
+  const isFxRet = meta.kind === 'fx';
+
+  if (isCh) obj = S.ch[meta.chIdx];
+  else if (isBus) obj = S.buses && S.buses[meta.busIdx];
+  else if (isMain) obj = S.mainLr;
+  else if (isFxRet) obj = S.fxRets && S.fxRets[meta.fxIdx];
+  if (!obj) return;
+
+  const caps = NG.getTargetCaps({ kind: meta.kind, idx: isCh ? meta.chIdx : (isBus ? meta.busIdx : (isFxRet ? meta.fxIdx : 0)) });
+
+  // 1) PREAMP / CONFIG
+  const preBlk = $('.b-pre', box);
+  if (preBlk) {
+    const gainEl = $('.sm-gain', preBlk);
+    const p48 = $('.p48', preBlk);
+    const ppol = $('.ppol', preBlk);
+    const phpf = $('.phpf', preBlk);
+    if (isCh) {
+      const gVal = Math.round(Number(obj.gain) || 0);
+      if (gainEl) gainEl.textContent = `${gVal > 0 ? '+' : ''}${gVal}dB`;
+      if (p48) { p48.textContent = '48V'; p48.classList.toggle('na', isAux); p48.classList.toggle('on', !isAux && !!obj.v48); }
+      if (ppol) { ppol.textContent = 'Ø'; ppol.classList.toggle('na', isAux); ppol.classList.toggle('on', !isAux && !!obj.phase); }
+      if (phpf) {
+        phpf.classList.toggle('na', isAux);
+        phpf.classList.toggle('on', !isAux && !!obj.lc);
+        phpf.textContent = (!isAux && obj.lc) ? `${Math.round(obj.lcFreq || 80)}` : 'HPF';
+      }
+    } else {
+      if (gainEl) gainEl.textContent = isMain ? 'MAIN' : (isBus ? 'OUT' : 'FX');
+      if (p48) { p48.textContent = 'INS'; p48.classList.toggle('na', !caps.insert); p48.classList.toggle('on', !!caps.insert && !!obj.insOn); }
+      if (ppol) { ppol.textContent = 'LR'; ppol.classList.toggle('na', !caps.hasLrAssign); ppol.classList.toggle('on', !!caps.hasLrAssign && obj.lrAssign !== false); }
+      if (phpf) {
+        const linked = isBus && G.busLink && G.busLink[Math.floor(meta.busIdx / 2)];
+        phpf.textContent = isMain ? 'ST' : (isBus ? 'LNK' : 'FX');
+        phpf.classList.toggle('na', isBus && !caps.hasBusLink);
+        phpf.classList.toggle('on', isMain || (isBus && !!linked) || isFxRet);
+      }
+    }
+  }
+
+  // 2) GATE
+  const gBlk = $('.b-gate', box);
+  if (gBlk) {
+    const hasGate = !!caps.gate && !!obj.gate;
+    gBlk.classList.toggle('na', !hasGate);
+    const gOn = hasGate && !!obj.gate.on;
+    const isDuck = hasGate && obj.gate.mode === 'DUCK';
+    gBlk.classList.toggle('on', gOn && !isDuck);
+    gBlk.classList.toggle('duck', gOn && isDuck);
+    const gSt = $('.sm-g-st', gBlk);
+    if (gSt) {
+      gSt.textContent = !hasGate ? '—' : (gOn ? (isDuck ? 'DUCK' : 'ON') : 'OFF');
+      gSt.className = 'sm-st sm-g-st' + (gOn ? (isDuck ? ' on-am' : ' on-gr') : '');
+    }
+    const gSub = $('.sm-g-sub', gBlk);
+    if (gSub) gSub.textContent = hasGate ? `THR ${Math.round(obj.gate.thr)} dB` : '—';
+    const gBar = $('.sm-g-bar i', gBlk);
+    if (gBar && !gOn) gBar.style.width = '0%';
+  }
+
+  // 3) PEQ
+  const eBlk = $('.b-peq', box);
+  if (eBlk) {
+    const eqOn = !!(obj.eq && obj.eq.on);
+    const hasHpf = isCh && !isAux;
+    eBlk.classList.toggle('on', eqOn);
+    eBlk.classList.toggle('bypass', !eqOn && !(hasHpf && obj.lc));
+    const eSt = $('.sm-e-st', eBlk);
+    if (eSt) {
+      eSt.textContent = eqOn ? ((caps.eqBands >= 6) ? '6B IN' : 'IN') : 'OFF';
+      eSt.className = 'sm-st sm-e-st' + (eqOn ? ' on-cy' : '');
+    }
+    const paths = buildMiniEqSvgPaths(obj.eq, hasHpf && obj.lc, obj.lcFreq || 80);
+    const lEl = $('.sm-eq-line', eBlk);
+    const fEl = $('.sm-eq-fill', eBlk);
+    if (lEl) lEl.setAttribute('d', paths.line);
+    if (fEl) fEl.setAttribute('d', paths.fill);
+  }
+
+  // 4) COMP / DYNAMICS
+  const cBlk = $('.b-comp', box);
+  if (cBlk) {
+    const hasComp = !!caps.comp && !!obj.comp;
+    cBlk.classList.toggle('na', !hasComp);
+    const cOn = hasComp && !!obj.comp.on;
+    const isLim = hasComp && obj.comp.mode === 'LIMITER';
+    cBlk.classList.toggle('on', cOn && !isLim);
+    cBlk.classList.toggle('lim', cOn && isLim);
+    const cSt = $('.sm-c-st', cBlk);
+    if (cSt) {
+      cSt.textContent = !hasComp ? '—' : (cOn ? (isLim ? 'LIM' : 'ON') : 'OFF');
+      cSt.className = 'sm-st sm-c-st' + (cOn ? (isLim ? ' on-am' : ' on-cy') : '');
+    }
+    const cSub = $('.sm-c-sub', cBlk);
+    if (cSub) {
+      cSub.textContent = hasComp
+        ? `${Math.round(obj.comp.thr)}dB · ${isLim ? '∞:1' : (Number(obj.comp.ratio || 3).toFixed(1) + ':1')}`
+        : '—';
+    }
+    const cBar = $('.sm-c-bar i', cBlk);
+    if (cBar && !cOn) cBar.style.width = '0%';
+  }
+
+  // 5) PAN & SENDS
+  const sBlk = $('.b-sends', box);
+  if (sBlk) {
+    const panBox = $('.sm-pan', sBlk);
+    const panDot = $('.sm-pan-dot', sBlk);
+    const panTxt = $('.sm-pan-txt', sBlk);
+    const pv = Math.round(clamp(Number(obj.pan) || 0, -100, 100));
+    if (panBox && panDot) {
+      panBox.classList.toggle('pan-c', Math.abs(pv) <= 2);
+      panDot.style.left = clamp((pv + 100) / 2, 8, 92).toFixed(1) + '%';
+    }
+    if (panTxt) panTxt.textContent = Math.abs(pv) <= 2 ? 'C' : (pv < 0 ? ('L' + Math.abs(pv)) : ('R' + pv));
+    const barsWrap = $('.sm-sends-bars', sBlk);
+    if (barsWrap) {
+      const hasSends = !!caps.sends && obj.sends;
+      barsWrap.style.visibility = hasSends ? 'visible' : 'hidden';
+      if (hasSends) {
+        const busArr = obj.sends.bus || [];
+        const fxArr = obj.sends.fx || [];
+        for (let k = 0; k < 10; k++) {
+          const cell = barsWrap.children[k];
+          if (!cell) continue;
+          const sd = k < 6 ? busArr[k] : (caps.sendsFx ? fxArr[k - 6] : null);
+          const fill = cell.firstElementChild;
+          if (!fill) continue;
+          if (!sd || (!sd.on && sd.tap !== 'SUBGRP') || sd.db <= -95) {
+            fill.style.height = '0%';
+          } else {
+            const pct = sd.tap === 'SUBGRP' ? 78 : clamp(dbToT(sd.db) * 100, 8, 100);
+            fill.style.height = pct.toFixed(0) + '%';
+          }
+        }
+      }
+    }
+  }
+}
+
 function renderStrips() {
   const selT = getSelTarget();
   const selFid = selT.kind === 'main' ? 'main' : (selT.kind + ':' + selT.idx);
@@ -1696,6 +1980,9 @@ function renderStrips() {
       if (dcaEl) { dcaEl.classList.remove('on', 'act'); }
       if (mgEl) { mgEl.classList.remove('on', 'act'); }
     }
+    if (S.view === 'mixer' || app.classList.contains('is-mixer-view')) {
+      renderMixerStripDsp(el, meta);
+    }
   });
 }
 
@@ -1842,11 +2129,15 @@ NG.renderControls = function() {
     : `${c.icon ? c.icon + ' ' : ''}${tgtCode}`;
   $('#nameIn').value !== c.name && document.activeElement !== $('#nameIn') && ($('#nameIn').value = c.name || '');
 
-  // Sol üst menüde sadece seçili şeridin XR18'de sahip olduğu bloklar görünür (olmayanlar tamamen gizlenir)
+  // Sol üst menüde sadece seçili şeridin sahip olduğu bloklar görünür (olmayanlar tamamen gizlenir)
   $$('#railTop .rb[data-view]').forEach(b => {
     const vw = b.dataset.view;
+    if (vw === 'mixer') {
+      b.classList.remove('dis');
+      return;
+    }
     b.classList.toggle('dis', caps[vw] === false);
-    if (vw === 'preamp') b.textContent = caps.isOutput ? 'CONFIG' : 'PREAMP';
+    if (vw === 'preamp') b.textContent = tgtCode;
   });
   const ovT = $('#ovTitle');
   if (ovT && S.view === 'preamp') {
@@ -2302,25 +2593,29 @@ function updateCopyPasteBar() {
 }
 
 function setView(v) {
+  if (v === 'overview' || v === 'fader' || v === 'fader-mini') v = 'mixer';
   if (NG.Access && !NG.Access.canDsp()) v = 'kiosk';
   if (v !== 'grpedit') S.grpEdit = null;
   S.view = v;
   closeCprModal();
+  const isMixerView = (v === 'mixer');
   // Başka ekrana geçince PEQ tam ekran büyütmesini otomatik kapat
-  if (v !== 'peq') {
-    const center = $('#center');
-    if (center && center.classList.contains('nobank')) {
-      center.classList.remove('nobank');
-      const expBtn = $('#peqExpandBtn');
-      if (expBtn) { expBtn.classList.remove('on'); expBtn.textContent = '⤢ GENİŞ'; }
-    }
+  const centerEl = $('#center');
+  if (v !== 'peq' && centerEl && centerEl.classList.contains('nobank')) {
+    centerEl.classList.remove('nobank');
+    const expBtn = $('#peqExpandBtn');
+    if (expBtn) { expBtn.classList.remove('on'); expBtn.textContent = '⤢ GENİŞ'; }
   }
-  $$('#panel .view').forEach(el => el.classList.toggle('on', el.id === 'v-' + v));
+  $$('#panel .view').forEach(el => el.classList.toggle('on', !isMixerView && el.id === 'v-' + v));
   $$('#railTop .rb').forEach(b => b.classList.toggle('on', b.dataset.view === v));
-  $('#center').classList.toggle('detail', v !== 'overview' && v !== 'kiosk');
-  app.classList.toggle('detail', v !== 'overview' && v !== 'kiosk');
+  if (centerEl) {
+    centerEl.classList.toggle('mixer-view', isMixerView);
+    centerEl.classList.toggle('detail', !isMixerView && v !== 'kiosk');
+  }
+  app.classList.toggle('is-mixer-view', isMixerView);
+  app.classList.toggle('detail', !isMixerView && v !== 'kiosk');
   const ovT = $('#ovTitle');
-  if (ovT) {
+  if (ovT && !isMixerView) {
     if (v === 'grpedit' && S.grpEdit) {
       ovT.textContent = S.grpEdit.kind === 'mg'
         ? `MUTE GROUP ${S.grpEdit.idx + 1} · HIZLI KANAL ATAMA`
@@ -2341,6 +2636,14 @@ function setView(v) {
   if (v === 'peq') layoutPeq();
 }
 NG.setView = setView;
+
+NG.applyProcViewPrefs = function(opts = {}) {
+  if (S.view !== 'kiosk' && (opts.applyStartView || S.view === 'overview')) {
+    setView('mixer');
+  } else {
+    renderStrips();
+  }
+};
 
 NG.setScreen = function(s) {
   if (NG.Access && s !== 'access' && !NG.Access.canScreen(s)) {
@@ -3603,15 +3906,17 @@ function tick(now) {
       const c = S.ch[meta.chIdx];
       $('.fill', el).style.setProperty('--lv', (c._lv * 96).toFixed(1) + '%');
       // 12 dB ölçekli kompresör GR göstergesi
-      $('.gr u', el).style.height = c.comp.on ? clamp(c._gr / 12, 0, 1) * 100 + '%' : '0';
+      const grPct = c.comp.on ? clamp(c._gr / 12, 0, 1) * 100 : 0;
+      $('.gr u', el).style.height = grPct + '%';
       // Gate aç-kapa perde efekti (G harfi üstte, kutu içinde kırmızı dolgu)
+      const gClosePct = (c.gate.on && meta.chIdx < 16) ? (clamp(1 - c._open, 0, 1) * 100) : 0;
       const s = $('.gsq s', el);
-      if (s) {
-        if (c.gate.on && meta.chIdx < 16) {
-          s.style.height = (clamp(1 - c._open, 0, 1) * 100) + '%';
-        } else {
-          s.style.height = '0';
-        }
+      if (s) s.style.height = gClosePct + '%';
+      if (S.view === 'mixer') {
+        const mgb = $('.sm-g-bar i', el);
+        if (mgb) mgb.style.width = gClosePct.toFixed(0) + '%';
+        const mcb = $('.sm-c-bar i', el);
+        if (mcb) mcb.style.width = grPct.toFixed(0) + '%';
       }
     } else if (isLiveUdp && lm) {
       let lv = 0, outGr = 0;
@@ -3839,9 +4144,19 @@ function tick(now) {
 function wireNav() {
   $$('#railTop .rb[data-view], #railBot .rb[data-view]').forEach(b => {
     b.onclick = () => {
+      const vw = b.dataset.view;
+      if (vw === 'mixer') {
+        setView('mixer');
+        return;
+      }
+      if (S.view === vw && !app.classList.contains('is-phone')) {
+        // Aktif DSP butonuna ikinci kez dokununca birleşik MIXER görünümüne dön
+        setView('mixer');
+        return;
+      }
       const caps = NG.getTargetCaps(getSelTarget());
-      if (caps[b.dataset.view] === false) return;
-      setView(b.dataset.view);
+      if (caps[vw] === false) return;
+      setView(vw);
     };
   });
   $$('#tabs .tab').forEach(b => b.onclick = () => NG.setScreen(b.dataset.screen));
@@ -4020,8 +4335,8 @@ buildStatic();
 NG.buildStrips();
 wireControls();
 wireNav();
-const ammBtn = $('[data-view="automix"]', $('#railTop')) || $('#btnAutomix');
-if (ammBtn) ammBtn.onclick = () => setView('automix');
+const ammBtn = $('#btnAutomix');
+if (ammBtn) ammBtn.onclick = () => setView(S.view === 'automix' ? 'mixer' : 'automix');
 const libRailBtn = $('#btnRailLib');
 if (libRailBtn) {
   libRailBtn.onclick = () => {
@@ -4032,7 +4347,7 @@ if (libRailBtn) {
 }
 wireModal();
 updateTopMixerChip();
-NG.renderAll();
+setView('mixer');
 requestAnimationFrame(tick);
 
 /* ---------------- Automix (16-CH Gain Sharing · X / Y) ---------------- */

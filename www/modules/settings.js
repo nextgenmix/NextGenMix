@@ -175,7 +175,9 @@
       keepAwake: sys.keepAwake,
       fineFader: sys.fineFader,
       dblTapZero: sys.dblTapZero,
-      layoutMode: sys.layoutMode || "auto"
+      layoutMode: sys.layoutMode || "auto",
+      procStartView: sys.procStartView || "mixer",
+      hideChView: Boolean(sys.hideChView)
     });
   }
 
@@ -219,6 +221,8 @@
       fineFader: Boolean(savedSys.fineFader),
       dblTapZero: savedSys.dblTapZero !== false,
       layoutMode: ["auto", "tablet", "phone"].includes(savedSys.layoutMode) ? savedSys.layoutMode : "auto",
+      procStartView: (savedSys.procStartView === "overview") ? "overview" : ((savedSys.procStartView === "mixer" || savedSys.procStartView === "fader" || savedSys.procStartView === "fader-mini") ? "mixer" : "mixer"),
+      hideChView: Boolean(savedSys.hideChView),
       firmware: "NG OS 1.0"
     },
     access: {
@@ -395,11 +399,11 @@
       NG.G.sendsFdr = false;
     }
 
-    // DSP yetkisi kapalıysa Kiosk panelini aç; açıldıysa overview'a dön
+    // DSP yetkisi kapalıysa Kiosk panelini aç; açıldıysa MIXER görünümüne dön
     if (!allowDsp && S.view !== "kiosk") {
       if (typeof NG.setView === "function") NG.setView("kiosk");
     } else if (allowDsp && S.view === "kiosk") {
-      if (typeof NG.setView === "function") NG.setView("overview");
+      if (typeof NG.setView === "function") NG.setView("mixer");
     }
 
     // Görünür kanalları tazele
@@ -2280,9 +2284,12 @@
     });
     obs.observe(app, { attributes: true, attributeFilter: ["data-screen"] });
 
-    // Başlangıçta yetki politikasını DOM'a uygula
+    // Başlangıçta yetki politikasını ve Processing başlangıç görünümünü uygula
     setTimeout(() => {
       applyDomPolicy();
+      if (typeof NG.applyProcViewPrefs === "function") {
+        NG.applyProcViewPrefs({ applyStartView: true });
+      }
       if (app.dataset.screen === "setup" || app.dataset.screen === "settings") {
         renderSettingsScreen();
       }

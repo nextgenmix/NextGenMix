@@ -180,7 +180,7 @@ NG.mkCh = function(i, o = {}) {
   const auxName = monoN === 16 ? 'AUX IN' : ('AUX ' + (i - monoN + 1));
   const ch = {
     kind: 'ch', idx: i,
-    name: isAux ? auxName : ('CH' + String(i + 1).padStart(2, '0')), icon: '', color: null, db: 0, mute: false, pafl: false, lrAssign: true,
+    name: isAux ? auxName : ('CH' + (i + 1)), icon: '', color: null, db: 0, mute: false, pafl: false, lrAssign: true,
     mg: Array(mgN).fill(0), dca: Array(dcaN).fill(0), pan: 0, gain: 22 + (i % 5) * 2, trim: 0,
     v48: false, phase: false, lc: !isAux, lcFreq: 100, src: 'LOCAL XLR', link: false,
     auxIn: isAux, usbStereo: isAux && monoN === 16,
@@ -205,7 +205,7 @@ NG.mkCh = function(i, o = {}) {
 };
 
 NG.S = {
-  scale: 1, sel: 0, selTarget: { kind: 'ch', idx: 0 }, bank: 0, view: 'overview', page: { preamp: 0, comp: 0 }, screen: 'processing',
+  scale: 1, sel: 0, selTarget: { kind: 'ch', idx: 0 }, bank: 0, view: 'mixer', page: { preamp: 0, comp: 0 }, screen: 'processing',
   layer: 'inputs', // 'inputs' | 'mix' | 'fx' | 'mg' | 'dca' | 'c1' | 'c2' | 'c3'
   buses: Array.from({ length: 6 }, (_, i) => NG.mkBus(i)),
   fxRets: Array.from({ length: 4 }, (_, i) => NG.mkFxRet(i)),
@@ -323,7 +323,7 @@ NG.chCode = i => {
     if (caps.id === 'qu24') return 'ST' + (i - caps.monoCh + 1);
     return caps.monoCh === 16 ? 'AUX IN' : ('AUX ' + (i - caps.monoCh + 1));
   }
-  return 'CH' + String(i + 1).padStart(2, '0');
+  return 'CH' + (i + 1);
 };
 NG.getTargetCode = function(t) {
   const tgt = t || NG.S.selTarget || { kind: 'ch', idx: NG.S.sel };

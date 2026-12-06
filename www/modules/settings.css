@@ -337,25 +337,26 @@
   color: var(--gr);
 }
 
-.st-sys-rows { display: flex; flex-direction: column; gap: 5px; flex: 1; justify-content: space-between; }
+.st-sys-rows { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; overflow-y: auto; justify-content: flex-start; padding-right: 1px; }
 .st-sys-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  padding: 5px 8px;
+  padding: 4px 7px;
   border-radius: 5px;
   background: #060b11;
   border: 1px solid #1b2c3f;
-  font-size: 8.5px;
+  font-size: 8.3px;
   font-weight: 800;
   color: #d6e4f2;
+  flex-shrink: 0;
 }
 .st-sys-row span { flex: 1; min-width: 0; }
 .st-sys-row button {
-  height: 27px;
-  min-width: 78px;
-  padding: 0 10px;
+  height: 24px;
+  min-width: 74px;
+  padding: 0 8px;
   flex-shrink: 0;
   border-radius: 4px;
   background: #0d1a28;

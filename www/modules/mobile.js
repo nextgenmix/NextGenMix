@@ -237,7 +237,12 @@ NG.Mobile = {
   getPage: () => phonePage,
   setPane(next) {
     phonePane = next === 'dsp' ? 'dsp' : 'faders';
-    if (phonePane === 'dsp') phonePage = 1;
+    if (phonePane === 'dsp') {
+      phonePage = 1;
+      if (NG.S && (NG.S.view === 'mixer' || NG.S.view === 'overview' || NG.S.view === 'fader') && typeof NG.setView === 'function') {
+        NG.setView('preamp');
+      }
+    }
     syncPhoneUi();
     if (phonePane === 'dsp') {
       requestAnimationFrame(() => {

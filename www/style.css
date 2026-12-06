@@ -3420,3 +3420,349 @@ svg{display:block}
   .scpk-busgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .scpk-bus { height: 30px; }
 }
+
+/* =========================================================
+   v78 · MIXER VIEW (BİRLEŞİK KONSOL ŞERİDİ · SABİT FADER BOYU)
+   ========================================================= */
+#railTop .rb {
+  min-height: 20px;
+  max-height: 28px;
+}
+#railTop #btnRailMixer {
+  border-color: #274863;
+  color: #8fd9ff;
+}
+#app.is-phone #btnRailMixer {
+  display: none !important;
+}
+#railTop #btnRailMixer.on {
+  background: linear-gradient(180deg, #167a4b 0%, #0d4f30 100%);
+  border-color: #48f092;
+  color: #f0fff6;
+  box-shadow: 0 0 10px rgba(46, 230, 115, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+/* MIXER görünümünde #panel kapanır, #bank tüm yüksekliği alır;
+   her .strip'in üstündeki .st-mixer tam olarak #panel kadar (%51) yer kaplar,
+   böylece alt fader bankası (MUTE / isim / 0 dB çizgisi / PAFL) 1 px bile oynamaz! */
+#app.is-mixer-view:not(.is-phone) #center {
+  gap: 0;
+}
+#app.is-mixer-view:not(.is-phone) #panel {
+  display: none !important;
+}
+#app.is-mixer-view:not(.is-phone) #bank {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+}
+#app.is-mixer-view:not(.is-phone) .strip {
+  padding: 3px 3px 4px;
+  gap: 2px;
+}
+#app.is-mixer-view:not(.is-phone) .strip .sname,
+#app.is-mixer-view:not(.is-phone) .strip .chid {
+  cursor: pointer;
+}
+#app.is-mixer-view:not(.is-phone) .strip .sname:hover {
+  border-color: var(--cy);
+  color: #fff;
+}
+
+.st-mixer {
+  display: none;
+  flex: 0 0 calc(51% + 12px);
+  min-height: 325px;
+  max-height: 465px;
+  flex-direction: column;
+  gap: 3px;
+  padding: 2px 1px 4px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid #1e3146;
+  min-width: 0;
+  overflow: hidden;
+}
+#app.is-mixer-view:not(.is-phone) .st-mixer {
+  display: flex;
+}
+
+/* 5 Dikey Sinyal Akışı Kartı (PREAMP · GATE · PEQ · COMP · PAN/SENDS) */
+.sm-blk {
+  border-radius: 5px;
+  background: linear-gradient(180deg, #0b131e 0%, #070c14 100%);
+  border: 1px solid #1b2d40;
+  padding: 3px 4px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2px;
+  cursor: pointer;
+  min-width: 0;
+  min-height: 0;
+  transition: border-color 0.12s, box-shadow 0.12s, background 0.12s;
+}
+.sm-blk:hover {
+  border-color: var(--cy);
+  background: linear-gradient(180deg, #101d2e 0%, #09121e 100%);
+  box-shadow: 0 0 8px rgba(30, 200, 255, 0.22);
+}
+.sm-blk.na {
+  opacity: 0.26;
+  pointer-events: none;
+}
+.sm-blk.b-pre   { flex: 0.92 1 0; border-top: 2px solid #2b4a68; }
+.sm-blk.b-gate  { flex: 0.78 1 0; border-top: 2px solid #1c4a32; }
+.sm-blk.b-peq   { flex: 1.55 1 0; border-top: 2px solid #1c4d66; }
+.sm-blk.b-comp  { flex: 0.85 1 0; border-top: 2px solid #1c4d66; }
+.sm-blk.b-sends { flex: 1.05 1 0; border-top: 2px solid #4d3716; }
+
+.sm-blk.b-gate.on  { border-top-color: var(--gr); }
+.sm-blk.b-gate.duck { border-top-color: var(--am); }
+.sm-blk.b-peq.on   { border-top-color: var(--cy); }
+.sm-blk.b-comp.on  { border-top-color: var(--cy); }
+.sm-blk.b-comp.lim { border-top-color: var(--am); }
+
+.sm-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  line-height: 1;
+}
+.sm-hd b {
+  font-size: 7.4px;
+  font-weight: 900;
+  letter-spacing: 0.35px;
+  color: #7c96b0;
+}
+.sm-blk.b-pre .sm-hd b.sm-chcode {
+  font-family: var(--mono);
+  font-size: 8.8px;
+  font-weight: 900;
+  letter-spacing: 0.25px;
+  color: var(--sc, var(--cy));
+  text-shadow: 0 0 8px rgba(30, 200, 255, 0.22);
+}
+.sm-hd em {
+  font-style: normal;
+  font-family: var(--mono);
+  font-size: 7.8px;
+  font-weight: 900;
+  color: #dce9f7;
+  white-space: nowrap;
+}
+.sm-st {
+  font-family: var(--mono);
+  font-size: 6.8px;
+  font-weight: 900;
+  padding: 1px 3px;
+  border-radius: 3px;
+  background: #0d1724;
+  border: 1px solid #203347;
+  color: #637c96;
+  line-height: 1.1;
+}
+.sm-st.on-gr { background: #0a331c; border-color: #2ee673; color: #8dffb4; }
+.sm-st.on-cy { background: #082b3e; border-color: #1ec8ff; color: #9ceeff; }
+.sm-st.on-am { background: #362006; border-color: #ff9f1c; color: #ffd48a; }
+.sm-st.on-rd { background: #471117; border-color: #ff5460; color: #ffc5ca; }
+
+/* PREAMP satırı: Gain + 48V / Ø / HPF pilleri */
+.sm-pre-pills {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+}
+.sm-p {
+  height: 14px;
+  border-radius: 3px;
+  background: #081019;
+  border: 1px solid #1b2c3e;
+  color: #566e85;
+  font-family: var(--mono);
+  font-size: 6.8px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.sm-p.p48.on  { background: #52141a; border-color: #ff5460; color: #ffd7da; }
+.sm-p.ppol.on { background: #3b2407; border-color: #ff9f1c; color: #ffda99; }
+.sm-p.phpf.on { background: #082b3f; border-color: #35c8ff; color: #b5f2ff; }
+.sm-p.na      { opacity: 0.22; }
+
+/* GATE & COMP canlı mini bar + bilgi satırı */
+.sm-sub {
+  font-family: var(--mono);
+  font-size: 7.4px;
+  font-weight: 800;
+  color: #9cb4cb;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.1;
+}
+.sm-bar {
+  position: relative;
+  height: 5px;
+  border-radius: 3px;
+  background: #04080e;
+  border: 1px solid #172738;
+  overflow: hidden;
+}
+.sm-bar i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 0%;
+  border-radius: 2px;
+  transition: width 0.06s linear;
+}
+.sm-g-bar i { background: linear-gradient(90deg, #ff5460, #ff9f1c); }
+.sm-c-bar i { right: 0; left: auto; background: linear-gradient(270deg, #ff9f1c, #ff3b47); }
+
+/* PEQ büyük canlı SVG grafik */
+.sm-eq-wrap {
+  flex: 1;
+  min-height: 0;
+  border-radius: 4px;
+  background: #04090f;
+  border: 1px solid #152638;
+  overflow: hidden;
+}
+.sm-blk.b-peq.bypass .sm-eq-wrap {
+  opacity: 0.38;
+}
+.sm-eq {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* PAN & SENDS bloğu */
+.sm-pan-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.sm-pan {
+  position: relative;
+  flex: 1;
+  height: 7px;
+  border-radius: 4px;
+  background: #04080e;
+  border: 1px solid #1a2d40;
+}
+.sm-pan::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 1px;
+  bottom: 1px;
+  width: 1px;
+  background: #2f4b66;
+  transform: translateX(-50%);
+}
+.sm-pan-dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--cy);
+  box-shadow: 0 0 4px rgba(30, 200, 255, 0.75);
+  transform: translate(-50%, -50%);
+}
+.sm-pan.pan-c .sm-pan-dot {
+  background: #7c95ad;
+  box-shadow: none;
+}
+.sm-pan-txt {
+  font-family: var(--mono);
+  font-size: 7px;
+  font-weight: 900;
+  color: #a9c1d9;
+  min-width: 18px;
+  text-align: right;
+}
+.sm-sends-bars {
+  flex: 1;
+  min-height: 18px;
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 1.5px;
+  align-items: end;
+  padding: 2px 2px 1px;
+  border-radius: 3px;
+  background: #04090f;
+  border: 1px solid #152536;
+}
+.sm-sb {
+  position: relative;
+  height: 100%;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 1.5px;
+  overflow: hidden;
+}
+.sm-sb i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0%;
+  border-radius: 1px;
+  background: #ff9f1c;
+}
+.sm-sb.fx i {
+  background: #c97aff;
+}
+
+/* DCA / FX SEND gibi DSP'siz şeritler için aynı yükseklikte hizalı bilgi alanı */
+.st-mixer-meta {
+  flex: 1;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #0b131e 0%, #070b12 100%);
+  border: 1px dashed #21364c;
+  padding: 8px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+}
+.st-mixer-meta b {
+  font-size: 9px;
+  font-weight: 900;
+  color: var(--sc, var(--cy));
+  letter-spacing: 0.3px;
+}
+.st-mixer-meta small {
+  font-size: 7.6px;
+  font-weight: 800;
+  color: #88a2bc;
+  line-height: 1.25;
+}
+.st-mixer-meta .sm-meta-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px;
+  max-height: 140px;
+  overflow: hidden;
+}
+.st-mixer-meta .sm-meta-chips span {
+  font-family: var(--mono);
+  font-size: 7px;
+  font-weight: 900;
+  padding: 1px 3px;
+  border-radius: 3px;
+  background: #102030;
+  border: 1px solid #26435e;
+  color: #cfe6fc;
+}
