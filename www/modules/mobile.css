@@ -604,6 +604,44 @@
   overflow-y: auto !important;
   overflow-x: hidden !important;
   gap: 5px !important;
+  padding-bottom: 16px !important;
+  touch-action: pan-y !important;
+  -webkit-overflow-scrolling: touch !important;
+}
+#app.is-phone .rt-io-shell {
+  flex: none !important;
+  height: auto !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+}
+#app.is-phone .rt-qu-inhead {
+  flex-wrap: wrap !important;
+  gap: 5px !important;
+}
+#app.is-phone .rt-qu-mx-scroll {
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  touch-action: pan-x pan-y !important;
+}
+#app.is-phone .rt-qu-mx {
+  min-width: 680px !important;
+  grid-template-rows: 32px repeat(3, 34px) !important;
+}
+#app.is-phone .rt-dl-wrap {
+  flex: none !important;
+  overflow-x: auto !important;
+  overflow-y: visible !important;
+  touch-action: pan-x pan-y !important;
+}
+#app.is-phone .rt-dl-mx {
+  min-width: 680px !important;
+}
+#app.is-phone .rt-qu-rearouts {
+  grid-template-columns: 1fr !important;
+  gap: 6px !important;
+}
+#app.is-phone .rt-qu-rearpills {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
 }
 #app.is-phone .rt-card {
   flex: none !important;
@@ -932,6 +970,9 @@
   overflow-y: auto !important;
   overflow-x: hidden !important;
   gap: 6px !important;
+  padding-bottom: 18px !important;
+  touch-action: pan-y !important;
+  -webkit-overflow-scrolling: touch !important;
 }
 #app.is-phone .sc-col-left,
 #app.is-phone .sc-col-right {
@@ -1075,10 +1116,12 @@
 }
 #app.is-phone .tl-center {
   left: 66px !important;
-  padding: 0 !important;
+  padding: 0 0 18px 0 !important;
   overflow-y: auto !important;
   overflow-x: hidden !important;
   gap: 6px !important;
+  touch-action: pan-y !important;
+  -webkit-overflow-scrolling: touch !important;
 }
 #app.is-phone #toolsScreen .tl-card {
   flex: none !important;
@@ -1141,9 +1184,11 @@
 }
 #app.is-phone #settingsScreen .st-center {
   left: 66px !important;
-  padding: 5px !important;
+  padding: 5px 5px 18px 5px !important;
   overflow-y: auto !important;
   overflow-x: hidden !important;
+  touch-action: pan-y !important;
+  -webkit-overflow-scrolling: touch !important;
 }
 #app.is-phone #settingsScreen .st-sys-wrap,
 #app.is-phone #settingsScreen .st-net-wrap,

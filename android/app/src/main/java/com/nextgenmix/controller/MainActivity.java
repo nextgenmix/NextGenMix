@@ -72,6 +72,8 @@ public class MainActivity extends BridgeActivity {
         // Keep tablet/phone screen awake & edge-to-edge immersive fullscreen during live mixing
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         enableImmersiveFullscreen();
+        getWindow().getDecorView().post(this::enableImmersiveFullscreen);
+        getWindow().getDecorView().postDelayed(this::enableImmersiveFullscreen, 250);
 
         sendExecutor = Executors.newSingleThreadExecutor();
         tcpSendExecutor = Executors.newSingleThreadExecutor();
@@ -90,6 +92,7 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         enableImmersiveFullscreen();
+        getWindow().getDecorView().post(this::enableImmersiveFullscreen);
         acquireWifiLocks();
         final WebView wv = appWebView;
         if (wv != null) {

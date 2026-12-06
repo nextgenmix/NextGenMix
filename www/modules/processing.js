@@ -13,8 +13,8 @@ const app = $('#app');
 
 function fit() {
   S.scale = 1;
-  app.style.width = '100%';
-  app.style.height = '100%';
+  app.style.width = '';
+  app.style.height = '';
   app.style.transform = 'none';
 }
 addEventListener('resize', () => { fit(); if (S.view === 'peq') layoutPeq(); });

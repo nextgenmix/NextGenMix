@@ -11,6 +11,7 @@
   },
   "plugins": {
     "StatusBar": {
+      "overlaysWebView": true,
       "style": "DARK",
       "backgroundColor": "#05080b"
     }
