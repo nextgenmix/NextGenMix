@@ -966,11 +966,14 @@ function renderModal() {
 
         <!-- SAĞ: ÖNİZLEME, SAHA İPUCU, BLOK TİKLERİ, KAYDET & UYGULA -->
         <div class="cl-right">
-          ${ui.saveFormOpen ? `
+          ${ui.saveFormOpen ? (() => {
+            const chk = checkChannelSaveAllowed(ui.targetCh);
+            return `
             <div class="cl-save-box">
               <div class="cl-sb-title">💾 ${tgtCode} (${esc(tgtCh.name)}) KANALINI KÜTÜPHANEYE KAYDET</div>
               <div class="cl-sb-sub">Bu kanalın HPF, 4-Bant PEQ, Gate, Comp ve FX Send ayarları tek pakette saklanır.</div>
-              <label>PRESET ADI:<input type="text" id="clSaveName" maxlength="32" value="${esc(tgtCh.name)} Sahne Ayarım"></label>
+              ${!chk.ok ? `<div class="cl-warn-bar"><span>⚠ ${esc(chk.reason)}</span></div>` : ''}
+              <label>PRESET ADI:<input type="text" id="clSaveName" maxlength="32" value="${esc(tgtCh.name)} Sahne Ayarım" ${!chk.ok ? 'disabled' : ''}></label>
               <div class="cl-sb-lbl">KATEGORİ SEÇ:</div>
               <div class="cl-save-cats">
                 ${SAVE_CATS.map(c => `
@@ -978,14 +981,14 @@ function renderModal() {
                 `).join('')}
               </div>
               <label>💡 SAHA / MİKROFON NOTU (İSTEĞE BAĞLI):
-                <textarea id="clSaveTip" rows="3" placeholder="Örn: Ahmet'in bağlaması · Fishman manyetik · 1.2 kHz ötme yapıyor · FX1 Hall -12 dB"></textarea>
+                <textarea id="clSaveTip" rows="3" placeholder="Örn: Ahmet'in bağlaması · Fishman manyetik · 1.2 kHz ötme yapıyor · FX1 Hall -12 dB" ${!chk.ok ? 'disabled' : ''}></textarea>
               </label>
               <div class="cl-sb-acts">
-                <button type="button" class="cl-btn green" id="clSaveConfirm">✓ KÜTÜPHANEYE KAYDET</button>
+                <button type="button" class="cl-btn green" id="clSaveConfirm" ${!chk.ok ? 'disabled' : ''}>✓ KÜTÜPHANEYE KAYDET</button>
                 <button type="button" class="cl-btn" id="clSaveCancel">✕ İPTAL</button>
               </div>
-            </div>
-          ` : (sel ? `
+            </div>`;
+          })() : (sel ? `
             <div class="cl-prev-head" style="--ic:${sel.color || '#1ec8ff'}">
               <span class="cl-prev-ico">${sel.icon || '🎛'}</span>
               <div class="cl-prev-t">
@@ -1204,11 +1207,12 @@ function renderModal() {
     const cat = ui.saveCat || 'Benim Kayıtlarım';
     const tip = (host.querySelector('#clSaveTip')?.value || '').trim();
     const rec = saveChannelAsPreset(ui.targetCh, nm, cat, tip);
+    if (!rec) { renderModal(); return; }
     ui.saveFormOpen = false;
     ui.mode = 'channel';
     ui.source = 'all';
     ui.cat = 'ALL';
-    if (rec) ui.selId = rec.id;
+    ui.selId = rec.id;
     renderModal();
   };
 
@@ -1243,10 +1247,61 @@ function renderModal() {
   };
 }
 
+function buildChannelDspSignature(chLike) {
+  if (!chLike) return '';
+  const bands = (chLike.eq && Array.isArray(chLike.eq.bands))
+    ? chLike.eq.bands.map(b => `${b.on ? 1 : 0}:${Math.round(b.f || 0)}:${Math.round((b.g || 0) * 10)}:${Math.round((b.q || 1.4) * 10)}:${b.shape || 'bell'}`).join(',')
+    : '';
+  const g = chLike.gate || {};
+  const p = chLike.comp || {};
+  const fxS = (chLike.sends && Array.isArray(chLike.sends.fx))
+    ? chLike.sends.fx.map(s => (s && s.on && s.db > -95) ? Math.round(s.db) : -100).join(',')
+    : '';
+  return [
+    chLike.lc ? Math.round(chLike.lcFreq || 80) : 0,
+    chLike.phase ? 1 : 0,
+    (chLike.eq && chLike.eq.on === false) ? 'EQ0' : bands,
+    g.on ? `G1:${g.mode || 'GATE'}:${Math.round(g.thr || -46)}:${Math.round(g.range || 24)}:${Math.round(g.att || 4)}:${Math.round(g.hold || 110)}:${Math.round(g.rel || 280)}` : 'G0',
+    p.on ? `C1:${p.mode || 'COMP'}:${Math.round(p.thr || -18)}:${Math.round((p.ratio || 3) * 10)}:${Math.round((p.makeup || 0) * 10)}:${Math.round(p.att || 10)}:${Math.round(p.rel || 120)}` : 'C0',
+    fxS
+  ].join('|');
+}
+
+function isChannelDspDefault(c) {
+  if (!c) return true;
+  const hasEqMove = !!(c.eq && c.eq.on !== false && Array.isArray(c.eq.bands) && c.eq.bands.some(b => b.on !== false && Math.abs(b.g || 0) >= 0.3));
+  const hasGate = !!(c.gate && c.gate.on);
+  const hasComp = !!(c.comp && c.comp.on);
+  const hasPhase = !!c.phase;
+  const hasCustomHpf = !!(c.lc && Math.abs((c.lcFreq || 80) - 80) >= 5);
+  const hasFxSend = !!(c.sends && Array.isArray(c.sends.fx) && c.sends.fx.some(s => s && s.on && typeof s.db === 'number' && s.db > -90));
+  return !(hasEqMove || hasGate || hasComp || hasPhase || hasCustomHpf || hasFxSend);
+}
+
+function checkChannelSaveAllowed(chIdx) {
+  const S = NG.S;
+  const c = S && S.ch && S.ch[chIdx];
+  if (!c) return { ok: false, reason: 'Geçerli kanal bulunamadı.' };
+  if (isChannelDspDefault(c)) {
+    return { ok: false, reason: 'Bu kanal hâlâ varsayılan (boş/düz) ayarlarda — kaydetmek için önce EQ, Gate, Comp, HPF veya FX ayarı yapın.' };
+  }
+  const sig = buildChannelDspSignature(c);
+  const dup = userPresets.find(p => buildChannelDspSignature(p.fullCh || p.data) === sig);
+  if (dup) {
+    return { ok: false, reason: `Bu kanal ayarlarının aynısı zaten "${dup.name}" adıyla kayıtlı!` };
+  }
+  return { ok: true, reason: '' };
+}
+
 function saveChannelAsPreset(chIdx, name, cat, tip) {
   const S = NG.S;
   const c = S && S.ch && S.ch[chIdx];
   if (!c) return null;
+  const chk = checkChannelSaveAllowed(chIdx);
+  if (!chk.ok) {
+    if (typeof NG.showToast === 'function') NG.showToast(`⚠ ${chk.reason}`);
+    return null;
+  }
   const id = 'U-' + Date.now().toString(36).toUpperCase().slice(-5);
   const rec = {
     id,
@@ -1258,7 +1313,7 @@ function saveChannelAsPreset(chIdx, name, cat, tip) {
     icon: c.icon || '⭐',
     color: c.color || '#1ec8ff',
     phantomWarn: !!c.v48,
-    tip: tip || `${NG.chCode(chIdx)} kanalından kaydedildi.`,
+    tip: String(tip || `${NG.chCode(chIdx)} kanalından kaydedildi.`).slice(0, 260),
     time: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
     fullCh: deepClone(c)
   };
@@ -1300,21 +1355,66 @@ function exportLibraryJson(selectedIds) {
   return list.length;
 }
 
+function sanitizeChannelPayload(obj) {
+  if (!obj || typeof obj !== 'object') return;
+  if ('lcFreq' in obj) obj.lcFreq = clamp(Number(obj.lcFreq) || 80, 20, 400);
+  if ('gain' in obj) obj.gain = clamp(Number(obj.gain) || 0, -12, 60);
+  if (obj.eq && Array.isArray(obj.eq.bands)) {
+    obj.eq.bands = obj.eq.bands.slice(0, 6).map(b => ({
+      n: String(b.n || 'B').slice(0, 8),
+      on: b.on !== false,
+      f: clamp(Number(b.f) || 1000, 20, 20000),
+      g: clamp(Number(b.g) || 0, -15, 15),
+      q: clamp(Number(b.q) || 1.4, 0.3, 10),
+      shape: ['bell', 'veq', 'lshelf', 'hshelf', 'lcut', 'hcut'].includes(b.shape) ? b.shape : 'bell'
+    }));
+  }
+  if (obj.gate && typeof obj.gate === 'object') {
+    obj.gate.thr = clamp(Number(obj.gate.thr) || -46, -80, 0);
+    obj.gate.range = clamp(Number(obj.gate.range) || 24, 3, 60);
+    obj.gate.att = clamp(Number(obj.gate.att) || 4, 0, 120);
+    obj.gate.hold = clamp(Number(obj.gate.hold) || 110, 1, 2000);
+    obj.gate.rel = clamp(Number(obj.gate.rel) || 280, 5, 4000);
+  }
+  if (obj.comp && typeof obj.comp === 'object') {
+    obj.comp.thr = clamp(Number(obj.comp.thr) || -18, -60, 0);
+    obj.comp.ratio = clamp(Number(obj.comp.ratio) || 3, 1, 100);
+    obj.comp.makeup = clamp(Number(obj.comp.makeup) || 0, 0, 24);
+    obj.comp.att = clamp(Number(obj.comp.att) || 10, 0, 120);
+    obj.comp.rel = clamp(Number(obj.comp.rel) || 120, 5, 4000);
+  }
+}
+
 function importLibraryJson(jsonObj) {
+  if (jsonObj && jsonObj.type === 'fx-library') {
+    return { ok: false, error: 'Bu dosya bir FX Kütüphanesi dosyasıdır — FX Presetlerim sekmesinden yükleyin.' };
+  }
   const arr = Array.isArray(jsonObj) ? jsonObj : (jsonObj && Array.isArray(jsonObj.presets) ? jsonObj.presets : null);
-  if (!arr || !arr.length) return { ok: false, error: 'Geçersiz kütüphane JSON dosyası' };
-  let added = 0;
-  arr.forEach(item => {
-    if (!item || !item.name || (!item.data && !item.fullCh)) return;
+  if (!arr || !arr.length) return { ok: false, error: 'Geçersiz kanal kütüphanesi JSON dosyası' };
+  const existingSigs = new Set(userPresets.map(p => buildChannelDspSignature(p.fullCh || p.data)));
+  let added = 0, skippedDup = 0;
+  arr.slice(0, 200).forEach(item => {
+    if (!item || typeof item !== 'object' || !item.name || (!item.data && !item.fullCh)) return;
     const copy = deepClone(item);
     copy.source = 'user';
-    copy.kind = copy.kind || 'channel';
+    copy.kind = ['channel', 'gate', 'comp', 'peq'].includes(copy.kind) ? copy.kind : 'channel';
+    copy.name = String(copy.name).trim().slice(0, 32);
+    copy.cat = String(copy.cat || 'Benim Kayıtlarım').trim().slice(0, 28);
+    copy.tip = String(copy.tip || '').slice(0, 260);
+    if (copy.fullCh) sanitizeChannelPayload(copy.fullCh);
+    if (copy.data) sanitizeChannelPayload(copy.data);
+    const sig = buildChannelDspSignature(copy.fullCh || copy.data);
+    if (sig && existingSigs.has(sig)) { skippedDup++; return; }
+    existingSigs.add(sig);
     copy.id = 'U-' + Date.now().toString(36).toUpperCase().slice(-4) + '-' + (added + 1);
     userPresets.unshift(copy);
     added++;
   });
   if (added > 0) saveUserPresets();
-  return { ok: added > 0, count: added, error: added ? '' : 'İçe aktarılacak geçerli preset bulunamadı' };
+  if (!added && skippedDup > 0) {
+    return { ok: false, count: 0, skippedDup, error: `Dosyadaki ${skippedDup} preset zaten kütüphanenizde mevcut` };
+  }
+  return { ok: added > 0, count: added, skippedDup, error: added ? '' : 'İçe aktarılacak geçerli kanal preseti bulunamadı' };
 }
 
 function openModal(opts = {}) {
@@ -1359,6 +1459,7 @@ NG.ChannelLibrary = {
   getUserPresets: () => userPresets,
   getAllPresets,
   saveChannelAsPreset,
+  checkChannelSaveAllowed,
   deleteUserPreset,
   applyPresetToChannel,
   swapOrMoveChannel,

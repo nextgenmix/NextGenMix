@@ -861,14 +861,161 @@ function getVisiblePresets(st) {
 
 function buildPresetsHtml(st) {
   const lib = NG.ChannelLibrary;
+  const fxLib = NG.FxLibrary;
   if (!lib) return '<div class="cl-empty">Kütüphane yükleniyor…</div>';
 
-  const allUser = lib.getUserPresets();
+  const myMode = st.myLibMode === 'fx' ? 'fx' : 'ch';
+  const allUserCh = lib.getUserPresets();
+  const allUserFx = fxLib && fxLib.getUserPresetsForActiveMixer ? fxLib.getUserPresetsForActiveMixer() : [];
+  const fxFamLbl = fxLib && fxLib.getFamilyLabel ? fxLib.getFamilyLabel(fxLib.getActiveFxFamily()) : 'XR18 / X32';
+
+  const tgtIdx = clamp(st.targetCh || 0, 0, S.ch.length - 1);
+  const tgtCh = S.ch[tgtIdx] || S.ch[0];
+  const maxFx = (S && Array.isArray(S.fxRack)) ? S.fxRack.length : 4;
+  const fxTgtIdx = clamp(st.targetFxSlot || 0, 0, maxFx - 1);
+  const fxSlot = (S && S.fxRack && S.fxRack[fxTgtIdx]) ? S.fxRack[fxTgtIdx] : { code: 'FX1', name: 'FX1', mode: 'SEND' };
+
+  const modeBarHtml = `
+    <div class="sc-userlib-banner">
+      <div class="sc-ulb-tabs">
+        <button type="button" class="${myMode === 'ch' ? 'on' : ''}" data-mylibmode="ch">🎛 KANAL PRESETLERİM (${allUserCh.length})</button>
+        <button type="button" class="${myMode === 'fx' ? 'on' : ''}" data-mylibmode="fx">🌊 FX PRESETLERİM (${allUserFx.length}) · ${fxFamLbl}</button>
+      </div>
+      ${myMode === 'fx' ? `
+        <button type="button" class="sc-go-btn sc-open-prolib" id="cpOpenFxLib">
+          🎛 FX EKRANI &amp; FX LIB AÇ (${fxSlot.code || ('FX' + (fxTgtIdx + 1))})
+        </button>` : `
+        <button type="button" class="sc-go-btn sc-open-prolib" id="cpOpenProLib">
+          📚 PRO LIBRARY &amp; SİHİRBAZI AÇ (${chCode(tgtIdx)})
+        </button>`}
+    </div>`;
+
+  /* ---- B) BENİM FX PRESETLERİM SEKMESİ ---- */
+  if (myMode === 'fx' && fxLib) {
+    if (!Array.isArray(st.fxChecked)) st.fxChecked = [];
+    const qFx = String(st.fxSearch || '').trim().toLowerCase();
+    const visFx = allUserFx.filter(p => !qFx || `${p.name} ${p.cat || ''} ${p.tip || ''}`.toLowerCase().includes(qFx));
+    const selFxIdx = clamp(st.fxPresetSel || 0, 0, Math.max(0, visFx.length - 1));
+    const fp = visFx[selFxIdx] || null;
+    const fxChkCnt = st.fxChecked.length;
+    const fxSaveChk = fxLib.checkFxSaveAllowed ? fxLib.checkFxSaveAllowed(fxTgtIdx) : { ok: true, reason: '' };
+
+    return `
+      <div class="sc-userlib-wrap">
+        ${modeBarHtml}
+        <div class="sc-lib-cols">
+          <div class="sc-col-left">
+            <div class="sc-top-bar">
+              <b class="sc-sec-title">🌊 KAYITLI FX PRESETLERİM · ${fxFamLbl} (${allUserFx.length})</b>
+              <div class="sc-lib-topacts">
+                <button type="button" class="sc-cbtn cyan" id="fxImpBtn">📥 JSON YÜKLE</button>
+                <button type="button" class="sc-cbtn amber" id="fxExpSel" ${!allUserFx.length ? 'disabled' : ''}>📤 ${fxChkCnt ? `SEÇİLİ (${fxChkCnt})` : 'TÜMÜ'} JSON KAYDET</button>
+                <input type="file" id="fxImpFile" accept=".json,application/json" style="display:none">
+              </div>
+            </div>
+
+            <div class="sc-lib-filters">
+              <input type="text" class="sc-lib-search" id="fxLibSearch" value="${esc(st.fxSearch || '')}" placeholder="🔍 Kendi FX kayıtlarım içinde ara...">
+            </div>
+
+            <div class="sc-table-wrap">
+              ${visFx.length ? `
+                <table class="sc-table">
+                  <thead>
+                    <tr><th style="width:28px">✓</th><th>FX PRESET ADI</th><th>KATEGORİ</th><th>MOD</th><th>SAAT</th></tr>
+                  </thead>
+                  <tbody>
+                    ${visFx.map((item, idx) => {
+                      const checked = st.fxChecked.includes(item.id);
+                      return `
+                      <tr class="${idx === selFxIdx ? 'sel' : ''}" data-fxprow="${idx}">
+                        <td><input type="checkbox" class="sc-lib-chk" data-fxchk="${esc(item.id)}" ${checked ? 'checked' : ''}></td>
+                        <td>${item.icon || '🌊'} ${esc(item.name)}</td>
+                        <td>${esc(item.cat || 'Özel')}</td>
+                        <td class="mono">${esc(item.mode || 'SEND')}</td>
+                        <td class="mono">${esc(item.time || '—')}</td>
+                      </tr>`;
+                    }).join('')}
+                  </tbody>
+                </table>` : `
+                <div class="sc-ulib-empty">
+                  <b>${fxFamLbl} için kayıtlı FX presetiniz yok</b>
+                  <p>FX ekranında bir efekti kendinize göre ayarladıktan sonra sağdaki <b>+ ${fxSlot.code} KAYDET</b> veya FX ekranındaki <b>📚 FX LIB</b> ile kaydedebilirsiniz.</p>
+                  <p>Daha önce indirdiğiniz uyumlu bir <b>${fxFamLbl}</b> FX JSON dosyasını <b>📥 JSON YÜKLE</b> ile içeri aktarabilirsiniz.</p>
+                </div>`}
+            </div>
+          </div>
+
+          <div class="sc-col-right">
+            <div class="cp-target-box">
+              <div class="cp-target-head">
+                <span>HEDEF FX SLOTU SEÇ (${fxFamLbl}):</span>
+                <b>${fxSlot.code || ('FX' + (fxTgtIdx + 1))} · ${esc(fxSlot.name || 'FX')}</b>
+              </div>
+              <div class="cp-ch-strip">
+                ${Array.from({ length: maxFx }, (_, si) => {
+                  const sl = S.fxRack[si];
+                  return `
+                    <button type="button" class="cp-ch-btn ${si === fxTgtIdx ? 'on' : ''}" data-fxtgt="${si}" title="${sl ? (sl.code + ' · ' + sl.name) : ('FX' + (si + 1))}">
+                      FX${si + 1}
+                    </button>`;
+                }).join('')}
+              </div>
+            </div>
+
+            ${st.fxQuickSaveOpen ? `
+              <div class="sc-qsave-box">
+                <div class="sc-qsave-h">💾 ${fxSlot.code} (${esc(fxSlot.name)}) SLOTUNU ${fxFamLbl} FX PRESETİ OLARAK KAYDET</div>
+                ${!fxSaveChk.ok ? `<div class="cl-warn-bar"><span>⚠ ${esc(fxSaveChk.reason)}</span></div>` : ''}
+                <label>FX PRESET ADI:<input type="text" id="fxQSaveName" maxlength="34" value="${esc(fxSlot.name)} Ayarım" ${!fxSaveChk.ok ? 'disabled' : ''}></label>
+                <label>💡 SAHA KULLANIM NOTU (İSTEĞE BAĞLI):
+                  <textarea id="fxQSaveTip" rows="3" placeholder="Örn: Büyük salon vokal hall · 2.4s · sıcak tiz" ${!fxSaveChk.ok ? 'disabled' : ''}></textarea>
+                </label>
+                <div class="sc-go-row">
+                  <button type="button" class="sc-go-btn" id="fxQSaveConfirm" ${!fxSaveChk.ok ? 'disabled' : ''}>✓ KAYDET</button>
+                  <button type="button" class="sc-cbtn" id="fxQSaveCancel" style="height:40px">✕ İPTAL</button>
+                </div>
+              </div>
+            ` : (fp ? `
+              <div class="sc-name-row">
+                <div class="sc-num-badge">${fp.icon || '🌊'}</div>
+                <input class="sc-name-in" id="fxNameIn" value="${esc(fp.name)}">
+                ${fxLib.hasUndo && fxLib.hasUndo() ? '<button type="button" class="sc-cbtn amber" id="fxUndoBtn">↩ GERİ AL</button>' : ''}
+              </div>
+
+              <div class="fxl-params-grid">
+                <div class="cl-stat"><span>ANA PARAMETRE</span><b>${esc(fxLib.fmtMainParam ? fxLib.fmtMainParam(fp) : '—')}</b></div>
+                <div class="cl-stat"><span>MOD / MİKSER</span><b>${esc(fp.mode || 'SEND')} · ${fxFamLbl}</b></div>
+              </div>
+
+              <div class="sc-lib-tip">
+                <b>💡 FX KAYIT NOTU</b>
+                <p>${esc(fp.tip || 'Bu FX preseti için not eklenmemiş.')}</p>
+              </div>
+
+              <div class="sc-go-row">
+                <button type="button" class="sc-go-btn" id="fxApplyBtn">▶ ${fxSlot.code} SLOTUNA UYGULA</button>
+                <button type="button" class="sc-new-btn" id="fxSaveNew">+ ${fxSlot.code} KAYDET</button>
+                <button type="button" class="sc-cbtn red" id="fxDelBtn" style="height:40px" title="Seçili FX presetini sil">🗑</button>
+              </div>
+            ` : `
+              <div class="sc-ulib-right-empty">
+                <p class="sc-ulib-hint">Mevcut mikser ailesi: <b>${fxFamLbl}</b>. Yalnızca bu mikserle uyumlu kendi FX kayıtlarınız burada listelenir (Qu-24 ve XR18/X32 FX motorları ayrı saklanır).</p>
+                <div class="sc-go-row" style="margin-top:auto">
+                  <button type="button" class="sc-go-btn" id="fxSaveNew">+ ${fxSlot.code} (${esc(fxSlot.name)}) SLOTUNU KAYDET</button>
+                  ${fxLib.hasUndo && fxLib.hasUndo() ? '<button type="button" class="sc-cbtn amber" id="fxUndoBtn" style="height:40px">↩ GERİ AL</button>' : ''}
+                </div>
+              </div>
+            `)}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  /* ---- A) BENİM KANAL PRESETLERİM SEKMESİ ---- */
   const visPresets = getVisiblePresets(st);
   const selIdx = clamp(st.presetSel || 0, 0, Math.max(0, visPresets.length - 1));
   const p = visPresets[selIdx] || null;
-  const tgtIdx = clamp(st.targetCh || 0, 0, S.ch.length - 1);
-  const tgtCh = S.ch[tgtIdx] || S.ch[0];
   if (!Array.isArray(st.libChecked)) st.libChecked = [];
   if (!st.libBlks) st.libBlks = { pre: true, peq: true, gate: true, comp: true, fx: false, meta: false };
 
@@ -881,34 +1028,26 @@ function buildPresetsHtml(st) {
     ['meta', 'Ad & İkon']
   ];
   const chkCnt = st.libChecked.length;
+  const chSaveChk = lib.checkChannelSaveAllowed ? lib.checkChannelSaveAllowed(tgtIdx) : { ok: true, reason: '' };
 
   return `
     <div class="sc-userlib-wrap">
-      <!-- ÜST HIZLI GEÇİŞ ÇUBUĞU: PRO LIBRARY & SİHİRBAZ AÇ -->
-      <div class="sc-userlib-banner">
-        <div class="sc-ulb-txt">
-          <b>💾 BENİM KANAL PRESETLERİM &amp; JSON YEDEKLEME</b>
-          <span>Kendi kaydettiğiniz veya JSON ile yüklediğiniz kanal ayarları burada saklanır. Hazır Fabrika presetleri ve Sahne Sihirbazı için Pro Library’yi açın.</span>
-        </div>
-        <button type="button" class="sc-go-btn sc-open-prolib" id="cpOpenProLib">
-          📚 PRO LIBRARY &amp; SİHİRBAZI AÇ (${chCode(tgtIdx)})
-        </button>
-      </div>
+      ${modeBarHtml}
 
       <div class="sc-lib-cols">
-        <!-- SOL: SADECE KULLANICININ KAYDETTİĞİ / YÜKLEDİĞİ PRESETLER -->
+        <!-- SOL: SADECE KULLANICININ KAYDETTİĞİ / YÜKLEDİĞİ KANAL PRESETLERİ -->
         <div class="sc-col-left">
           <div class="sc-top-bar">
-            <b class="sc-sec-title">💾 KAYITLI PRESETLERİM (${allUser.length})</b>
+            <b class="sc-sec-title">🎛 KAYITLI KANAL PRESETLERİM (${allUserCh.length})</b>
             <div class="sc-lib-topacts">
               <button type="button" class="sc-cbtn cyan" id="cpImportBtn">📥 JSON YÜKLE</button>
-              <button type="button" class="sc-cbtn amber" id="cpExportSel" ${!allUser.length ? 'disabled' : ''}>📤 ${chkCnt ? `SEÇİLİ (${chkCnt})` : 'TÜMÜ'} JSON KAYDET</button>
+              <button type="button" class="sc-cbtn amber" id="cpExportSel" ${!allUserCh.length ? 'disabled' : ''}>📤 ${chkCnt ? `SEÇİLİ (${chkCnt})` : 'TÜMÜ'} JSON KAYDET</button>
               <input type="file" id="cpImportFile" accept=".json,application/json" style="display:none">
             </div>
           </div>
 
           <div class="sc-lib-filters">
-            <input type="text" class="sc-lib-search" id="cpLibSearch" value="${esc(st.libSearch || '')}" placeholder="🔍 Kendi kayıtlarım içinde ara...">
+            <input type="text" class="sc-lib-search" id="cpLibSearch" value="${esc(st.libSearch || '')}" placeholder="🔍 Kendi kanal kayıtlarım içinde ara...">
           </div>
 
           <div class="sc-table-wrap">
@@ -931,9 +1070,9 @@ function buildPresetsHtml(st) {
                 </tbody>
               </table>` : `
               <div class="sc-ulib-empty">
-                <b>Henüz kayıtlı kullanıcı presetiniz yok</b>
-                <p>Sağdaki <b>+ ${chCode(tgtIdx)} KANALINI KAYDET</b> ile mevcut kanal ayarlarınızı (HPF, EQ, Gate, Comp, FX) buraya kaydedebilir veya <b>📥 JSON YÜKLE</b> ile önceki yedeklerinizi aktarabilirsiniz.</p>
-                <p>Hazır enstrüman/vokal kütüphanesi ve toplu Sahne Sihirbazı için yukarıdaki <b>📚 PRO LIBRARY &amp; SİHİRBAZI AÇ</b> tuşunu kullanın.</p>
+                <b>Henüz kayıtlı kullanıcı kanal presetiniz yok</b>
+                <p>Sağdaki <b>+ ${chCode(tgtIdx)} KANALINI KAYDET</b> ile değiştirilmiş kanal ayarlarınızı (HPF, EQ, Gate, Comp, FX) buraya kaydedebilir veya <b>📥 JSON YÜKLE</b> ile önceki yedeklerinizi aktarabilirsiniz.</p>
+                <p>Kanal presetleri <b>XR18, X32 ve Qu-24</b> arasında evrensel olarak çalışır.</p>
               </div>`}
           </div>
         </div>
@@ -957,12 +1096,13 @@ function buildPresetsHtml(st) {
           ${st.quickSaveOpen ? `
             <div class="sc-qsave-box">
               <div class="sc-qsave-h">💾 ${chCode(tgtIdx)} (${esc(tgtCh.name)}) KANALINI PRESET OLARAK KAYDET</div>
-              <label>PRESET ADI:<input type="text" id="cpQSaveName" maxlength="32" value="${esc(tgtCh.name)} Ayarım"></label>
+              ${!chSaveChk.ok ? `<div class="cl-warn-bar"><span>⚠ ${esc(chSaveChk.reason)}</span></div>` : ''}
+              <label>PRESET ADI:<input type="text" id="cpQSaveName" maxlength="32" value="${esc(tgtCh.name)} Ayarım" ${!chSaveChk.ok ? 'disabled' : ''}></label>
               <label>💡 SAHA / MİKROFON NOTU (İSTEĞE BAĞLI):
-                <textarea id="cpQSaveTip" rows="3" placeholder="Örn: Bağlama Line · 1.2 kHz ötme temizlendi · FX1 Hall -12 dB"></textarea>
+                <textarea id="cpQSaveTip" rows="3" placeholder="Örn: Bağlama Line · 1.2 kHz ötme temizlendi · FX1 Hall -12 dB" ${!chSaveChk.ok ? 'disabled' : ''}></textarea>
               </label>
               <div class="sc-go-row">
-                <button type="button" class="sc-go-btn" id="cpQSaveConfirm">✓ KAYDET</button>
+                <button type="button" class="sc-go-btn" id="cpQSaveConfirm" ${!chSaveChk.ok ? 'disabled' : ''}>✓ KAYDET</button>
                 <button type="button" class="sc-cbtn" id="cpQSaveCancel" style="height:40px">✕ İPTAL</button>
               </div>
             </div>
@@ -1305,10 +1445,145 @@ function wireScenesEvents(root, st) {
     return;
   }
 
-  /* --- 4) BENİM PRESETLERİM & JSON YÖNETİMİ OLAYLARI --- */
+  /* --- 4) BENİM PRESETLERİM (KANAL + FX) & JSON YÖNETİMİ OLAYLARI --- */
   if (st.tab === 'presets') {
     const lib = NG.ChannelLibrary;
+    const fxLib = NG.FxLibrary;
     if (!lib) return;
+
+    $$('[data-mylibmode]', root).forEach(b => b.onclick = () => {
+      st.myLibMode = b.dataset.mylibmode === 'fx' ? 'fx' : 'ch';
+      st.quickSaveOpen = false;
+      st.fxQuickSaveOpen = false;
+      st.libConfirmOverwrite = false;
+      NG.renderScenes();
+    });
+
+    /* --- 4B) FX PRESETLERİM SEKMESİ OLAYLARI --- */
+    if (st.myLibMode === 'fx' && fxLib) {
+      const maxFx = (S && Array.isArray(S.fxRack)) ? S.fxRack.length : 4;
+      const getVisFx = () => {
+        const allFx = fxLib.getUserPresetsForActiveMixer ? fxLib.getUserPresetsForActiveMixer() : [];
+        const q = String(st.fxSearch || '').trim().toLowerCase();
+        return allFx.filter(p => !q || `${p.name} ${p.cat || ''} ${p.tip || ''}`.toLowerCase().includes(q));
+      };
+      if (!Array.isArray(st.fxChecked)) st.fxChecked = [];
+
+      const openFxLib = $('#cpOpenFxLib', root);
+      if (openFxLib) openFxLib.onclick = () => {
+        const slotIdx = clamp(st.targetFxSlot || 0, 0, maxFx - 1);
+        S.fxSel = slotIdx;
+        if (typeof NG.setScreen === 'function') NG.setScreen('fx');
+        fxLib.open({ slotIdx });
+      };
+
+      $$('[data-fxtgt]', root).forEach(b => b.onclick = () => { st.targetFxSlot = +b.dataset.fxtgt; NG.renderScenes(); });
+      $$('[data-fxprow]', root).forEach(tr => tr.onclick = e => {
+        if (e.target.closest('.sc-lib-chk')) return;
+        st.fxPresetSel = +tr.dataset.fxprow;
+        st.fxQuickSaveOpen = false;
+        NG.renderScenes();
+      });
+      $$('[data-fxchk]', root).forEach(chk => chk.onchange = () => {
+        const id = chk.dataset.fxchk;
+        const i = st.fxChecked.indexOf(id);
+        if (chk.checked && i < 0) st.fxChecked.push(id);
+        else if (!chk.checked && i >= 0) st.fxChecked.splice(i, 1);
+        NG.renderScenes();
+      });
+
+      const srchFx = $('#fxLibSearch', root);
+      if (srchFx) {
+        srchFx.oninput = () => {
+          st.fxSearch = srchFx.value;
+          st.fxPresetSel = 0;
+          const pos = srchFx.selectionStart;
+          NG.renderScenes();
+          const next = document.getElementById('fxLibSearch');
+          if (next) { next.focus(); try { next.setSelectionRange(pos, pos); } catch (_) {} }
+        };
+      }
+
+      const fxNameIn = $('#fxNameIn', root);
+      if (fxNameIn) {
+        fxNameIn.onchange = () => {
+          const list = getVisFx();
+          const fp = list[clamp(st.fxPresetSel || 0, 0, Math.max(0, list.length - 1))];
+          if (fp) {
+            fp.name = fxNameIn.value.trim() || fp.name;
+            if (fxLib.replaceUserPresets) fxLib.replaceUserPresets(fxLib.getUserPresets());
+            NG.renderScenes();
+          }
+        };
+      }
+
+      const fxExpBtn = $('#fxExpSel', root);
+      if (fxExpBtn) fxExpBtn.onclick = () => {
+        const n = fxLib.exportFxJson(st.fxChecked.length ? st.fxChecked : null);
+        if (typeof NG.showToast === 'function') NG.showToast(n ? `📤 ${n} FX preseti JSON olarak dışa aktarıldı` : '⚠ Önce en az bir FX preseti kaydedin');
+      };
+
+      const fxImpB = $('#fxImpBtn', root), fxImpF = $('#fxImpFile', root);
+      if (fxImpB && fxImpF) {
+        fxImpB.onclick = () => fxImpF.click();
+        fxImpF.onchange = e => {
+          const f = e.target.files && e.target.files[0];
+          if (!f) return;
+          const rd = new FileReader();
+          rd.onload = () => {
+            try {
+              const res = fxLib.importFxJson(JSON.parse(String(rd.result || '{}')));
+              if (typeof NG.showToast === 'function') NG.showToast(res.ok ? `✓ ${res.count} FX preseti eklendi` : `✕ ${res.error}`);
+              st.fxPresetSel = 0;
+              NG.renderScenes();
+            } catch (_) {
+              if (typeof NG.showToast === 'function') NG.showToast('✕ Geçersiz JSON dosyası');
+            }
+          };
+          rd.readAsText(f);
+        };
+      }
+
+      const fxSaveNew = $('#fxSaveNew', root);
+      if (fxSaveNew) fxSaveNew.onclick = () => { st.fxQuickSaveOpen = true; NG.renderScenes(); };
+      const fxQsCancel = $('#fxQSaveCancel', root);
+      if (fxQsCancel) fxQsCancel.onclick = () => { st.fxQuickSaveOpen = false; NG.renderScenes(); };
+      const fxQsConfirm = $('#fxQSaveConfirm', root);
+      if (fxQsConfirm) fxQsConfirm.onclick = () => {
+        const slotIdx = clamp(st.targetFxSlot || 0, 0, maxFx - 1);
+        const slot = S.fxRack[slotIdx];
+        const nm = ($('#fxQSaveName', root)?.value || '').trim() || ((slot ? slot.name : 'FX') + ' Ayarım');
+        const tip = ($('#fxQSaveTip', root)?.value || '').trim();
+        const rec = fxLib.saveSlotAsFxPreset(slotIdx, nm, 'Özel', tip);
+        if (rec) { st.fxQuickSaveOpen = false; st.fxPresetSel = 0; }
+        NG.renderScenes();
+      };
+
+      const fxUndoBtn = $('#fxUndoBtn', root);
+      if (fxUndoBtn) fxUndoBtn.onclick = () => { if (fxLib.undoLastFx) fxLib.undoLastFx(); NG.renderScenes(); };
+
+      const fxApplyBtn = $('#fxApplyBtn', root);
+      if (fxApplyBtn) fxApplyBtn.onclick = () => {
+        const list = getVisFx();
+        const fp = list[clamp(st.fxPresetSel || 0, 0, Math.max(0, list.length - 1))];
+        const slotIdx = clamp(st.targetFxSlot || 0, 0, maxFx - 1);
+        if (fp) fxLib.applyFxPresetToSlot(fp, slotIdx);
+        NG.renderScenes();
+      };
+
+      const fxDelBtn = $('#fxDelBtn', root);
+      if (fxDelBtn) fxDelBtn.onclick = () => {
+        const list = getVisFx();
+        const fp = list[clamp(st.fxPresetSel || 0, 0, Math.max(0, list.length - 1))];
+        if (fp) {
+          fxLib.deleteUserFxPreset(fp.id);
+          st.fxPresetSel = Math.max(0, (st.fxPresetSel || 0) - 1);
+          NG.renderScenes();
+        }
+      };
+      return;
+    }
+
     if (!Array.isArray(st.libChecked)) st.libChecked = [];
     if (!st.libBlks) st.libBlks = { pre: true, peq: true, gate: true, comp: true, fx: false, meta: false };
 
@@ -1403,9 +1678,11 @@ function wireScenesEvents(root, st) {
       const tgtCh = S.ch[tgtIdx] || S.ch[0];
       const nm = ($('#cpQSaveName', root)?.value || '').trim() || (tgtCh.name + ' Ayarım');
       const tip = ($('#cpQSaveTip', root)?.value || '').trim();
-      lib.saveChannelAsPreset(tgtIdx, nm, 'Benim Kayıtlarım', tip);
-      st.quickSaveOpen = false;
-      st.presetSel = 0;
+      const rec = lib.saveChannelAsPreset(tgtIdx, nm, 'Benim Kayıtlarım', tip);
+      if (rec) {
+        st.quickSaveOpen = false;
+        st.presetSel = 0;
+      }
       NG.renderScenes();
     };
 

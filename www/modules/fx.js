@@ -441,6 +441,18 @@ function selectFxType(slotIdx, typeId, opts = {}) {
   }
 }
 NG.selectFxTypeForSlot = selectFxType;
+NG.getFxDefaultSnapshot = function(slotIdx) {
+  const fx = S.fxRack && S.fxRack[slotIdx];
+  if (!fx) return null;
+  const isQu = S.mixer === 'qu24';
+  const typeId = isQu ? (fx.quTypeId ?? 1) : (fx.xrTypeId ?? 0);
+  const cat = findCatalogById(typeId);
+  const defMode = fx.insertOnly ? 'INSERT' : (cat.defMode || 'SEND');
+  let vals = null;
+  if (cat.vals) vals = Object.assign({}, cat.vals);
+  else if (PRESETS_BY_KIND[cat.kind] && PRESETS_BY_KIND[cat.kind][0]) vals = Object.assign({}, PRESETS_BY_KIND[cat.kind][0].vals);
+  return { typeId, kind: cat.kind, mode: defMode, vals };
+};
 
 /* ---------------- Modern A&H SQ/CQ LED-Halkalı Döner Kontrol (Tavuk kafası YOK!) ---------------- */
 function getMain4Meta(fx) {

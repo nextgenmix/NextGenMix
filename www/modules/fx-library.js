@@ -211,14 +211,119 @@ function undoLastFx() {
   return true;
 }
 
+/* ---- 2B) MİKSER AİLESİ AYRIMI (QU-24 vs BEHRINGER XR18/X32) & KAYIT KORUMALARI ---- */
+function getActiveFxFamily() {
+  return (NG.S && NG.S.mixer === 'qu24') ? 'qu24' : 'behringer';
+}
+function getFamilyLabel(fam) {
+  return fam === 'qu24' ? 'QU-24 iLIVE' : 'XR18 / X32';
+}
+function getPresetFamily(p) {
+  if (!p) return 'behringer';
+  return p.mixerFamily || 'behringer';
+}
+function getUserPresetsForActiveMixer() {
+  const fam = getActiveFxFamily();
+  return userFxPresets.filter(p => getPresetFamily(p) === fam);
+}
+
+function buildFxSignature(obj, famOverride) {
+  if (!obj) return '';
+  const fam = famOverride || obj.mixerFamily || getActiveFxFamily();
+  const typeId = fam === 'qu24' ? (obj.quTypeId ?? 1) : (obj.xrTypeId ?? 0);
+  const v = obj.vals || obj;
+  const gA = (obj.kind === 'geq' && Array.isArray(obj.geqA)) ? obj.geqA.map(x => Math.round((x || 0) * 2)).join(',') : '';
+  const gB = (obj.kind === 'geq' && Array.isArray(obj.geqB)) ? obj.geqB.map(x => Math.round((x || 0) * 2)).join(',') : '';
+  return [
+    fam,
+    typeId,
+    obj.mode || 'SEND',
+    Math.round((Number(v.main) || 0) * 100),
+    Math.round((Number(v.p1) || 0) * 10),
+    Math.round(Number(v.p2) || 0),
+    Math.round(Number(v.p3) || 0),
+    Math.round(Number(v.damp) || 0),
+    Math.round(Number(v.lc) || 0),
+    Math.round(Number(v.width) || 100),
+    gA,
+    gB
+  ].join('|');
+}
+
+// İlk açılışta dokunulmamış slotların başlangıç imzalarını hatırla (varsayılanı tekrar kaydetmesin)
+const initialSlotSigs = Object.create(null);
+function captureInitialSlotSigs() {
+  const S = NG.S;
+  if (!S || !Array.isArray(S.fxRack)) return;
+  const fam = getActiveFxFamily();
+  S.fxRack.forEach((fx, i) => {
+    const k = `${fam}:${i}`;
+    if (!(k in initialSlotSigs)) initialSlotSigs[k] = buildFxSignature(fx, fam);
+  });
+}
+
+function isFxSlotAtDefault(slotIdx) {
+  const S = NG.S;
+  const fx = S && S.fxRack && S.fxRack[slotIdx];
+  if (!fx) return true;
+  captureInitialSlotSigs();
+  const fam = getActiveFxFamily();
+  const curSig = buildFxSignature(fx, fam);
+
+  // 1) İlk açılış başlangıç durumuyla birebir aynıysa
+  if (initialSlotSigs[`${fam}:${slotIdx}`] === curSig) return true;
+
+  // 2) Seçili efekt tipinin fabrika varsayılanıyla birebir aynıysa
+  if (typeof NG.getFxDefaultSnapshot === 'function') {
+    const def = NG.getFxDefaultSnapshot(slotIdx);
+    if (def && def.vals) {
+      const defLike = {
+        mixerFamily: fam,
+        xrTypeId: fam === 'behringer' ? def.typeId : 0,
+        quTypeId: fam === 'qu24' ? def.typeId : 1,
+        kind: def.kind,
+        mode: def.mode,
+        vals: def.vals,
+        geqA: def.kind === 'geq' ? new Array(31).fill(0) : null,
+        geqB: def.kind === 'geq' ? new Array(31).fill(0) : null
+      };
+      if (buildFxSignature(defLike, fam) === curSig) return true;
+    }
+  }
+  return false;
+}
+
+function checkFxSaveAllowed(slotIdx) {
+  const S = NG.S;
+  const fx = S && S.fxRack && S.fxRack[slotIdx];
+  if (!fx) return { ok: false, reason: 'Geçerli FX slotu bulunamadı.' };
+  const fam = getActiveFxFamily();
+  if (isFxSlotAtDefault(slotIdx)) {
+    return { ok: false, reason: 'Bu FX slotu hâlâ varsayılan ayarlarda — kaydetmek için önce en az bir parametreyi değiştirin.' };
+  }
+  const sig = buildFxSignature(fx, fam);
+  const dup = getUserPresetsForActiveMixer().find(p => buildFxSignature(p, fam) === sig);
+  if (dup) {
+    return { ok: false, reason: `Bu FX ayarının aynısı zaten "${dup.name}" adıyla kayıtlı!` };
+  }
+  return { ok: true, reason: '' };
+}
+
 /* ---- 3) PRESETİ SLOTA UYGULAMA & SLOTTAN KAYDETME ---- */
 function applyFxPresetToSlot(preset, slotIdx) {
   const S = NG.S;
   if (!S || !Array.isArray(S.fxRack) || !S.fxRack[slotIdx] || !preset) return false;
+  const fam = getActiveFxFamily();
+  if (preset.source === 'user' && getPresetFamily(preset) !== fam) {
+    if (typeof NG.showToast === 'function') {
+      NG.showToast(`⛔ Bu FX preseti ${getFamilyLabel(getPresetFamily(preset))} için kaydedilmiş (Aktif: ${getFamilyLabel(fam)})`);
+    }
+    return false;
+  }
   const fx = S.fxRack[slotIdx];
   pushUndo(slotIdx, `${preset.name} → ${fx.code || ('FX' + (slotIdx + 1))}`);
 
-  const isQu = S.mixer === 'qu24';
+  const isQu = fam === 'qu24';
   const typeId = isQu ? (preset.quTypeId ?? 1) : (preset.xrTypeId ?? 0);
 
   if (typeof NG.selectFxTypeForSlot === 'function') {
@@ -272,10 +377,17 @@ function saveSlotAsFxPreset(slotIdx, name, cat, tip) {
   const S = NG.S;
   const fx = S && S.fxRack && S.fxRack[slotIdx];
   if (!fx) return null;
+  const chk = checkFxSaveAllowed(slotIdx);
+  if (!chk.ok) {
+    if (typeof NG.showToast === 'function') NG.showToast(`⚠ ${chk.reason}`);
+    return null;
+  }
+  const fam = getActiveFxFamily();
   const id = 'UFX-' + Date.now().toString(36).toUpperCase().slice(-5);
   const rec = {
     id,
     source: 'user',
+    mixerFamily: fam,
     cat: cat || 'Özel',
     icon: fx.kind === 'delay' ? '⏱' : (fx.kind === 'geq' ? '📊' : (fx.kind === 'dyn' ? '⚡' : (fx.kind === 'mod' ? '🌀' : '🌊'))),
     color: fx.color || '#1ec8ff',
@@ -294,11 +406,11 @@ function saveSlotAsFxPreset(slotIdx, name, cat, tip) {
     ext: Array.isArray(fx.ext) ? deepClone(fx.ext) : null,
     switches: Array.isArray(fx.switches) ? deepClone(fx.switches) : null,
     time: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
-    tip: tip || `${fx.code} (${fx.name}) slotundan kaydedildi.`
+    tip: String(tip || `${fx.code} (${fx.name}) · ${getFamilyLabel(fam)} kaydı.`).slice(0, 260)
   };
   userFxPresets.unshift(rec);
   saveUserFx();
-  if (typeof NG.showToast === 'function') NG.showToast(`✓ "${rec.name}" FX kütüphanesine kaydedildi`);
+  if (typeof NG.showToast === 'function') NG.showToast(`✓ "${rec.name}" (${getFamilyLabel(fam)}) FX kütüphanesine kaydedildi`);
   return rec;
 }
 
@@ -313,12 +425,17 @@ function deleteUserFxPreset(id) {
   return false;
 }
 
-function exportFxJson() {
-  const list = userFxPresets.slice();
+function exportFxJson(selectedIds) {
+  const fam = getActiveFxFamily();
+  const activeList = getUserPresetsForActiveMixer();
+  const list = Array.isArray(selectedIds) && selectedIds.length
+    ? activeList.filter(p => selectedIds.includes(p.id))
+    : activeList.slice();
   const payload = {
     app: 'NextGenMix',
     type: 'fx-library',
-    v: 1,
+    v: 2,
+    mixerFamily: fam,
     exportedAt: new Date().toISOString(),
     count: list.length,
     presets: list
@@ -326,26 +443,62 @@ function exportFxJson() {
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `nextgen_fx_library_${list.length}.json`;
+  a.download = `nextgen_fx_${fam}_${list.length}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   return list.length;
 }
 
 function importFxJson(obj) {
+  if (obj && obj.type === 'channel-library') {
+    return { ok: false, error: 'Bu dosya Kanal Kütüphanesi dosyasıdır — Kanal Presetlerim sekmesinden yükleyin.' };
+  }
+  const fam = getActiveFxFamily();
+  if (obj && obj.mixerFamily && obj.mixerFamily !== fam) {
+    return { ok: false, error: `Mikser uyumsuzluğu: Bu FX dosyası ${getFamilyLabel(obj.mixerFamily)} için (Aktif: ${getFamilyLabel(fam)})` };
+  }
   const arr = Array.isArray(obj) ? obj : (obj && Array.isArray(obj.presets) ? obj.presets : null);
   if (!arr || !arr.length) return { ok: false, error: 'Geçersiz FX kütüphane JSON dosyası' };
-  let added = 0;
-  arr.forEach(item => {
-    if (!item || !item.name || !item.vals) return;
+  const existingSigs = new Set(getUserPresetsForActiveMixer().map(p => buildFxSignature(p, fam)));
+  let added = 0, skippedDup = 0, skippedMismatch = 0;
+  arr.slice(0, 150).forEach(item => {
+    if (!item || typeof item !== 'object' || !item.name || !item.vals || typeof item.vals !== 'object') return;
+    const itemFam = item.mixerFamily || (obj && obj.mixerFamily) || fam;
+    if (itemFam !== fam) { skippedMismatch++; return; }
     const copy = deepClone(item);
     copy.source = 'user';
+    copy.mixerFamily = fam;
+    copy.name = String(copy.name).trim().slice(0, 34);
+    copy.cat = String(copy.cat || 'Özel').trim().slice(0, 24);
+    copy.tip = String(copy.tip || '').slice(0, 260);
+    copy.kind = ['reverb', 'delay', 'mod', 'dyn', 'geq'].includes(copy.kind) ? copy.kind : 'reverb';
+    copy.mode = copy.mode === 'INSERT' ? 'INSERT' : 'SEND';
+    copy.vals = {
+      main: clamp(Number(copy.vals.main) || 0, 0, 5000),
+      p1: clamp(Number(copy.vals.p1) || 0, 0, 200),
+      p2: clamp(Number(copy.vals.p2) || 4000, 200, 20000),
+      p3: clamp(Number(copy.vals.p3) || 75, 0, 100),
+      damp: clamp(Number(copy.vals.damp) || 35, 0, 100),
+      lc: clamp(Number(copy.vals.lc) || 120, 20, 800),
+      width: clamp(Number(copy.vals.width) || 100, 0, 200)
+    };
+    if (Array.isArray(copy.geqA)) copy.geqA = copy.geqA.slice(0, 31).map(v => clamp(Number(v) || 0, -15, 15));
+    if (Array.isArray(copy.geqB)) copy.geqB = copy.geqB.slice(0, 31).map(v => clamp(Number(v) || 0, -15, 15));
+    const sig = buildFxSignature(copy, fam);
+    if (existingSigs.has(sig)) { skippedDup++; return; }
+    existingSigs.add(sig);
     copy.id = 'UFX-' + Date.now().toString(36).toUpperCase().slice(-4) + '-' + (added + 1);
     userFxPresets.unshift(copy);
     added++;
   });
   if (added > 0) saveUserFx();
-  return { ok: added > 0, count: added, error: added ? '' : 'Geçerli FX preseti bulunamadı' };
+  if (!added && skippedMismatch > 0) {
+    return { ok: false, count: 0, error: `Dosyadaki FX kayıtları aktif mikser (${getFamilyLabel(fam)}) ile uyumsuz` };
+  }
+  if (!added && skippedDup > 0) {
+    return { ok: false, count: 0, skippedDup, error: `Dosyadaki ${skippedDup} FX preseti zaten kayıtlı` };
+  }
+  return { ok: added > 0, count: added, skippedDup, error: added ? '' : 'Geçerli FX preseti bulunamadı' };
 }
 
 /* ---- 4) YÜZER FX KÜTÜPHANESİ MODALI (DOKUNMATİK · SIFIR <select>) ---- */
@@ -361,9 +514,9 @@ const ui = {
 };
 
 function getAllFxPresets() {
-  const isQu = NG.S && NG.S.mixer === 'qu24';
+  const isQu = getActiveFxFamily() === 'qu24';
   const fac = isQu ? FACTORY_FX.filter(p => p.cat !== 'Dynamics') : FACTORY_FX;
-  return userFxPresets.concat(fac);
+  return getUserPresetsForActiveMixer().concat(fac);
 }
 
 function getFilteredFxPresets() {
@@ -419,12 +572,17 @@ function renderModal() {
 
   const userCnt = allList.filter(p => p.source === 'user').length;
   const facCnt = allList.filter(p => p.source === 'factory').length;
+  const famLbl = getFamilyLabel(getActiveFxFamily());
+  const isQu = getActiveFxFamily() === 'qu24';
+  const visibleCats = isQu ? FX_CATS.filter(c => c.id !== 'Dynamics') : FX_CATS;
+  const visibleSaveCats = isQu ? FX_SAVE_CATS.filter(c => c.id !== 'Dynamics') : FX_SAVE_CATS;
 
   host.innerHTML = `
     <div class="fxl-modal">
       <div class="fxl-head">
         <div class="fxl-hleft">
           <b class="fxl-brand">🎛 FX LIBRARY</b>
+          <span class="fxl-fam-pill">${famLbl}</span>
           <div class="fxl-slotsw">
             <button type="button" class="fxl-sw-arr" id="fxlPrevSlot" title="Önceki FX Slotu">◀</button>
             <span class="fxl-sw-cur" style="--fc:${slot.color || '#1ec8ff'}">
@@ -437,7 +595,7 @@ function renderModal() {
         </div>
         <div class="fxl-hright">
           <button type="button" class="cl-btn cyan" id="fxlImpBtn">📥 JSON YÜKLE</button>
-          <button type="button" class="cl-btn amber" id="fxlExpBtn" ${!userFxPresets.length ? 'disabled' : ''}>📤 USER JSON (${userFxPresets.length})</button>
+          <button type="button" class="cl-btn amber" id="fxlExpBtn" ${!userCnt ? 'disabled' : ''}>📤 USER JSON (${userCnt})</button>
           <input type="file" id="fxlImpFile" accept=".json,application/json" style="display:none">
           ${undoStack.length ? '<button type="button" class="cl-btn amber" id="fxlUndoBtn">↩ GERİ AL</button>' : ''}
           <button type="button" class="cl-btn" id="fxlCloseBtn">✕ KAPAT</button>
@@ -453,11 +611,11 @@ function renderModal() {
             <button type="button" class="${ui.source === 'user' ? 'on' : ''}" data-fxlsrc="user">💾 BENİM FX (${userCnt})</button>
           </div>
           <div class="cl-search-row">
-            <input type="text" id="fxlSearchIn" value="${esc(ui.search)}" placeholder="🔍 Hall, Plate, Delay, Snare, Bağlama, LA-2A ara...">
+            <input type="text" id="fxlSearchIn" value="${esc(ui.search)}" placeholder="🔍 Hall, Plate, Delay, Snare, Bağlama ara...">
             ${ui.search ? '<button type="button" id="fxlSearchClr">✕</button>' : ''}
           </div>
           <div class="cl-cat-row">
-            ${FX_CATS.map(c => `<button type="button" class="${ui.cat === c.id ? 'on' : ''}" data-fxlcat="${esc(c.id)}">${c.lbl}</button>`).join('')}
+            ${visibleCats.map(c => `<button type="button" class="${ui.cat === c.id ? 'on' : ''}" data-fxlcat="${esc(c.id)}">${c.lbl}</button>`).join('')}
           </div>
           <div class="cl-list">
             ${filtered.length ? filtered.map(p => `
@@ -474,26 +632,29 @@ function renderModal() {
 
         <!-- SAĞ: DETAY / KAYDET FORMU & UYGULA -->
         <div class="fxl-right">
-          ${ui.saveFormOpen ? `
+          ${ui.saveFormOpen ? (() => {
+            const chk = checkFxSaveAllowed(ui.slotIdx);
+            return `
             <div class="cl-save-box">
-              <div class="cl-sb-title">💾 ${slot.code} (${esc(slot.name)}) SLOTUNU FX KÜTÜPHANESİNE KAYDET</div>
+              <div class="cl-sb-title">💾 ${slot.code} (${esc(slot.name)}) SLOTUNU ${famLbl} KÜTÜPHANESİNE KAYDET</div>
               <div class="cl-sb-sub">Efekt tipi, SEND/INSERT modu ve tüm ince parametreler (GEQ dahil) saklanır.</div>
-              <label>FX PRESET ADI:<input type="text" id="fxlSaveName" maxlength="34" value="${esc(slot.name)} Ayarım"></label>
+              ${!chk.ok ? `<div class="cl-warn-bar"><span>⚠ ${esc(chk.reason)}</span></div>` : ''}
+              <label>FX PRESET ADI:<input type="text" id="fxlSaveName" maxlength="34" value="${esc(slot.name)} Ayarım" ${!chk.ok ? 'disabled' : ''}></label>
               <div class="cl-sb-lbl">KATEGORİ SEÇ:</div>
               <div class="cl-save-cats">
-                ${FX_SAVE_CATS.map(c => `
+                ${visibleSaveCats.map(c => `
                   <button type="button" class="${ui.saveCat === c.id ? 'on' : ''}" data-fxlsavecat="${esc(c.id)}">${c.lbl}</button>
                 `).join('')}
               </div>
               <label>💡 SAHA KULLANIM NOTU (İSTEĞE BAĞLI):
-                <textarea id="fxlSaveTip" rows="3" placeholder="Örn: Büyük düğün salonu solist hall · 2.4s · tizler yumuşak"></textarea>
+                <textarea id="fxlSaveTip" rows="3" placeholder="Örn: Büyük düğün salonu solist hall · 2.4s · tizler yumuşak" ${!chk.ok ? 'disabled' : ''}></textarea>
               </label>
               <div class="cl-sb-acts">
-                <button type="button" class="cl-btn green" id="fxlSaveConfirm">✓ FX KÜTÜPHANESİNE KAYDET</button>
+                <button type="button" class="cl-btn green" id="fxlSaveConfirm" ${!chk.ok ? 'disabled' : ''}>✓ FX KÜTÜPHANESİNE KAYDET</button>
                 <button type="button" class="cl-btn" id="fxlSaveCancel">✕ İPTAL</button>
               </div>
-            </div>
-          ` : (sel ? `
+            </div>`;
+          })() : (sel ? `
             <div class="cl-prev-head" style="--ic:${sel.color || '#1ec8ff'}">
               <span class="cl-prev-ico">${sel.icon || '🎛'}</span>
               <div class="cl-prev-t">
@@ -600,10 +761,11 @@ function renderModal() {
     const nm = (host.querySelector('#fxlSaveName')?.value || '').trim() || (slot.name + ' Ayarım');
     const tip = (host.querySelector('#fxlSaveTip')?.value || '').trim();
     const rec = saveSlotAsFxPreset(ui.slotIdx, nm, ui.saveCat, tip);
+    if (!rec) { renderModal(); return; }
     ui.saveFormOpen = false;
     ui.source = 'all';
     ui.cat = 'ALL';
-    if (rec) ui.selId = rec.id;
+    ui.selId = rec.id;
     renderModal();
   };
 
@@ -624,6 +786,7 @@ function renderModal() {
 
 function openModal(opts = {}) {
   const S = NG.S;
+  captureInitialSlotSigs();
   ui.open = true;
   ui.saveFormOpen = !!opts.openSave;
   ui.slotIdx = typeof opts.slotIdx === 'number' ? opts.slotIdx : (S ? (S.fxSel || 0) : 0);
@@ -636,16 +799,26 @@ function closeModal() {
   renderModal();
 }
 
+  if (NG.S && Array.isArray(NG.S.fxRack)) captureInitialSlotSigs();
+  setTimeout(captureInitialSlotSigs, 150);
+
 NG.FxLibrary = {
   open: openModal,
   close: closeModal,
   getFactoryPresets: () => FACTORY_FX,
   getUserPresets: () => userFxPresets,
+  getUserPresetsForActiveMixer,
+  getActiveFxFamily,
+  getFamilyLabel,
+  fmtMainParam,
+  checkFxSaveAllowed,
   saveSlotAsFxPreset,
   deleteUserFxPreset,
   applyFxPresetToSlot,
   exportFxJson,
   importFxJson,
+  undoLastFx,
+  hasUndo: () => undoStack.length > 0,
   replaceUserPresets(arr) {
     if (Array.isArray(arr)) { userFxPresets = deepClone(arr); saveUserFx(); }
   }
