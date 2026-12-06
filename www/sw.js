@@ -1,5 +1,5 @@
 /* NextGen Mix — service worker (network-first, offline shell fallback) */
-const CACHE = 'ngmix-shell-v91';
+const CACHE = 'ngmix-shell-v99';
 const SHELL = [
   './',
   './index.html',
@@ -53,7 +53,7 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   e.respondWith(
-    fetch(req).then((res) => {
+    fetch(req, { cache: 'no-cache' }).then((res) => {
       if (res && res.ok) {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(req, copy));

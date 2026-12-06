@@ -72,7 +72,7 @@ function selectTarget(kind, idx) {
     return;
   }
   NG.renderAll();
-  if (S.view === 'peq') layoutPeq();
+  if (S.view === 'peq') layoutPeq(false);
 }
 
 /* ---------------- Hızlı MG / DCA Düzenleme Paneli (Üst DSP Alanında) ---------------- */
@@ -202,9 +202,13 @@ function getLayerFaderIds() {
   return allCh;
 }
 
+let cachedStripMeters = [];
+let activeFaderDragCount = 0;
+
 NG.buildStrips = function() {
   const box = $('#strips');
   box.innerHTML = '';
+  cachedStripMeters = [];
   const ids = getLayerFaderIds();
 
   if (ids.length === 0) {
@@ -278,7 +282,8 @@ NG.buildStrips = function() {
 
     const stripCode = (meta.kind === 'ch') ? chCode(meta.chIdx) : meta.code;
     const isDcaStrip = meta.kind === 'dca';
-    const hasMixerDsp = (meta.kind === 'ch' || meta.kind === 'bus' || meta.kind === 'main' || meta.kind === 'fx');
+    const isPhoneBuild = app.classList.contains('is-phone') || (NG.Mobile && typeof NG.Mobile.isPhone === 'function' && NG.Mobile.isPhone());
+    const hasMixerDsp = !isPhoneBuild && (meta.kind === 'ch' || meta.kind === 'bus' || meta.kind === 'main' || meta.kind === 'fx');
     const mixerStripHtml = hasMixerDsp ? `
       <div class="st-mixer" data-mixerstrip="1">
         <div class="sm-blk b-pre" data-minigo="preamp" title="Preamp / Config aç">
@@ -372,24 +377,64 @@ NG.buildStrips = function() {
     }
 
     const tr = $('.ftrack', el);
+    const capEl = $('.cap', el);
+    const dbvEl = $('.dbv', el);
+    cachedStripMeters.push({
+      el,
+      kind: meta.kind,
+      idx: meta.kind === 'ch' ? meta.chIdx : (meta.kind === 'bus' ? meta.busIdx : ((meta.kind === 'fx' || meta.kind === 'fxsend') ? meta.fxIdx : 0)),
+      fill: $('.fill', el),
+      gr: $('.gr u', el),
+      gsq: $('.gsq s', el),
+      smG: $('.sm-g-bar i', el),
+      smC: $('.sm-c-bar i', el),
+      meta
+    });
+    let deferredSelect = false;
     bindFader(tr, () => meta.getDb(), v => {
       meta.setDb(v);
-      renderStrips();
-      if (meta.kind !== 'ch') renderMaster();
-      else if (G.mTarget !== 'main') renderSends();
+      if (dbvEl) dbvEl.textContent = dbTxt(v);
+      if (meta.kind === 'bus' || meta.kind === 'main' || meta.kind === 'fx' || meta.kind === 'fxsend') {
+        renderMaster();
+      } else if (meta.kind === 'ch' && G.mTarget !== 'main' && S.view === 'sends') {
+        renderSends();
+      }
     }, () => {
-      if (meta.kind === 'ch') selectTarget('ch', meta.chIdx);
-      else if (meta.kind === 'bus') selectTarget('bus', meta.busIdx);
-      else if (meta.kind === 'fx') selectTarget('fx', meta.fxIdx);
+      deferredSelect = false;
+      const curT = getSelTarget();
+      const alreadySel = (meta.kind === 'main' && curT.kind === 'main')
+        || (meta.kind === 'ch' && curT.kind === 'ch' && curT.idx === meta.chIdx)
+        || (meta.kind === 'bus' && curT.kind === 'bus' && curT.idx === meta.busIdx)
+        || (meta.kind === 'fx' && curT.kind === 'fx' && curT.idx === meta.fxIdx);
+      if (alreadySel) return;
+      // Tüm görünümlerde anında O(1) şerit vurgusu — ağır selectTarget/renderAll parmak kalkınca (pointerup) çalışır
+      const prevSel = $('#strips .strip.sel');
+      if (prevSel && prevSel !== el) prevSel.classList.remove('sel');
+      el.classList.add('sel');
+      if (meta.kind === 'ch') { S.sel = meta.chIdx; S.selTarget = { kind: 'ch', idx: meta.chIdx }; }
+      else if (meta.kind === 'bus') { S.selTarget = { kind: 'bus', idx: meta.busIdx }; }
+      else if (meta.kind === 'fx') { S.selTarget = { kind: 'fx', idx: meta.fxIdx }; }
+      else if (meta.kind === 'main') { S.selTarget = { kind: 'main', idx: 0 }; }
       else if (meta.kind === 'fxsend') {
         G.mTarget = 'fx' + meta.fxIdx;
         G.lastSendTarget = G.mTarget;
         G.sendsFdr = true;
-        if (getSelTarget().kind !== 'ch') selectTarget('ch', S.sel);
-        else { renderMaster(); renderStrips(); }
+        renderMaster();
       }
-      else if (meta.kind === 'main') selectTarget('main', 0);
-    });
+      deferredSelect = true;
+    }, () => {
+      if (deferredSelect) {
+        deferredSelect = false;
+        if (meta.kind === 'ch') selectTarget('ch', meta.chIdx);
+        else if (meta.kind === 'bus') selectTarget('bus', meta.busIdx);
+        else if (meta.kind === 'fx') selectTarget('fx', meta.fxIdx);
+        else if (meta.kind === 'main') selectTarget('main', 0);
+        else renderStrips();
+      } else if (meta.kind === 'dca' || (meta.kind === 'ch' && G.mTarget !== 'main')) {
+        renderStrips();
+        if (G.mTarget !== 'main') renderSends();
+      }
+    }, capEl);
 
     $('.mute', el).onclick = e => {
       e.stopPropagation();
@@ -501,10 +546,31 @@ NG.buildStrips = function() {
 };
 const lastFxClick = { id: '', ts: 0 };
 
-function bindFader(track, getDb, setDb, onDown) {
+function bindFader(track, getDb, setDb, onDown, onEnd, capEl) {
   let activePtrId = null;
   let startY = 0;
   let startT = 0;
+  let rectTop = 0;
+  let rectH = 120;
+  let baseTopPx = 0;
+  let capHalfH = 21;
+  let lastDb = NaN;
+  let lastTapTs = 0;
+  let lastTapY = 0;
+  let lastTapMoved = false;
+  let downY = 0;
+  const moveCapGpu = t => {
+    if (!capEl) return;
+    const curTopPx = 14 + (rectH - 28) * t;
+    const yShift = (curTopPx - baseTopPx) - capHalfH;
+    capEl.style.transform = `translate3d(-50%,${yShift.toFixed(1)}px,0)`;
+  };
+  const commitCapTop = () => {
+    if (!capEl) return;
+    delete capEl.dataset.dragging;
+    capEl.style.top = topCss(dbToT(getDb()));
+    capEl.style.transform = '';
+  };
   const applyDb = rawDb => {
     let db = rawDb;
     if (Math.abs(db) < 0.9) db = 0;
@@ -512,49 +578,93 @@ function bindFader(track, getDb, setDb, onDown) {
     if (NG.Access && typeof NG.Access.clampFaderDb === 'function') {
       db = NG.Access.clampFaderDb(db);
     }
-    setDb(Math.round(db * 10) / 10);
+    const qDb = Math.round(db * 10) / 10;
+    if (qDb === lastDb) return;
+    lastDb = qDb;
+    if (activePtrId !== null) moveCapGpu(dbToT(qDb));
+    setDb(qDb);
   };
   const upd = (e, isDown) => {
-    const r = track.getBoundingClientRect(), s = S.scale, Hh = Math.max(40, r.height / s);
+    const s = S.scale || 1;
     const fine = !!(S.settings && S.settings.system && S.settings.system.fineFader);
     let t;
     if (fine && !isDown) {
       const dy = (e.clientY - startY) / s;
-      t = clamp(startT + (dy / (Hh - 28)) * 0.45, 0, 1);
+      t = clamp(startT + (dy / (rectH - 28)) * 0.45, 0, 1);
     } else if (fine && isDown) {
       startY = e.clientY;
       startT = dbToT(getDb());
       return;
     } else {
-      const y = (e.clientY - r.top) / s;
-      t = clamp((y - 14) / (Hh - 28), 0, 1);
+      const y = (e.clientY - rectTop) / s;
+      t = clamp((y - 14) / (rectH - 28), 0, 1);
     }
     applyDb(tToDb(t));
   };
+  track.addEventListener('touchstart', e => {
+    // Mobil tarayıcıda yatay/dikey kaydırma beklemesini (scroll disambiguation) sıfırla
+    e.preventDefault();
+  }, { passive: false });
   track.addEventListener('pointerdown', e => {
     e.stopPropagation();
+    e.preventDefault();
     if (activePtrId !== null) return;
+    const nowTs = performance.now();
+    const allowDbl = !(S.settings && S.settings.system && S.settings.system.dblTapZero === false);
+    if (allowDbl && !lastTapMoved && (nowTs - lastTapTs) < 240 && Math.abs(e.clientY - lastTapY) < 16) {
+      lastTapTs = 0;
+      lastDb = NaN;
+      onDown && onDown();
+      applyDb(0);
+      commitCapTop();
+      onEnd && onEnd();
+      return;
+    }
+    lastTapTs = nowTs;
+    lastTapY = e.clientY;
+    lastTapMoved = false;
+    downY = e.clientY;
     activePtrId = e.pointerId;
+    activeFaderDragCount++;
     try { track.setPointerCapture(e.pointerId); } catch (_) {}
     onDown && onDown();
+    const r = track.getBoundingClientRect();
+    rectTop = r.top;
+    rectH = Math.max(40, r.height / (S.scale || 1));
+    if (capEl) {
+      capEl.dataset.dragging = '1';
+      capHalfH = (capEl.offsetHeight || 42) * 0.5;
+      baseTopPx = 14 + (rectH - 28) * dbToT(getDb());
+      capEl.style.top = baseTopPx.toFixed(1) + 'px';
+      capEl.style.transform = `translate3d(-50%,${(-capHalfH).toFixed(1)}px,0)`;
+    }
+    lastDb = NaN;
     upd(e, true);
   });
   track.addEventListener('pointermove', e => {
     if (activePtrId === null || e.pointerId !== activePtrId) return;
+    if (Math.abs(e.clientY - downY) > 6) lastTapMoved = true;
     upd(e, false);
   });
   const end = e => {
-    if (activePtrId === null || e.pointerId !== activePtrId) return;
+    if (activePtrId === null || (e && e.pointerId !== undefined && e.pointerId !== activePtrId)) return;
     activePtrId = null;
+    if (activeFaderDragCount > 0) activeFaderDragCount--;
+    lastDb = NaN;
+    commitCapTop();
+    onEnd && onEnd();
   };
   track.addEventListener('pointerup', end);
   track.addEventListener('pointercancel', end);
-  track.addEventListener('lostpointercapture', () => { activePtrId = null; });
+  track.addEventListener('lostpointercapture', () => end());
   track.addEventListener('dblclick', e => {
     e.stopPropagation();
     const allowDbl = !(S.settings && S.settings.system && S.settings.system.dblTapZero === false);
     if (!allowDbl) return;
+    lastDb = NaN;
     applyDb(0);
+    commitCapTop();
+    onEnd && onEnd();
   });
 }
 
@@ -703,9 +813,12 @@ function rebuildMixRail() {
 NG.rebuildMixRail = rebuildMixRail;
 
 function buildStatic() {
-  [[10, '+10'], [5, '+5'], [0, '0dB'], [-5, '-5'], [-10, '-10'], [-20, '-20'], [-40, '-40'], [-100, '-∞']].forEach(([d, l]) => {
-    const s = document.createElement('span'); s.textContent = l; if (d === 0) s.className = 'z'; s.style.top = topCss(dbToT(d)); $('#mScale').appendChild(s);
-  });
+  const mScaleEl = $('#mScale');
+  if (mScaleEl) {
+    [[10, '+10'], [5, '+5'], [0, '0dB'], [-5, '-5'], [-10, '-10'], [-20, '-20'], [-40, '-40'], [-100, '-∞']].forEach(([d, l]) => {
+      const s = document.createElement('span'); s.textContent = l; if (d === 0) s.className = 'z'; s.style.top = topCss(dbToT(d)); mScaleEl.appendChild(s);
+    });
+  }
   rebuildMixRail();
   const mPaflBtn = $('#mPafl');
   const mPaflPhBtn = $('#mPaflPh');
@@ -792,10 +905,23 @@ function buildStatic() {
     }
   };
 
-  bindFader($('#mTrack'), getCurMasterDb, v => { setCurMasterDb(v); renderMaster(); renderStrips(); }, () => {
-    openActiveMasterDsp();
-  });
-  $('#mMute').onclick = () => {
+  const mCapEl = $('#mCap');
+  const mReadEl = $('#mRead');
+  const mTrackEl = $('#mTrack');
+  if (mTrackEl) {
+    bindFader(mTrackEl, getCurMasterDb, v => {
+      setCurMasterDb(v);
+      if (mReadEl) {
+        const suffix = mReadEl.textContent.split(' · ')[1] || 'LR';
+        mReadEl.textContent = dbTxt(v) + ' · ' + suffix;
+      }
+    }, null, () => {
+      renderMaster();
+      if (S.layer === 'mix' || S.layer === 'fx' || S.layer === 'c1' || S.layer === 'c2' || S.layer === 'c3') renderStrips();
+    }, mCapEl);
+  }
+  const mMuteEl = $('#mMute');
+  if (mMuteEl) mMuteEl.onclick = () => {
     const br = NG.MixerBridge;
     const p = parseMasterTarget(G.mTarget);
     if (p.type === 'main') {
@@ -834,8 +960,8 @@ function buildStatic() {
 
   const syncChMg = () => { if (NG.MixerBridge) NG.MixerBridge.setChMuteGroups(S.sel, cur().mg); };
 
-  const dca = $('#dcaCircs'); for (let k = 0; k < 4; k++) { const b = document.createElement('button'); b.className = 'circ dca'; b.textContent = k + 1; b.onclick = e => { e.stopPropagation(); cur().dca[k] ^= 1; NG.renderAll(); }; dca.appendChild(b); }
-  const mg = $('#mgSqs'); for (let k = 0; k < 4; k++) { const b = document.createElement('button'); b.className = 'sqb'; b.textContent = k + 1; b.onclick = e => { e.stopPropagation(); cur().mg[k] ^= 1; syncChMg(); NG.renderAll(); }; mg.appendChild(b); }
+  const dca = $('#dcaCircs'); if (dca) for (let k = 0; k < 4; k++) { const b = document.createElement('button'); b.className = 'circ dca'; b.textContent = k + 1; b.onclick = e => { e.stopPropagation(); cur().dca[k] ^= 1; NG.renderAll(); }; dca.appendChild(b); }
+  const mg = $('#mgSqs'); if (mg) for (let k = 0; k < 4; k++) { const b = document.createElement('button'); b.className = 'sqb'; b.textContent = k + 1; b.onclick = e => { e.stopPropagation(); cur().mg[k] ^= 1; syncChMg(); NG.renderAll(); }; mg.appendChild(b); }
   const cl = $('#clAssign');
   if (cl) {
     ['c1', 'c2', 'c3'].forEach((ck, k) => {
@@ -858,7 +984,7 @@ function buildStatic() {
     });
   }
   const bb = $('#busBars');
-  for (let k = 0; k < 10; k++) {
+  if (bb) for (let k = 0; k < 10; k++) {
     const isBus = k < 6;
     const sendIdx = isBus ? k : (k - 6);
     const sendNum = k + 1;
@@ -898,7 +1024,7 @@ function buildStatic() {
     bb.appendChild(r);
   }
 
-  const pm = $('#preMeter'); for (let k = 0; k < 18; k++) pm.appendChild(document.createElement('i'));
+  const pm = $('#preMeter'); if (pm) for (let k = 0; k < 18; k++) pm.appendChild(document.createElement('i'));
 
   // İkon seçici popup (klasik ses mikseri ikonları)
   const MIXER_ICONS = ['', '🎤', '🎙️', '🎸', '🎹', '🥁', '🎻', '🎷', '🎺', '🎧', '💻', '📺', '🔌', '🔊', '🎶', '✨'];
@@ -931,11 +1057,14 @@ function buildStatic() {
   }
 
   const sw = $('#swatches');
-  const none = document.createElement('button'); none.className = 'sw none'; none.textContent = 'NÖTR'; none.onclick = () => { const t = getSelTarget(); cur().color = null; if (NG.MixerBridge) NG.MixerBridge.setChannelColor(t.kind, t.idx, null); NG.renderAll(); }; sw.appendChild(none);
-  COLORS.forEach(c => { const b = document.createElement('button'); b.className = 'sw'; b.style.background = c; b.dataset.c = c; b.onclick = () => { const t = getSelTarget(); cur().color = c; if (NG.MixerBridge) NG.MixerBridge.setChannelColor(t.kind, t.idx, c); NG.renderAll(); }; sw.appendChild(b); });
+  if (sw) {
+    const none = document.createElement('button'); none.className = 'sw none'; none.textContent = 'NÖTR'; none.onclick = () => { const t = getSelTarget(); cur().color = null; if (NG.MixerBridge) NG.MixerBridge.setChannelColor(t.kind, t.idx, null); NG.renderAll(); }; sw.appendChild(none);
+    COLORS.forEach(c => { const b = document.createElement('button'); b.className = 'sw'; b.style.background = c; b.dataset.c = c; b.onclick = () => { const t = getSelTarget(); cur().color = c; if (NG.MixerBridge) NG.MixerBridge.setChannelColor(t.kind, t.idx, c); NG.renderAll(); }; sw.appendChild(b); });
+  }
+  const dcaAsg = $('#dcaAssign'), mgAsg = $('#mgAssign');
   for (let k = 0; k < 4; k++) {
-    const a = document.createElement('button'); a.className = 'circ dca'; a.textContent = String(k + 1); a.onclick = () => { cur().dca[k] ^= 1; NG.renderAll(); }; $('#dcaAssign').appendChild(a);
-    const m = document.createElement('button'); m.className = 'sqb'; m.textContent = String(k + 1); m.onclick = () => { cur().mg[k] ^= 1; syncChMg(); NG.renderAll(); }; $('#mgAssign').appendChild(m);
+    if (dcaAsg) { const a = document.createElement('button'); a.className = 'circ dca'; a.textContent = String(k + 1); a.onclick = () => { cur().dca[k] ^= 1; NG.renderAll(); }; dcaAsg.appendChild(a); }
+    if (mgAsg) { const m = document.createElement('button'); m.className = 'sqb'; m.textContent = String(k + 1); m.onclick = () => { cur().mg[k] ^= 1; syncChMg(); NG.renderAll(); }; mgAsg.appendChild(m); }
   }
   const preCl = $('#preClAssign');
   if (preCl) {
@@ -956,7 +1085,8 @@ function buildStatic() {
       preCl.appendChild(b);
     });
   }
-  $('#nameSave').onclick = () => {
+  const nameSaveBtn = $('#nameSave');
+  if (nameSaveBtn) nameSaveBtn.onclick = () => {
     const t = getSelTarget();
     const raw = $('#nameIn').value.trim().toUpperCase().slice(0, 10);
     const finalName = raw || NG.getDefaultName(t.kind, t.idx);
@@ -965,8 +1095,10 @@ function buildStatic() {
     if (NG.MixerBridge) NG.MixerBridge.setChannelName(t.kind, t.idx, finalName);
     NG.renderAll();
   };
-  $('#insSlots').innerHTML = ''; INSERT_FX.forEach((n, k) => { const b = document.createElement('button'); b.className = 'chipb'; b.innerHTML = `FX ${k + 1}<small>${n}</small>`; b.onclick = () => { const t = getSelTarget(); cur().insSlot = k; cur().insOn = true; if (NG.MixerBridge) NG.MixerBridge.setChannelInsert(t.idx, true, k, t.kind); NG.renderAll(); }; b.dataset.slot = k; $('#insSlots').appendChild(b); });
-  $('#insClear').onclick = () => { const t = getSelTarget(); cur().insSlot = -1; cur().insOn = false; if (NG.MixerBridge) NG.MixerBridge.setChannelInsert(t.idx, false, -1, t.kind); NG.renderAll(); };
+  const insSlotsEl = $('#insSlots');
+  if (insSlotsEl) { insSlotsEl.innerHTML = ''; INSERT_FX.forEach((n, k) => { const b = document.createElement('button'); b.className = 'chipb'; b.innerHTML = `FX ${k + 1}<small>${n}</small>`; b.onclick = () => { const t = getSelTarget(); cur().insSlot = k; cur().insOn = true; if (NG.MixerBridge) NG.MixerBridge.setChannelInsert(t.idx, true, k, t.kind); NG.renderAll(); }; b.dataset.slot = k; insSlotsEl.appendChild(b); }); }
+  const insClearEl = $('#insClear');
+  if (insClearEl) insClearEl.onclick = () => { const t = getSelTarget(); cur().insSlot = -1; cur().insOn = false; if (NG.MixerBridge) NG.MixerBridge.setChannelInsert(t.idx, false, -1, t.kind); NG.renderAll(); };
 
   const outIns = $('#outInsSlots');
   if (outIns) {
@@ -1012,8 +1144,9 @@ function buildStatic() {
     NG.renderAll();
   };
 
-  [['EXP2', 'EXP 2:1'], ['EXP3', 'EXP 3:1'], ['EXP4', 'EXP 4:1'], ['GATE', 'GATE'], ['DUCK', 'DUCKER']].forEach(([v, l]) => {
-    const b = document.createElement('button'); b.textContent = l; b.dataset.m = v; b.onclick = () => { cur().gate.mode = v; if (NG.MixerBridge) NG.MixerBridge.setGate(S.sel, { mode: v }, true); NG.renderAll(); }; $('#gateModes').appendChild(b);
+  const gateModesEl = $('#gateModes');
+  if (gateModesEl) [['EXP2', 'EXP 2:1'], ['EXP3', 'EXP 3:1'], ['EXP4', 'EXP 4:1'], ['GATE', 'GATE'], ['DUCK', 'DUCKER']].forEach(([v, l]) => {
+    const b = document.createElement('button'); b.textContent = l; b.dataset.m = v; b.onclick = () => { cur().gate.mode = v; if (NG.MixerBridge) NG.MixerBridge.setGate(S.sel, { mode: v }, true); NG.renderAll(); }; gateModesEl.appendChild(b);
   });
 
   const rebuildSendsPanel = () => {
@@ -1043,10 +1176,10 @@ function buildStatic() {
   };
   initBusLinkPanPop();
 
-  buildPeq();
-  buildGateComp();
-  initDropdownsAndCompPages();
-  NG.wireRouting();
+  try { buildPeq(); } catch (e) { console.error('[NG BOOT] buildPeq:', e); }
+  try { buildGateComp(); } catch (e) { console.error('[NG BOOT] buildGateComp:', e); }
+  try { initDropdownsAndCompPages(); } catch (e) { console.error('[NG BOOT] initDropdowns:', e); }
+  try { if (typeof NG.wireRouting === 'function') NG.wireRouting(); } catch (e) { console.error('[NG BOOT] wireRouting:', e); }
 }
 
 /* Gerçek Behringer XR18 / X-Air logaritmik fader/send eğrisi (-∞=0%, -60=6.25%, -30=25%, -20=37.5%, -10=50%, 0dB=75%, +10=100%) */
@@ -1860,11 +1993,17 @@ function renderMixerStripDsp(el, meta) {
       eSt.textContent = eqOn ? ((caps.eqBands >= 6) ? '6B IN' : 'IN') : 'OFF';
       eSt.className = 'sm-st sm-e-st' + (eqOn ? ' on-cy' : '');
     }
-    const paths = buildMiniEqSvgPaths(obj.eq, hasHpf && obj.lc, obj.lcFreq || 80);
-    const lEl = $('.sm-eq-line', eBlk);
-    const fEl = $('.sm-eq-fill', eBlk);
-    if (lEl) lEl.setAttribute('d', paths.line);
-    if (fEl) fEl.setAttribute('d', paths.fill);
+    const bands = (obj.eq && Array.isArray(obj.eq.bands)) ? obj.eq.bands : [];
+    const eqKey = `${eqOn ? 1 : 0}|${(hasHpf && obj.lc) ? Math.round(obj.lcFreq || 80) : 0}|${S.mixer}|` +
+      bands.map(b => `${b.on ? 1 : 0}:${Math.round(b.f)}:${Math.round(b.g * 10)}:${Math.round((b.q || 1.4) * 10)}:${b.shape || ''}`).join(';');
+    if (eBlk._eqKey !== eqKey) {
+      eBlk._eqKey = eqKey;
+      const paths = buildMiniEqSvgPaths(obj.eq, hasHpf && obj.lc, obj.lcFreq || 80);
+      const lEl = $('.sm-eq-line', eBlk);
+      const fEl = $('.sm-eq-fill', eBlk);
+      if (lEl) lEl.setAttribute('d', paths.line);
+      if (fEl) fEl.setAttribute('d', paths.fill);
+    }
   }
 
   // 4) COMP / DYNAMICS
@@ -2077,7 +2216,7 @@ function renderStrips() {
       if (dcaEl) { dcaEl.classList.remove('on', 'act'); }
       if (mgEl) { mgEl.classList.remove('on', 'act'); }
     }
-    if (S.view === 'mixer' || app.classList.contains('is-mixer-view')) {
+    if (!app.classList.contains('is-phone') && (S.view === 'mixer' || app.classList.contains('is-mixer-view'))) {
       renderMixerStripDsp(el, meta);
     }
   });
@@ -2105,8 +2244,11 @@ function renderMaster() {
 
   $('#mfBadge').textContent = isMain ? 'LR · ST' : label;
   $('#mfVlab').textContent = shortLbl;
-  $('#mCap').style.top = topCss(dbToT(db));
-  $('#mCap').style.setProperty('--cc', muted ? '#ff3b47' : col);
+  const mCapDom = $('#mCap');
+  if (mCapDom) {
+    if (!mCapDom.dataset.dragging) mCapDom.style.top = topCss(dbToT(db));
+    mCapDom.style.setProperty('--cc', muted ? '#ff3b47' : col);
+  }
   const mMaxDb = (NG.Access && !NG.Access.isAdmin()) ? NG.Access.getMaxFaderDb() : 10;
   const mTr = $('#mTrack');
   if (mTr) {
@@ -2735,29 +2877,7 @@ function renderSends() {
     $('.bpp-val', card).textContent = !isLinked ? 'MONO' : (pv === 0 ? 'CENTER' : (pv < 0 ? 'L ' + Math.abs(pv) : 'R ' + pv));
   });
 
-  // CH VIEW içindeki mini Bus/FX barları (aynı gerçek XR18 eğrisi ile)
-  $$('#busBars .bb').forEach((r, k) => {
-    const s = c.sends ? (k < 6 ? c.sends.bus[k] : c.sends.fx[k - 6]) : null;
-    if (!s) {
-      r.style.opacity = '0.25';
-      $('u', r).style.width = '0%';
-      const em = $('em', r); if (em) em.textContent = '—';
-      return;
-    }
-    r.style.opacity = '';
-    const isSubgrp = k < 6 && normalizeSendTap(s.tap, 'bus') === 'SUBGRP';
-    const effDb = isSubgrp ? 0 : s.db;
-    const t = effDb <= -99 ? 0 : clamp(sendDbToT(effDb), 0, 1);
-    const u = $('u', r); u.style.width = (t * 100) + '%'; u.style.background = k < 6 ? '#1ec8ff' : '#c97aff';
-    const th = $('.bb-thumb', r);
-    if (th) {
-      th.style.left = clamp(t * 100, 5, 95) + '%';
-      th.style.opacity = (effDb <= -99 || chMuted) ? '0.45' : '1';
-    }
-    $('span', r).style.color = t > 0 ? u.style.background : '';
-    const em = $('em', r);
-    if (em) em.textContent = effDb <= -99 ? 'OFF' : (isSubgrp ? 'GRP' : (effDb > 0 ? '+' : '') + effDb.toFixed(0));
-  });
+  // (CH VIEW kaldırıldığı için eski #busBars güncellemesi temizlendi)
 }
 
 function renderPages() {
@@ -2768,10 +2888,60 @@ function renderPages() {
   if ($('#preNavSub')) $('#preNavSub').innerHTML = p === 0 ? 'FX<br>INS' : 'INPUT<br>MAIN';
 }
 
-NG.renderAll = function() {
-  renderStrips(); renderMaster(); NG.renderControls(); renderSends(); renderPages(); drawGateComp(); drawDucker(); drawPeq(); renderQuGeq28();
-  if (S.view === 'automix' && typeof NG.syncAutomixUi === 'function') NG.syncAutomixUi();
-  if (S.view === 'kiosk' && NG.Access && typeof NG.Access.renderKioskPanel === 'function') NG.Access.renderKioskPanel();
+function syncRailAndHeader() {
+  const c = cur();
+  const tgt = getSelTarget();
+  const caps = NG.getTargetCaps(tgt);
+  const tgtCode = NG.getTargetCode(tgt);
+  const isQuPre = S.mixer === 'qu24';
+  const chTitleEl = $('#chTitle');
+  if (chTitleEl) {
+    chTitleEl.textContent = (c.name && c.name.trim() && c.name.trim().toUpperCase() !== tgtCode.toUpperCase())
+      ? `${c.icon ? c.icon + ' ' : ''}${tgtCode} · ${c.name}`
+      : `${c.icon ? c.icon + ' ' : ''}${tgtCode}`;
+  }
+  $$('#railTop .rb[data-view]').forEach(b => {
+    const vw = b.dataset.view;
+    if (vw === 'mixer') {
+      b.classList.remove('dis');
+      return;
+    }
+    b.classList.toggle('dis', caps[vw] === false);
+    if (vw === 'preamp') b.textContent = tgtCode;
+    if (vw === 'peq') b.textContent = (isQuPre && (tgt.kind === 'main' || tgt.kind === 'bus')) ? 'PEQ / GEQ' : 'PEQ';
+  });
+}
+
+NG.renderAll = function(opts) {
+  const t0 = NG._diagOn ? performance.now() : 0;
+  const o = opts || {};
+  const isProc = S.screen === 'processing';
+  const isPhoneFaderOnly = app.classList.contains('is-phone') && app.dataset.phonePane !== 'dsp';
+  const dspVisible = isProc && S.view !== 'mixer' && !isPhoneFaderOnly;
+
+  if (isProc && !o.skipStrips) renderStrips();
+  if (!o.skipMaster) renderMaster();
+  syncRailAndHeader();
+
+  if (dspVisible) {
+    const v = S.view;
+    if (v === 'preamp' || v === 'gate' || v === 'comp' || v === 'ducker' || v === 'peq' || v === 'sends') {
+      NG.renderControls();
+    }
+    if (v === 'preamp') renderPages();
+    else if (v === 'sends') renderSends();
+    else if (v === 'gate' || v === 'comp') drawGateComp();
+    else if (v === 'ducker') drawDucker();
+    else if (v === 'peq') { drawPeq(); renderQuGeq28(); }
+    else if (v === 'automix' && typeof NG.syncAutomixUi === 'function') NG.syncAutomixUi();
+    else if (v === 'kiosk' && NG.Access && typeof NG.Access.renderKioskPanel === 'function') NG.Access.renderKioskPanel();
+  } else if (NG._diagStats) {
+    NG._diagStats.skippedHiddenRenders++;
+  }
+  if (NG._diagOn && NG._diagStats) {
+    NG._diagStats.renderAllCount++;
+    NG._diagStats.lastRenderAllMs = performance.now() - t0;
+  }
 };
 
 const VIEW_TITLES = {
@@ -2942,8 +3112,8 @@ function setView(v) {
   if (v === 'kiosk' && NG.Access && typeof NG.Access.renderKioskPanel === 'function') {
     NG.Access.renderKioskPanel();
   }
-  NG.renderAll();
-  if (v === 'peq') layoutPeq();
+  NG.renderAll({ skipStrips: !isMixerView, skipMaster: true });
+  if (v === 'peq') layoutPeq(false);
 }
 NG.setView = setView;
 
@@ -2968,6 +3138,8 @@ NG.setScreen = function(s) {
   const isSetupOrAccess = (s === 'setup' || s === 'access' || s === 'settings');
   if ($('#settingsScreen')) $('#settingsScreen').classList.toggle('hidden', !isSetupOrAccess);
   $('#placeholder').classList.toggle('hidden', ['processing', 'routing', 'fx', 'scenes', 'tools', 'setup', 'access', 'settings'].includes(s));
+  if (s !== 'fx' && typeof NG.stopFxAnim === 'function') NG.stopFxAnim();
+  if (s !== 'tools' && typeof NG.stopToolsAnim === 'function') NG.stopToolsAnim();
   if (s === 'routing') NG.renderRouting();
   else if (s === 'fx' && NG.renderFx) NG.renderFx();
   else if (s === 'scenes' && NG.renderScenes) NG.renderScenes();
@@ -3027,6 +3199,7 @@ function mkPath(arr) { return arr.map((p, k) => (k ? 'L' : 'M') + p[0].toFixed(1
 function buildGateComp() {
   const gSvg = $('#gateBig');
   const cSvg = $('#compBig');
+  if (!gSvg || !cSvg) return;
   gSvg.innerHTML = '<g id="gGrid"></g><line id="gThrGuide" stroke="rgba(255,159,28,.45)" stroke-width="1.2" stroke-dasharray="3 3"/><path id="gFill" fill="rgba(46,230,115,.15)"/><path id="gLine" fill="none" stroke="#2ee673" stroke-width="2.5" vector-effect="non-scaling-stroke"/><circle id="gThr" r="6" fill="#fff" stroke="#ff9f1c" stroke-width="2.2"/><text id="gThrT" fill="#ff9f1c" font-size="11" font-weight="800"></text><text id="gRngT" fill="#ff6b74" font-size="11" font-weight="800"></text><circle id="gLive" r="4.5" fill="#2ee673"/>';
   cSvg.innerHTML = '<g id="cGrid"></g><line id="cThrGuide" stroke="rgba(255,159,28,.45)" stroke-width="1.2" stroke-dasharray="3 3"/><path id="cFill" fill="rgba(30,200,255,.15)"/><path id="cLine" fill="none" stroke="#1ec8ff" stroke-width="2.5" vector-effect="non-scaling-stroke"/><circle id="cThr" r="6" fill="#fff" stroke="#ff9f1c" stroke-width="2.2"/><text id="cThrT" fill="#ff9f1c" font-size="11" font-weight="800"></text><text id="cInfoT" fill="#2ee673" font-size="10.5" font-weight="800"></text><circle id="cLive" r="4.5" fill="#2ee673"/>';
   let cg = '';
@@ -3120,6 +3293,10 @@ function buildGateComp() {
 }
 
 function drawGateComp() {
+  if (!$('#gLine') || !$('#cLine')) {
+    if ($('#gateBig') && $('#compBig')) buildGateComp();
+    if (!$('#gLine') || !$('#cLine')) return;
+  }
   const c = cur(), g = c.gate, p = c.comp;
   const isQu = S.mixer === 'qu24';
   const isDuck = !isQu && g.mode === 'DUCK';
@@ -3138,10 +3315,6 @@ function drawGateComp() {
   const tt = $('#gThrT'); tt.setAttribute('x', clamp(tx + 8, 8, 206)); tt.setAttribute('y', clamp(ty - 10, 16, 275)); tt.textContent = 'THR ' + Math.round(g.thr) + ' dB';
   const rt = $('#gRngT'); rt.setAttribute('x', 8); rt.setAttribute('y', 16); rt.textContent = (isQu ? 'DEPTH -' : (isDuck ? 'DUCK -' : 'RNG -')) + Math.round(g.range) + ' dB';
   $('#gateBig').style.opacity = g.on ? '1' : '0.42';
-  const mg = []; for (let i = -80; i <= 0; i += 2) mg.push([(i + 80) / 80 * 100, 60 - (gateOut(i, g) + 80) / 80 * 60]);
-  $('#mgGate path').setAttribute('d', mkPath(mg));
-  $('#mgGate path').setAttribute('stroke', gCol);
-  $('#mgGate').style.opacity = g.on ? '1' : '0.38';
 
   const isLim = !isQu && p.mode === 'LIMITER';
   const cCol = isLim ? '#ff9f1c' : '#1ec8ff';
@@ -3161,11 +3334,6 @@ function drawGateComp() {
   const cit = $('#cInfoT');
   if (cit) { cit.setAttribute('x', 8); cit.setAttribute('y', 16); cit.textContent = `${isQu ? 'GAIN' : 'MAKEUP'} +${(p.makeup || 0).toFixed(1)} dB`; }
   $('#compBig').style.opacity = p.on ? '1' : '0.42';
-
-  const mc = []; for (let i = -60; i <= 0; i += 2) mc.push([(i + 60) / 60 * 100, 60 - (compOutRaw(i, p) + 60) / 60 * 60]);
-  $('#mgComp path').setAttribute('d', mkPath(mc));
-  $('#mgComp path').setAttribute('stroke', cCol);
-  $('#mgComp').style.opacity = p.on ? '1' : '0.38';
 }
 
 function drawDucker() {
@@ -3193,7 +3361,8 @@ function drawDucker() {
   dSvg.style.opacity = dk.on ? '1' : '0.42';
 }
 
-let PW = 800, PH = 260, selBand = 1, selParam = 'f'; // selBand: 0..(N-1) veya -1 (HPF)
+let PW = 800, PH = 260, lastPeqW = 0, lastPeqH = 0, selBand = 1, selParam = 'f'; // selBand: 0..(N-1) veya -1 (HPF)
+let peqRtaCtx = null, peqRtaGradCanvas = null, peqRtaCw = 0, peqRtaCh = 0;
 let curPeqBandCount = 4;
 let curPeqHasHpf = true;
 const QU_COLS = ['#2ee673', '#c97aff', '#1ec8ff', '#3b82f6', '#ff9f1c', '#ff5c8a'];
@@ -3578,9 +3747,8 @@ function drawQuGeq28Rta(t) {
 
 function buildPeq() {
   const svg = $('#peqSvg');
-  svg.innerHTML = `<defs><linearGradient id="peqRtaGrad" gradientUnits="userSpaceOnUse" x1="0" y1="220" x2="0" y2="12"><stop offset="0%" stop-color="#1ec8ff"/><stop offset="56%" stop-color="#2ee673"/><stop offset="76%" stop-color="#ffd026"/><stop offset="88%" stop-color="#ff9f1c"/><stop offset="96%" stop-color="#ff3b47"/></linearGradient></defs><g id="gridG"></g><g id="rtaG" opacity="0.46"></g><path id="hpfAreaP" fill="rgba(122,184,217,0.14)"/><path id="hpfLineP" fill="none" stroke="#7ab8d9" stroke-width="1.8" stroke-dasharray="5 3" vector-effect="non-scaling-stroke"/><g id="bandFillsG"></g><g id="bandStrokesG"></g><path id="eqLineP" fill="none" stroke="#eaff38" stroke-width="2.4" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><g id="freqLblG" pointer-events="none"></g><g id="nodesG"></g>`;
-  const rg = $('#rtaG');
-  for (let i = 0; i < PEQ_RTA_BANDS; i++) { const r = document.createElementNS(NS, 'rect'); r.setAttribute('rx', '1'); r.setAttribute('fill', 'url(#peqRtaGrad)'); rg.appendChild(r); }
+  if (!svg) return;
+  svg.innerHTML = `<g id="gridG"></g><path id="hpfAreaP" fill="rgba(122,184,217,0.14)"/><path id="hpfLineP" fill="none" stroke="#7ab8d9" stroke-width="1.8" stroke-dasharray="5 3" vector-effect="non-scaling-stroke"/><g id="bandFillsG"></g><g id="bandStrokesG"></g><path id="eqLineP" fill="none" stroke="#eaff38" stroke-width="2.4" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><g id="freqLblG" pointer-events="none"></g><g id="nodesG"></g>`;
   ensurePeqBandCount(4, true);
 
   $$('#peqShapes .qu-shp').forEach(btn => {
@@ -3795,7 +3963,8 @@ function buildPeq() {
       updateQuMatrix(); drawPeq();
     }
   }, { passive: false });
-  $('#eqFlat').onclick = () => {
+  const eqFlatBtn = $('#eqFlat');
+  if (eqFlatBtn) eqFlatBtn.onclick = () => {
     const tgt = getSelTarget();
     cur().eq.bands.forEach((b, k) => {
       b.g = 0; b.shape = 'bell';
@@ -3884,10 +4053,42 @@ function updateQuMatrix() {
   if ($('#quSlFill')) $('#quSlFill').style.width = (clamp(t, 0, 1) * 100) + '%';
 }
 
-function layoutPeq() {
+function syncPeqRtaCanvasSize() {
+  const cv = $('#peqRtaCanvas');
+  if (!cv || PW < 10 || PH < 10) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const pw = Math.round(PW * dpr);
+  const ph = Math.round(PH * dpr);
+  if (cv.width !== pw || cv.height !== ph || !peqRtaCtx) {
+    cv.width = pw;
+    cv.height = ph;
+    peqRtaCw = PW;
+    peqRtaCh = PH;
+    peqRtaCtx = cv.getContext('2d');
+    if (peqRtaCtx) {
+      peqRtaCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const grad = peqRtaCtx.createLinearGradient(0, PH - 16, 0, 10);
+      grad.addColorStop(0.00, '#1ec8ff');
+      grad.addColorStop(0.56, '#2ee673');
+      grad.addColorStop(0.76, '#ffd026');
+      grad.addColorStop(0.88, '#ff9f1c');
+      grad.addColorStop(0.96, '#ff3b47');
+      peqRtaGradCanvas = grad;
+    }
+  }
+}
+
+function layoutPeq(forceDraw = true) {
   const svg = $('#peqSvg'), r = svg.getBoundingClientRect();
   if (r.width < 10 || r.height < 10) return;
-  PW = Math.round(r.width / S.scale); PH = Math.round(r.height / S.scale);
+  const nextW = Math.round(r.width / S.scale), nextH = Math.round(r.height / S.scale);
+  if (nextW === lastPeqW && nextH === lastPeqH) {
+    syncPeqRtaCanvasSize();
+    if (forceDraw) drawPeq();
+    return;
+  }
+  PW = lastPeqW = nextW;
+  PH = lastPeqH = nextH;
   svg.setAttribute('viewBox', `0 0 ${PW} ${PH}`);
   let h = '';
   let fg = '';
@@ -3915,12 +4116,8 @@ function layoutPeq() {
   $('#gridG').innerHTML = h;
   const fLbl = $('#freqLblG');
   if (fLbl) fLbl.innerHTML = fg;
-  const rtaGrad = $('#peqRtaGrad');
-  if (rtaGrad) { rtaGrad.setAttribute('y1', String(PH - 16)); rtaGrad.setAttribute('y2', '10'); }
-  const rtaStep = PW / PEQ_RTA_BANDS;
-  const rtaGap = rtaStep >= 9 ? 2.4 : 1.6;
-  const rtaW = Math.max(2, rtaStep - rtaGap);
-  $$('#rtaG rect').forEach((r2, i) => { r2.setAttribute('width', rtaW.toFixed(2)); r2.setAttribute('x', (i * rtaStep + rtaGap * 0.5).toFixed(2)); });
+  syncPeqRtaCanvasSize();
+  // Boyut gerçekten değiştiğinde PEQ eğrisi ve düğümler yeni viewBox'a göre mutlaka yeniden çizilir
   drawPeq();
 }
 
@@ -4283,12 +4480,15 @@ function tick(now) {
   if (S.view === 'automix' && typeof NG.updateAutomixMeters === 'function') {
     NG.updateAutomixMeters(now);
   }
-  if (now - last < 50) return; last = now;
+  const tickGap = activeFaderDragCount > 0 ? 45 : 30;
+  if (now - last < tickGap) return; last = now;
   const t = (now - T0) / 1000;
   const br = NG.MixerBridge;
   const isLiveUdp = !!(br && br.mode === 'udp' && br.connected);
   const lm = br ? br.meters : null;
+  const isProcScreen = S.screen === 'processing';
 
+  if (isProcScreen) {
   S.ch.forEach((c, i) => {
     if (isLiveUdp && lm) {
       const sigDb = lm.live ? lm.ch[i] : -90;
@@ -4307,18 +4507,25 @@ function tick(now) {
     }
   });
   if (!isLiveUdp) {
-    S.ch.forEach(c => {
-      const keyDb = getGateKeyDb(c);
-      const outDb = gateOut(keyDb, c.gate);
-      const atten = Math.max(0, keyDb - outDb);
-      const tgtOpen = clamp(1 - atten / Math.max(3, c.gate.range || 24), 0, 1);
-      const rate = tgtOpen > c._open ? 0.45 : 0.16;
-      c._open += (tgtOpen - c._open) * rate;
-
-      const cKeyDb = getCompKeyDb(c);
-      const gr = c.comp.on ? Math.max(0, cKeyDb - compOutRaw(cKeyDb, c.comp)) : 0;
-      c._gr += (gr - c._gr) * 0.5;
-    });
+    for (let i = 0; i < S.ch.length; i++) {
+      const c = S.ch[i];
+      if (c.gate && c.gate.on) {
+        const keyDb = getGateKeyDb(c);
+        const outDb = gateOut(keyDb, c.gate);
+        const atten = Math.max(0, keyDb - outDb);
+        const tgtOpen = clamp(1 - atten / Math.max(3, c.gate.range || 24), 0, 1);
+        c._open += (tgtOpen - c._open) * (tgtOpen > c._open ? 0.45 : 0.16);
+      } else {
+        c._open = 1;
+      }
+      if (c.comp && c.comp.on) {
+        const cKeyDb = getCompKeyDb(c);
+        const gr = Math.max(0, cKeyDb - compOutRaw(cKeyDb, c.comp));
+        c._gr += (gr - c._gr) * 0.5;
+      } else {
+        c._gr = 0;
+      }
+    }
     if (Array.isArray(S.buses)) {
       S.buses.forEach((b, bi) => {
         b._in = clamp(-24 + 9 * Math.sin(t * (1.1 + bi * 0.18) + bi), -60, -2);
@@ -4360,49 +4567,53 @@ function tick(now) {
       });
     }
   }
+  }
 
-  $$('#strips .strip').forEach(el => {
-    const fid = el.dataset.fid;
-    const meta = getFaderMeta(fid);
-    if (!meta || meta.kind === 'blank' || meta.kind === 'mg') return;
-    if (meta.kind === 'ch') {
-      const c = S.ch[meta.chIdx];
-      $('.fill', el).style.setProperty('--lv', (c._lv * 96).toFixed(1) + '%');
-      // 12 dB ölçekli kompresör GR göstergesi
+  if (S.screen === 'processing') {
+  const stripWrap = $('#strips');
+  const sl = stripWrap ? stripWrap.scrollLeft : 0;
+  const sw = stripWrap ? stripWrap.clientWidth : 9999;
+  const firstEl = cachedStripMeters.length ? cachedStripMeters[0].el : null;
+  const stepW = (firstEl && firstEl.offsetWidth) ? (firstEl.offsetWidth + 3) : 72;
+  const showMiniMeters = !app.classList.contains('is-phone') && S.view === 'mixer';
+  const monoN = NG.getMixerCaps ? NG.getMixerCaps().monoCh : 16;
+  for (let si = 0; si < cachedStripMeters.length; si++) {
+    const ox = si * stepW;
+    if (ox + stepW < sl - 40 || ox > sl + sw + 40) continue; // Ekran dışı şeritleri boyama!
+    const it = cachedStripMeters[si];
+    if (it.kind === 'ch') {
+      const c = S.ch[it.idx];
+      if (!c) continue;
+      if (it.fill) it.fill.style.setProperty('--inv', clamp(1 - c._lv * 0.96, 0, 1).toFixed(3));
       const grPct = c.comp.on ? clamp(c._gr / 12, 0, 1) * 100 : 0;
-      $('.gr u', el).style.height = grPct + '%';
-      // Gate aç-kapa perde efekti (G harfi üstte, kutu içinde kırmızı dolgu)
-      const gClosePct = (c.gate.on && meta.chIdx < 16) ? (clamp(1 - c._open, 0, 1) * 100) : 0;
-      const s = $('.gsq s', el);
-      if (s) s.style.height = gClosePct + '%';
-      if (S.view === 'mixer') {
-        const mgb = $('.sm-g-bar i', el);
-        if (mgb) mgb.style.width = gClosePct.toFixed(0) + '%';
-        const mcb = $('.sm-c-bar i', el);
-        if (mcb) mcb.style.width = grPct.toFixed(0) + '%';
+      if (it.gr) it.gr.style.height = grPct + '%';
+      const gClosePct = (c.gate.on && it.idx < monoN) ? (clamp(1 - c._open, 0, 1) * 100) : 0;
+      if (it.gsq) it.gsq.style.height = gClosePct + '%';
+      if (showMiniMeters) {
+        if (it.smG) it.smG.style.width = gClosePct.toFixed(0) + '%';
+        if (it.smC) it.smC.style.width = grPct.toFixed(0) + '%';
       }
     } else if (isLiveUdp && lm) {
       let lv = 0, outGr = 0;
-      if (!meta.getMute() && !S.safeMute && lm.live) {
-        if (meta.kind === 'bus') { lv = dbToMeter01(lm.bus[meta.busIdx] ?? -90); outGr = lm.busCompGr[meta.busIdx] || 0; }
-        else if (meta.kind === 'fx' || meta.kind === 'fxsend') lv = dbToMeter01(lm.fx[meta.fxIdx] ?? -90);
-        else if (meta.kind === 'main') { lv = dbToMeter01(Math.max(lm.lr[0], lm.lr[1])); outGr = lm.lrCompGr || 0; }
+      if (!it.meta.getMute() && !S.safeMute && lm.live) {
+        if (it.kind === 'bus') { lv = dbToMeter01(lm.bus[it.idx] ?? -90); outGr = lm.busCompGr[it.idx] || 0; }
+        else if (it.kind === 'fx' || it.kind === 'fxsend') lv = dbToMeter01(lm.fx[it.idx] ?? -90);
+        else if (it.kind === 'main') { lv = dbToMeter01(Math.max(lm.lr[0], lm.lr[1])); outGr = lm.lrCompGr || 0; }
       }
-      $('.fill', el).style.setProperty('--lv', (lv * 96).toFixed(1) + '%');
-      const grU = $('.gr u', el);
-      if (grU) grU.style.height = clamp(outGr / 12, 0, 1) * 100 + '%';
+      if (it.fill) it.fill.style.setProperty('--inv', clamp(1 - lv * 0.96, 0, 1).toFixed(3));
+      if (it.gr) it.gr.style.height = clamp(outGr / 12, 0, 1) * 100 + '%';
     } else {
-      const lv = meta.getMute() || S.safeMute ? 0 : clamp(0.45 + 0.25 * Math.sin(t * 2.5), 0.1, 0.9);
-      $('.fill', el).style.setProperty('--lv', (lv * 94).toFixed(1) + '%');
-      const grU = $('.gr u', el);
-      if (grU) {
+      const lv = it.meta.getMute() || S.safeMute ? 0 : clamp(0.45 + 0.25 * Math.sin(t * 2.5), 0.1, 0.9);
+      if (it.fill) it.fill.style.setProperty('--inv', clamp(1 - lv * 0.94, 0, 1).toFixed(3));
+      if (it.gr) {
         let outGr = 0;
-        if (meta.kind === 'bus' && S.buses[meta.busIdx]?.comp.on) outGr = S.buses[meta.busIdx]._gr;
-        else if (meta.kind === 'main' && S.mainLr?.comp.on) outGr = S.mainLr._gr;
-        grU.style.height = clamp(outGr / 12, 0, 1) * 100 + '%';
+        if (it.kind === 'bus' && S.buses[it.idx]?.comp.on) outGr = S.buses[it.idx]._gr;
+        else if (it.kind === 'main' && S.mainLr?.comp.on) outGr = S.mainLr._gr;
+        it.gr.style.height = clamp(outGr / 12, 0, 1) * 100 + '%';
       }
     }
-  });
+  }
+  }
 
   const c = cur();
   const mp = parseMasterTarget(G.mTarget);
@@ -4462,8 +4673,8 @@ function tick(now) {
   if (lrL >= 0.94 || lrR >= 0.94) pk.clipUntil = nowMs + 1400;
 
   const mmLEl = $('#mmL'), mmREl = $('#mmR');
-  if (mmLEl) mmLEl.style.setProperty('--lv', (lrL * 100).toFixed(1) + '%');
-  if (mmREl) mmREl.style.setProperty('--lv', (lrR * 100).toFixed(1) + '%');
+  if (mmLEl) mmLEl.style.setProperty('--inv', clamp(1 - lrL, 0, 1).toFixed(3));
+  if (mmREl) mmREl.style.setProperty('--inv', clamp(1 - lrR, 0, 1).toFixed(3));
   const pkLEl = $('#mmPeakL'), pkREl = $('#mmPeakR');
   if (pkLEl) {
     pkLEl.style.opacity = pk.l > 0.03 ? '1' : '0';
@@ -4481,35 +4692,17 @@ function tick(now) {
   const mfSigEl = $('#mfSig');
   const mfSigREl = $('#mfSigR');
   if (mp.type === 'main') {
-    if (mfSigEl) mfSigEl.style.setProperty('--lv', (lrL * 96).toFixed(1) + '%');
-    if (mfSigREl) mfSigREl.style.setProperty('--lv', (lrR * 96).toFixed(1) + '%');
+    if (mfSigEl) mfSigEl.style.setProperty('--inv', clamp(1 - lrL * 0.96, 0, 1).toFixed(3));
+    if (mfSigREl) mfSigREl.style.setProperty('--inv', clamp(1 - lrR * 0.96, 0, 1).toFixed(3));
   } else {
-    if (mfSigEl) mfSigEl.style.setProperty('--lv', (mfLv * 96).toFixed(1) + '%');
-    if (mfSigREl) mfSigREl.style.setProperty('--lv', '0%');
+    if (mfSigEl) mfSigEl.style.setProperty('--inv', clamp(1 - mfLv * 0.96, 0, 1).toFixed(3));
+    if (mfSigREl) mfSigREl.style.setProperty('--inv', '1');
   }
   const mGrEl = $('#mGr');
   if (mGrEl) mGrEl.style.height = (mGrRatio * 100) + '%';
 
   const gmin = c.gate.on ? (1 - c._open) * c.gate.range : 0;
-  $('#gateGrMini').style.height = clamp(gmin / 40, 0, 1) * 96 + '%';
-  $('#compGrMini').style.height = clamp(c._gr / 14, 0, 1) * 96 + '%';
-  $('#compGrTxt').textContent = 'GR -' + c._gr.toFixed(1);
-  const mgGateDot = $('#mgGateDot');
-  if (mgGateDot) {
-    mgGateDot.style.display = c.gate.on ? '' : 'none';
-    if (c.gate.on) {
-      mgGateDot.setAttribute('cx', clamp((c._in + 80) / 80 * 100, 2, 98));
-      mgGateDot.setAttribute('cy', clamp(60 - (gateOut(c._in, c.gate) + 80) / 80 * 60, 2, 58));
-    }
-  }
-  const mgCompDot = $('#mgCompDot');
-  if (mgCompDot) {
-    mgCompDot.style.display = c.comp.on ? '' : 'none';
-    if (c.comp.on) {
-      mgCompDot.setAttribute('cx', clamp((c._in + 60) / 60 * 100, 2, 98));
-      mgCompDot.setAttribute('cy', clamp(60 - (compOutRaw(c._in, c.comp) + 60) / 60 * 60, 2, 58));
-    }
-  }
+  if (S.screen !== 'processing') return;
 
   if (S.view === 'preamp') {
     const lv = clamp(c._lv || 0, 0, 1);
@@ -4600,23 +4793,23 @@ function tick(now) {
       drawQuGeq28Rta(t);
       return;
     }
-    const rects = $$('#rtaG rect'); let pk = 0, pi = 0;
-    const nBars = rects.length || PEQ_RTA_BANDS;
+    syncPeqRtaCanvasSize();
+    const ctx = peqRtaCtx;
+    const nBars = PEQ_RTA_BANDS;
+    let pk = 0, pi = 0;
     // Sabit yerde dikey sıçrayan müzik/vokal enerjisi (yana akan dalga yok!)
     const kickPulse = Math.pow(Math.max(0, Math.sin(t * 6.4)), 6) * 0.34;
     const vocalPulse = (0.5 + 0.5 * Math.sin(t * 3.1) * Math.cos(t * 1.9)) * 0.24;
     const hatPulse = Math.pow(Math.max(0, Math.sin(t * 12.8 + 0.7)), 8) * 0.22;
-    rects.forEach((rc, i) => {
+    for (let i = 0; i < nBars; i++) {
       let tgt = 0;
       if (G.rta) {
         if (isLiveUdp && lm && lm.live) {
-          // XR18 100-bant RTA'yı 64 ince bara (1/6 oktav) yüksek çözünürlükle eşle
           const rIdx = Math.min(99, Math.floor((i / nBars) * 100));
           tgt = clamp((lm.rta[rIdx] + 75) / 70, 0.02, 0.96);
         } else {
           const f = 20 * Math.pow(1000, (i + 0.5) / nBars);
-          const logF = Math.log10(f); // ~1.30 (20Hz) .. 4.30 (20kHz)
-          // Doğal sahne müzik/vokal spektrumu (yerinde duran frekans bölgeleri)
+          const logF = Math.log10(f);
           const sub = Math.exp(-Math.pow((logF - 1.82) / 0.16, 2)) * (0.28 + kickPulse);
           const lowMid = Math.exp(-Math.pow((logF - 2.45) / 0.24, 2)) * (0.36 + vocalPulse * 0.85);
           const pres = Math.exp(-Math.pow((logF - 3.22) / 0.28, 2)) * (0.30 + vocalPulse);
@@ -4625,14 +4818,30 @@ function tick(now) {
           tgt = clamp(0.08 + sub + lowMid + pres + air + jitter + eqResp(f) / 36, 0.03, 0.95);
         }
       }
-      // Gerçek RTA balistiği: hızlı yükselme (attack), yumuşak düşme (decay)
       const prev = peqRtaCur[i] || 0;
       const v = tgt > prev ? (prev + (tgt - prev) * 0.48) : (prev + (tgt - prev) * 0.15);
       peqRtaCur[i] = v;
       if (v > pk) { pk = v; pi = i; }
-      const hh = v * (PH - 22); rc.setAttribute('y', (PH - 16 - hh).toFixed(1)); rc.setAttribute('height', Math.max(0, hh).toFixed(1));
-    });
-    rects.forEach((rc, i) => rc.setAttribute('fill', (i === pi && pk >= 0.78) ? '#ff3b47' : 'url(#peqRtaGrad)'));
+    }
+    if (ctx && peqRtaCw > 0 && peqRtaCh > 0) {
+      ctx.clearRect(0, 0, peqRtaCw, peqRtaCh);
+      if (G.rta) {
+        const rtaStep = peqRtaCw / nBars;
+        const rtaGap = rtaStep >= 9 ? 2.4 : 1.6;
+        const rtaW = Math.max(2, rtaStep - rtaGap);
+        const baseY = peqRtaCh - 16;
+        const maxH = Math.max(10, peqRtaCh - 22);
+        ctx.fillStyle = peqRtaGradCanvas || '#1ec8ff';
+        for (let i = 0; i < nBars; i++) {
+          const hh = peqRtaCur[i] * maxH;
+          if (hh <= 0.5) continue;
+          const isHot = (i === pi && pk >= 0.78);
+          if (isHot) ctx.fillStyle = '#ff3b47';
+          ctx.fillRect(i * rtaStep + rtaGap * 0.5, baseY - hh, rtaW, hh);
+          if (isHot) ctx.fillStyle = peqRtaGradCanvas || '#1ec8ff';
+        }
+      }
+    }
     const f = 20 * Math.pow(1000, (pi + 0.5) / nBars);
     $('#peqPeak').textContent = G.rta ? `RTA 64-Band · ${NG.getTargetCode(getSelTarget())} · PEAK: ${hz(f)} (${(-30 + pk * 25).toFixed(1)} dB)` : 'RTA OFF';
   }
@@ -5016,17 +5225,22 @@ NG.selectChannel = idx => {
 };
 
 /* ---------------- Başlat ---------------- */
-if (NG.MixerBridge && typeof NG.MixerBridge._loadSaved === 'function') {
-  NG.MixerBridge._loadSaved();
-  const savedDrv = NG.MixerBridge.driverId;
-  if (savedDrv && savedDrv !== 'xr18' && typeof NG.applyMixerLayout === 'function') {
-    NG.applyMixerLayout(savedDrv, { silent: true });
+const runBootStep = (name, fn) => {
+  try { fn(); } catch (err) { console.error('[NG BOOT]', name, err); }
+};
+runBootStep('loadSaved', () => {
+  if (NG.MixerBridge && typeof NG.MixerBridge._loadSaved === 'function') {
+    NG.MixerBridge._loadSaved();
+    const savedDrv = NG.MixerBridge.driverId;
+    if (savedDrv && savedDrv !== 'xr18' && typeof NG.applyMixerLayout === 'function') {
+      NG.applyMixerLayout(savedDrv, { silent: true });
+    }
   }
-}
-buildStatic();
-NG.buildStrips();
-wireControls();
-wireNav();
+});
+runBootStep('buildStatic', () => buildStatic());
+runBootStep('buildStrips', () => NG.buildStrips());
+runBootStep('wireControls', () => wireControls());
+runBootStep('wireNav', () => wireNav());
 const ammBtn = $('#btnAutomix');
 if (ammBtn) ammBtn.onclick = () => setView(S.view === 'automix' ? 'mixer' : 'automix');
 const libRailBtn = $('#btnRailLib');
@@ -5037,9 +5251,10 @@ if (libRailBtn) {
     }
   };
 }
-wireModal();
-updateTopMixerChip();
-setView('mixer');
+runBootStep('wireModal', () => wireModal());
+runBootStep('updateTopMixerChip', () => updateTopMixerChip());
+runBootStep('renderMaster', () => renderMaster());
+runBootStep('setView', () => setView('mixer'));
 requestAnimationFrame(tick);
 
 /* ---------------- Automix (16-CH Gain Sharing · X / Y) ---------------- */
@@ -5549,4 +5764,105 @@ NG.updateAutomixMeters = function(nowMs) {
     }
   });
 };
+
+/* ---------------- Geliştirici Sistem Gözlemcisi (Ctrl+Shift+D veya ?diag=1 · Kapalıyken 0 Yük) ---------------- */
+NG._diagOn = false;
+NG._diagStats = {
+  renderAllCount: 0,
+  lastRenderAllMs: 0,
+  skippedHiddenRenders: 0,
+  lastTickMs: 0,
+  fps: 0,
+  frameMs: 0,
+  lastDragDownMs: 0
+};
+
+(function initDevDiag() {
+  let hudEl = null;
+  let diagRaf = 0;
+  let lastNow = 0;
+  let frameAcc = 0;
+  let frameCnt = 0;
+  let lastHudUpd = 0;
+
+  function snapshot() {
+    const stripsEl = $('#strips');
+    return {
+      screen: S.screen,
+      view: S.view,
+      mixer: S.mixer,
+      phone: app.classList.contains('is-phone'),
+      activeDrags: activeFaderDragCount,
+      fps: NG._diagStats.fps,
+      frameMs: +NG._diagStats.frameMs.toFixed(2),
+      renderAllCount: NG._diagStats.renderAllCount,
+      lastRenderAllMs: +NG._diagStats.lastRenderAllMs.toFixed(2),
+      skippedHiddenRenders: NG._diagStats.skippedHiddenRenders,
+      domTotal: document.getElementsByTagName('*').length,
+      domStrips: stripsEl ? stripsEl.getElementsByTagName('*').length : 0,
+      cachedMeters: cachedStripMeters.length,
+      peqCanvas: `${peqRtaCw}x${peqRtaCh}`,
+      peqSize: `${PW}x${PH}`
+    };
+  }
+
+  function stepDiag(now) {
+    if (!NG._diagOn) { diagRaf = 0; return; }
+    diagRaf = requestAnimationFrame(stepDiag);
+    if (lastNow) {
+      const dt = now - lastNow;
+      frameAcc += dt;
+      frameCnt++;
+      if (now - lastHudUpd >= 250) {
+        const avg = frameAcc / Math.max(1, frameCnt);
+        NG._diagStats.frameMs = avg;
+        NG._diagStats.fps = Math.round(1000 / Math.max(1, avg));
+        frameAcc = 0; frameCnt = 0; lastHudUpd = now;
+        if (hudEl) {
+          const s = snapshot();
+          hudEl.textContent =
+            `NG_DIAG · ${s.fps} FPS (${s.frameMs}ms) · ${s.mixer.toUpperCase()} ${s.phone ? 'PHONE' : 'TAB'}\n` +
+            `SCR:${s.screen}/${s.view} · DRAG:${s.activeDrags} · PEQ:${s.peqSize}\n` +
+            `RENDER:${s.renderAllCount} (${s.lastRenderAllMs}ms) · SKIP:${s.skippedHiddenRenders}\n` +
+            `DOM:${s.domTotal} (strips:${s.domStrips}, meters:${s.cachedMeters})`;
+        }
+      }
+    }
+    lastNow = now;
+  }
+
+  function setDiag(on) {
+    NG._diagOn = !!on;
+    if (NG._diagOn) {
+      if (!hudEl) {
+        hudEl = document.createElement('pre');
+        hudEl.id = 'ngDiagHud';
+        hudEl.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99999;margin:0;padding:6px 9px;border-radius:6px;background:rgba(4,10,18,0.88);border:1px solid rgba(30,200,255,0.45);color:#7ee8ff;font:700 10.5px/1.35 monospace;pointer-events:none;white-space:pre;';
+        document.body.appendChild(hudEl);
+      }
+      hudEl.style.display = 'block';
+      lastNow = 0; frameAcc = 0; frameCnt = 0; lastHudUpd = 0;
+      if (!diagRaf) diagRaf = requestAnimationFrame(stepDiag);
+    } else {
+      if (diagRaf) { cancelAnimationFrame(diagRaf); diagRaf = 0; }
+      if (hudEl) hudEl.style.display = 'none';
+    }
+  }
+
+  window.addEventListener('keydown', e => {
+    if (e.ctrlKey && e.shiftKey && (e.key === 'D' || e.key === 'd')) {
+      e.preventDefault();
+      setDiag(!NG._diagOn);
+    }
+  });
+
+  window.NG_DIAG = {
+    toggle: () => setDiag(!NG._diagOn),
+    enable: () => setDiag(true),
+    disable: () => setDiag(false),
+    snapshot
+  };
+
+  if (/[?&]diag=1\b/.test(location.search)) setDiag(true);
+})();
 })();

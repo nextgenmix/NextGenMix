@@ -188,8 +188,12 @@ function syncPhonePageControls() {
 function syncPhoneUi() {
   const app = $('app');
   if (!app) return;
+  const wasPhone = app.classList.contains('is-phone');
   const isPhone = computeIsPhone();
   app.classList.toggle('is-phone', isPhone);
+  if (wasPhone !== isPhone && typeof NG.buildStrips === 'function') {
+    NG.buildStrips();
+  }
 
   if (!isPhone) {
     app.removeAttribute('data-phone-pane');

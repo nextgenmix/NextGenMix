@@ -1571,12 +1571,23 @@ function wireFxEvents(root, idx) {
   }
 }
 
-/* ---------------- 60fps Canlı Animasyon Motoru (Yalnızca FX Sekmesi Açıkken Çizer) ---------------- */
+/* ---------------- 60fps Canlı Animasyon Motoru (Yalnızca FX Sekmesi Açıkken Çalışır, Çıkınca Durur) ---------------- */
+function stopFxAnimLoop() {
+  if (fxAnimRaf) {
+    cancelAnimationFrame(fxAnimRaf);
+    fxAnimRaf = 0;
+  }
+}
+NG.stopFxAnim = stopFxAnimLoop;
+
 function startFxAnimLoop() {
-  if (fxAnimRaf) return;
+  if (fxAnimRaf || S.screen !== 'fx') return;
   const step = (now) => {
+    if (S.screen !== 'fx') {
+      fxAnimRaf = 0;
+      return;
+    }
     fxAnimRaf = requestAnimationFrame(step);
-    if (S.screen !== 'fx') return;
     const t = now * 0.001;
     const maxFx = Math.max(3, (S.fxRack ? S.fxRack.length - 1 : 3));
     const idx = clamp(S.fxSel || 0, 0, maxFx);

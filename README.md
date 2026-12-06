@@ -34,7 +34,8 @@ Masaüstü tarayıcıda açıldığında `NativeUdp` bulunmadığı için uygula
 ### 1. Processing & Qu-MixPad Stili Sağ Dock
 - **2 Sütunlu Sabit Sağ Dock**: Stereo `L / R` segmentli LED çıkış metresi (`PAFL` otomatik geçişli + `SOF`), içinde canlı stereo **`L | R`** sabit dB ölçekli çubuklar ve uzatılmış **`C`** Kompresör GR göstergeli bağımsız Master Fader (`108 px`) ve 15 tuşlu dikey `LR / BUS 1–6 / FX1–4 SND & RET` seçicisi.
 - **Alt Fader Bankası**: `INPUTS` (`CH01–16` + `AUX IN`), `MIX` (`BUS 1–6` + `LR`), `FX` (`FX1–4 RET` & `SEND`), fadersiz akıllı `MG` kartları, `DCAs` + canlı **`SPILL`** + inline grup düzenleyici (`#v-grpedit`), `CUSTOM 1–3`. Sabit tam ölçekli dB renk geçişli (`yeşil → amber → kırmızı`) sinyal çubukları ve `C` etiketli uzatılmış Kompresör GR (`70 px` kanal / `96 px` Bus & LR).
-- **DSP Ekranları**: `CH VIEW`, `PREAMP / CONFIG` (mikser bazlı gerçek donanım ayrımıyla tek sayfa sola hizalı çıkış `CONFIG` + 2×2 Insert FX), **4/6 bantlı PEQ + 64-bant ince barlı dikey RTA + İki Parmak Pinch-Q / Tekerlek Q + Qu-24 çıkış içi gömülü 28-bant çizilebilir GEQ (`31.5 Hz – 16 kHz`)**, 3 sütunlu **GATE** (5 XR18 modu + dokunmatik yüzer pencereli 23 Key Source), 3 sütunlu **COMP** (Soft-Knee/Limiter + dokunmatik yüzer pencereli 23 Key Source), **SENDS** (4 segment eğri + Tap çarkı + Bus Stereo Link), **16-CH AUTOMIX (Gain Sharing)** (`/meters/7`) ve **`PEQ / GATE / COMP` Copy / Paste / Reset**.
+- **DSP Ekranları & Birleşik `MIXER` Şeridi**: Doğrudan birleşik konsol şeritli **`MIXER`** görünümü (`Preamp/Gate/PEQ/Comp/Sends` canlı önizleme), `PREAMP / CONFIG` (mikser bazlı gerçek donanım ayrımıyla tek sayfa sola hizalı çıkış `CONFIG` + Qu-24 `OUTPUT DELAY 0–170 ms` + 2×2 Insert FX), **4/6 bantlı PEQ + 2D Canvas 64-bant dikey RTA + İki Parmak Pinch-Q / Tekerlek Q + Qu-24 çıkış içi gömülü 28-bant çizilebilir GEQ (`31.5 Hz – 16 kHz`)**, 3 sütunlu **GATE**, 3 sütunlu **COMP** (Qu-24 4-tip dahil), Qu-24 ayrı **DUCKER** (`SINGLE | GANG`), **SENDS** (4 segment eğri + Tap çarkı + Bus Stereo Link), **16-CH AUTOMIX (Gain Sharing)** (`/meters/7`) ve **`PEQ / GATE / COMP` Copy / Paste / Reset**.
+- **Yüksek Hızlı GPU Dokunmatik Motor (`v91–v99`)**: Saf GPU `translate3d` fader sürükleme, GPU `scaleY` sabit dB metreler (sıfır `clip-path`), 2D Canvas 64-bant `PEQ RTA`, görünür-ekran odaklı `NG.renderAll`, kapalı ekranlarda otomatik duran `requestAnimationFrame` döngüleri ve Android `Immersive Sticky` + kamera çentiği (`safe-area-inset`) tam ekran desteği.
 - **Simetrik Üst Menü & Eşit Fader Ufku**: Üst sekmeler ana çalışma alanının tam ortasında hizalıdır; `Processing`, `Routing → Custom Layer` ve `FX Rack` alt fader panelleri aynı yükseklikte (`~350 px`) hizalıdır.
 
 ### 2. Routing
@@ -91,6 +92,9 @@ npm install
 
 # Yerel tarayıcı önizleme (DEMO modu - http://localhost:4173)
 npm run www:serve
+
+# Geliştirici statik performans & ölü-DOM denetimi (canlı HUD için Ctrl+Shift+D veya ?diag=1)
+node tools/perf-audit.js
 
 # Android projesine eşitleme & Android Studio'da açma
 node node_modules/@capacitor/cli/bin/capacitor sync android

@@ -1218,12 +1218,24 @@
     return { ctx, W: r.width, H: r.height };
   }
 
+  function stopToolsAnimLoop() {
+    if (animRaf) {
+      cancelAnimationFrame(animRaf);
+      animRaf = 0;
+    }
+  }
+  NG.stopToolsAnim = stopToolsAnimLoop;
+
   function startToolsAnimLoop() {
-    if (animRaf) return;
+    const appEl = $("app");
+    if (animRaf || !appEl || appEl.dataset.screen !== "tools") return;
     const step = (now) => {
-      animRaf = requestAnimationFrame(step);
       const app = $("app");
-      if (!app || app.dataset.screen !== "tools") return;
+      if (!app || app.dataset.screen !== "tools") {
+        animRaf = 0;
+        return;
+      }
+      animRaf = requestAnimationFrame(step);
       const t = now * 0.001;
 
       const rtaCv = $("tlRtaCanvas");
@@ -1383,7 +1395,11 @@
   }
 
   setInterval(() => {
-    const rec = T.recorder, ply = T.player, cue = getActiveCue();
+    const rec = T.recorder, ply = T.player;
+    const app = $("app");
+    const onTools = !!(app && app.dataset.screen === "tools");
+    if (!onTools && rec.state !== "recording" && !ply.playing) return;
+    const cue = getActiveCue();
     if (rec.state === "recording") {
       rec.elapsedSec += 1;
       rec.levelL = clamp(0.42 + Math.random() * 0.44, 0.05, 0.94);
