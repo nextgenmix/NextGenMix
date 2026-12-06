@@ -19,8 +19,8 @@
 /* ---------- 1) KÖK KİLİT & ÜST BAR (#topnav) ---------- */
 #app.is-phone {
   --right-dock: 74px;
-  height: 100vh !important;
-  max-height: 100vh !important;
+  height: 100% !important;
+  max-height: 100% !important;
   overflow: hidden !important;
 }
 #app.is-phone.kiosk-nomaster {

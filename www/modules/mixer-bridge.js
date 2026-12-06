@@ -1057,6 +1057,7 @@ NG.MixerBridge = {
   setPad(chIdx0, on)            { const d = this.getDriver(); if (d && d.cmdPad) this._execCmd(d.cmdPad(chIdx0, on)); },
   setDirectOut(chIdx0, db)      { const d = this.getDriver(); if (d && d.cmdDirectOut) this._execCmd(d.cmdDirectOut(chIdx0, db), { throttleKey: `dirout:${chIdx0}` }); },
   setDirectOutTap(chIdx0, tap)  { const d = this.getDriver(); if (d && d.cmdDirectOutTap) this._execCmd(d.cmdDirectOutTap(chIdx0, tap)); },
+  setDelay(kind, idx0, on, ms)  { const d = this.getDriver(); if (d && d.cmdDelay) this._execCmd(d.cmdDelay(kind, idx0, on, ms), ms !== undefined ? { throttleKey: `dly:${kind}:${idx0}` } : {}); },
   setPhase(chIdx0, inv)         { const d = this.getDriver(); if (d) this._execCmd(d.cmdPhase(chIdx0, inv)); },
   setHpfOn(chIdx0, on)          { const d = this.getDriver(); if (d) this._execCmd(d.cmdHpfOn(chIdx0, on)); },
   setHpfFreq(chIdx0, hz)        { const d = this.getDriver(); if (d) this._execCmd(d.cmdHpfFreq(chIdx0, hz), { throttleKey: `hpf:${chIdx0}` }); },
@@ -1110,6 +1111,8 @@ NG.MixerBridge = {
       case 'pad':         return kind === 'ch' ? this.setPad(chIdx0, !!val) : undefined;
       case 'dirOut':      return kind === 'ch' ? this.setDirectOut(chIdx0, val) : undefined;
       case 'dirOutSrc':   return kind === 'ch' ? this.setDirectOutTap(chIdx0, val) : undefined;
+      case 'dlyOn':       return this.setDelay(kind, chIdx0, !!val, undefined);
+      case 'dlyMs':       return this.setDelay(kind, chIdx0, undefined, val);
       case 'phase':       return kind === 'ch' ? this.setPhase(chIdx0, !!val) : undefined;
       case 'lc':          return kind === 'ch' ? this.setHpfOn(chIdx0, !!val) : undefined;
       case 'lcFreq':      return kind === 'ch' ? this.setHpfFreq(chIdx0, val) : undefined;

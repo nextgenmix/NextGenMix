@@ -60,7 +60,7 @@ function selectTarget(kind, idx) {
   if ((caps.isOutput || !caps.insert) && S.page.preamp !== 0) S.page.preamp = 0;
   const nextBands = caps.eqBands || 4;
   const monoN = NG.getMixerCaps ? NG.getMixerCaps().monoCh : 16;
-  const nextHasHpf = !caps.isOutput && (kind === 'ch' && (idx || 0) < monoN);
+  const nextHasHpf = !caps.isOutput && (kind === 'ch' && ((idx || 0) < monoN || S.mixer === 'qu24'));
   if (typeof ensurePeqBandCount === 'function' && (nextBands !== prevBands || nextBands !== curPeqBandCount || nextHasHpf !== curPeqHasHpf)) {
     ensurePeqBandCount(nextBands, nextHasHpf);
   }
@@ -2204,8 +2204,13 @@ NG.renderControls = function() {
   }
   const _hpfMaxPre = _isQuPre ? 2000 : 400;
   $$('[data-ctl="lcFreq"], [data-vctl="lcFreq"]').forEach(el => { el.dataset.max = String(_hpfMaxPre); });
+  const _isQuOutDly = _isQuPre && (_tgtPre.kind === 'main' || _tgtPre.kind === 'bus');
+  const _preDlyHsl = $('#preDlyHsl');
+  if (_preDlyHsl) _preDlyHsl.dataset.max = _isQuOutDly ? '170' : '85';
+  if ($('#preDlyTitle')) $('#preDlyTitle').textContent = _isQuOutDly ? 'OUTPUT DELAY (170 ms)' : 'CHANNEL DELAY';
   if ($('#preHpfLbl')) $('#preHpfLbl').textContent = _isQuPre ? 'HPF FREQ (18 dB/oct)' : 'HPF FREQ';
-  if ($('#prePanLbl')) $('#prePanLbl').textContent = _isStChPre ? 'BALANCE (L / R)' : 'PAN (L / R)';
+  const _isQuStereoOut = _isQuPre && (_tgtPre.kind === 'main' || (_tgtPre.kind === 'bus' && (_tgtPre.idx >= 4 || !!(G.busLink && G.busLink[Math.floor(_tgtPre.idx / 2)]))));
+  if ($('#prePanLbl')) $('#prePanLbl').textContent = (_isStChPre || _isQuStereoOut) ? 'BALANCE (L / R)' : 'PAN (L / R)';
 
   $$('[data-bind]').forEach(el => { const p = el.dataset.bind, v = getP(p); el.textContent = FMT[el.dataset.fmt](v, p); });
   $$('[data-ctl]').forEach(el => {
@@ -2285,6 +2290,7 @@ NG.renderControls = function() {
     }
     b.classList.toggle('dis', caps[vw] === false);
     if (vw === 'preamp') b.textContent = tgtCode;
+    if (vw === 'peq') b.textContent = (_isQuPre && (tgt.kind === 'main' || tgt.kind === 'bus')) ? 'PEQ / GEQ' : 'PEQ';
   });
   const ovT = $('#ovTitle');
   if (ovT && S.view === 'preamp') {
@@ -2308,9 +2314,18 @@ NG.renderControls = function() {
   }
   if ($('#preMeterLbl')) $('#preMeterLbl').textContent = caps.isOutput ? 'OUT' : 'IN';
   if ($('#preSlidersTitle')) {
-    $('#preSlidersTitle').textContent = caps.isOutput
-      ? 'OUTPUT PAN & ROUTING'
-      : (_isQuPre ? (_isStChPre ? 'TRIM · HPF · BALANCE' : (_quSrcPre === 'usb' ? 'TRIM (USB) · HPF · PAN' : 'GAIN · HPF · PAN')) : 'GAIN · TRIM · HPF · PAN');
+    if (caps.isOutput) {
+      if (_isQuPre && tgt.kind === 'bus' && tgt.idx < 4) $('#preSlidersTitle').textContent = 'MONO MIX · LINK & SEND MODE';
+      else if (_isQuPre && tgt.kind === 'bus' && tgt.idx < 7) $('#preSlidersTitle').textContent = 'STEREO MIX · BALANCE & SEND';
+      else if (_isQuPre && tgt.kind === 'bus' && tgt.idx < 9) $('#preSlidersTitle').textContent = 'GROUP · BALANCE & MODE';
+      else if (_isQuPre && tgt.kind === 'bus') $('#preSlidersTitle').textContent = 'MATRIX · BALANCE & SOURCES';
+      else if (_isQuPre && tgt.kind === 'main') $('#preSlidersTitle').textContent = 'MAIN LR · BALANCE & OUTPUT';
+      else $('#preSlidersTitle').textContent = 'OUTPUT PAN & ROUTING';
+    } else {
+      $('#preSlidersTitle').textContent = _isQuPre
+        ? (_isStChPre ? 'TRIM · HPF · BALANCE' : (_quSrcPre === 'usb' ? 'TRIM (USB) · HPF · PAN' : 'GAIN · HPF · PAN'))
+        : 'GAIN · TRIM · HPF · PAN';
+    }
   }
   if ($('#preIdentTitle')) $('#preIdentTitle').textContent = caps.isOutput ? 'OUTPUT LABEL, ICON & COLOR' : 'CHANNEL LABEL, ICON & ASSIGN';
   if ($('#preOutLrBox')) $('#preOutLrBox').style.display = (caps.isOutput && caps.hasLrAssign) ? 'flex' : 'none';
@@ -2390,10 +2405,63 @@ NG.renderControls = function() {
   $$('#swatches .sw').forEach(e => e.classList.toggle('on', (e.dataset.c || null) === c.color));
   $$('#insSlots .chipb').forEach(e => e.classList.toggle('on', c.insOn && +e.dataset.slot === c.insSlot));
   const isQu24 = S.mixer === 'qu24';
+  const isQuMonoMix = isQu24 && tgt.kind === 'bus' && tgt.idx < 4 && !(G.busLink && G.busLink[Math.floor(tgt.idx / 2)]);
   const vPreEl = $('#v-preamp');
   if (vPreEl) {
     vPreEl.classList.toggle('qu24-mode', isQu24);
     vPreEl.classList.toggle('is-st-ch', _isStChPre);
+    vPreEl.classList.toggle('out-mono-mix', isQuMonoMix);
+  }
+  // Qu-24 Çıkış Özel Kutuları (MIX Pre/Post · GRP Mode · MTX Sources)
+  const quMixBox = $('#quOutMixBox');
+  const quGrpBox = $('#quOutGrpBox');
+  const quMtxBox = $('#quOutMtxBox');
+  const isQuMix = isQu24 && tgt.kind === 'bus' && tgt.idx < 7;
+  const isQuGrp = isQu24 && tgt.kind === 'bus' && (tgt.idx === 7 || tgt.idx === 8);
+  const isQuMtx = isQu24 && tgt.kind === 'bus' && (tgt.idx === 9 || tgt.idx === 10);
+  if (quMixBox) {
+    quMixBox.classList.toggle('show', isQuMix);
+    if (isQuMix) {
+      const pp = c.quPrePost || 'PRE';
+      const tp = c.quSendTap || 'POST-EQ';
+      $$('#quOutPrePostSeg button').forEach(b => b.classList.toggle('on', b.dataset.qumixpp === pp));
+      $$('#quOutTapSeg button').forEach(b => b.classList.toggle('on', b.dataset.qumixtap === tp));
+    }
+  }
+  if (quGrpBox) {
+    quGrpBox.classList.toggle('show', isQuGrp);
+    if (isQuGrp) {
+      const gm = c.quGrpMode || 'SUBGROUP';
+      $$('#quOutGrpSeg button').forEach(b => b.classList.toggle('on', b.dataset.qugrpmode === gm));
+    }
+  }
+  if (quMtxBox) {
+    quMtxBox.classList.toggle('show', isQuMtx);
+    if (isQuMtx) {
+      if (!c.quMtxSrc || typeof c.quMtxSrc !== 'object') {
+        c.quMtxSrc = { lr: true, grp12: false, grp34: false, mix1: false, mix2: false, mix3: false, mix4: false, mix56: false, mix78: false, mix910: false };
+      }
+      const grid = $('#quOutMtxGrid');
+      if (grid) {
+        const mtxDefs = [
+          ['lr', 'MAIN LR'], ['grp12', 'GRP 1–2'], ['grp34', 'GRP 3–4'],
+          ['mix1', 'MIX 1'], ['mix2', 'MIX 2'], ['mix3', 'MIX 3'],
+          ['mix4', 'MIX 4'], ['mix56', 'MIX 5–6'], ['mix78', 'MIX 7–8'], ['mix910', 'MIX 9–10']
+        ];
+        grid.innerHTML = mtxDefs.map(([k, lbl]) => {
+          const on = !!c.quMtxSrc[k];
+          return `<button type="button" class="qu-mtx-btn${on ? ' on' : ''}" data-qumtxsrc="${k}"><span>${lbl}</span><em>${on ? 'ON' : 'OFF'}</em></button>`;
+        }).join('');
+        $$('[data-qumtxsrc]', grid).forEach(b => {
+          b.onclick = () => {
+            const k = b.dataset.qumtxsrc;
+            c.quMtxSrc[k] = !c.quMtxSrc[k];
+            showCprToast(`${tgtCode} ← ${b.querySelector('span').textContent}: ${c.quMtxSrc[k] ? 'AÇIK' : 'KAPALI'}`);
+            NG.renderAll();
+          };
+        });
+      }
+    }
   }
   const preSwRow = $('#preSwRow');
   if (preSwRow) {
@@ -4875,6 +4943,43 @@ function wireNav() {
       NG.renderAll();
       if (S.screen === 'routing' && NG.renderRouting) NG.renderRouting();
       showCprToast(`Global USB Source: ${S.qu24.usbGlobal === 'usbb' ? 'USB-B (PC / DAW)' : 'Qu-Drive (USB Disk)'}`);
+    };
+  });
+  $$('#quOutPrePostSeg [data-qumixpp]').forEach(btn => {
+    btn.onclick = () => {
+      const tgt = getSelTarget();
+      if (tgt.kind !== 'bus' || !S.buses[tgt.idx]) return;
+      const pp = btn.dataset.qumixpp === 'POST' ? 'POST' : 'PRE';
+      S.buses[tgt.idx].quPrePost = pp;
+      const tapVal = pp === 'POST' ? 'POST-FD' : 'PRE-FD';
+      S.ch.forEach((ch, ci) => {
+        if (ch.sends && ch.sends.bus && ch.sends.bus[tgt.idx]) {
+          ch.sends.bus[tgt.idx].tap = tapVal;
+          if (NG.MixerBridge && NG.MixerBridge.setSendTap) NG.MixerBridge.setSendTap(ci, tgt.idx + 1, tapVal);
+        }
+      });
+      NG.renderAll();
+      showCprToast(`${NG.getTargetCode(tgt)} → Tüm kanallar ${pp === 'POST' ? 'POST-FADE' : 'PRE-FADE (MON)'}`);
+    };
+  });
+  $$('#quOutTapSeg [data-qumixtap]').forEach(btn => {
+    btn.onclick = () => {
+      const tgt = getSelTarget();
+      if (tgt.kind !== 'bus' || !S.buses[tgt.idx]) return;
+      const tp = btn.dataset.qumixtap;
+      S.buses[tgt.idx].quSendTap = tp;
+      NG.renderAll();
+      showCprToast(`${NG.getTargetCode(tgt)} Kanal Tap → ${tp}`);
+    };
+  });
+  $$('#quOutGrpSeg [data-qugrpmode]').forEach(btn => {
+    btn.onclick = () => {
+      const tgt = getSelTarget();
+      if (tgt.kind !== 'bus' || !S.buses[tgt.idx]) return;
+      const gm = btn.dataset.qugrpmode === 'MIX' ? 'MIX' : 'SUBGROUP';
+      S.buses[tgt.idx].quGrpMode = gm;
+      NG.renderAll();
+      showCprToast(`${NG.getTargetCode(tgt)} Modu → ${gm === 'MIX' ? 'MIX / AUX (Seviyeli)' : 'SUBGROUP (LR)'}`);
     };
   });
   if ($('#dkReset')) {

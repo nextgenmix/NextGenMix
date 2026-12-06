@@ -256,6 +256,17 @@ function createQu24Driver() {
     cmdPad(chIdx0, on) { return this.cmdChPad(chIdx0, on); },
     cmdDirectOut(chIdx0, db) { return this.cmdChDirectOut(chIdx0, db); },
     cmdDirectOutTap(chIdx0, tap) { return this.cmdChDirectOutTap(chIdx0, tap); },
+    cmdDelay(kind, idx0, on, ms) {
+      const id = kind === 'ch' ? chIdxToMidiId(idx0) : (kind === 'main' ? QU_CH.lr : busIdxToMidiId(idx0));
+      const maxMs = kind === 'ch' ? 85 : 170;
+      const out = [];
+      if (typeof on === 'boolean') out.push(wrap(`${kind}/${idx0 + 1}/dly/on`, buildNrpn(id, 0x24, on ? 1 : 0, 0x07), on ? 'DLY IN' : 'DLY OFF'));
+      if (typeof ms === 'number') {
+        const v = clamp(Math.round((clamp(ms, 0, maxMs) / maxMs) * 127), 0, 127);
+        out.push(wrap(`${kind}/${idx0 + 1}/dly/ms`, buildNrpn(id, 0x25, v, 0x07), `${ms.toFixed(1)} ms`));
+      }
+      return out;
+    },
     cmdPhase(chIdx0, inv) { return this.cmdChPhase(chIdx0, inv); },
     cmdHpfOn(chIdx0, on) { return this.cmdChHpfOn(chIdx0, on); },
     cmdHpfFreq(chIdx0, hz) { return this.cmdChHpfFreq(chIdx0, hz); },

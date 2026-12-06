@@ -16,8 +16,8 @@ svg{display:block}
 .hidden{display:none!important}
 .grow{flex:1}
 
-#stage{position:fixed;inset:0;width:100vw;height:100vh;overflow:hidden;background:var(--bg)}
-#app{position:absolute;inset:0;width:100%;height:100%;background:var(--bg)}
+#stage{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;overflow:hidden;background:var(--bg)}
+#app{position:absolute;top:0;bottom:0;left:env(safe-area-inset-left,0px);right:env(safe-area-inset-right,0px);width:auto;height:100%;background:var(--bg)}
 #app>*{position:absolute}
 
 /* ---------- Ortak Bileşenler ---------- */
@@ -3946,6 +3946,106 @@ svg{display:block}
   background: rgba(255, 174, 43, 0.22);
   border-color: #ffae2b;
   color: #ffd98a;
+}
+
+/* v90 · Qu-24 Gerçek Donanım Çıkış Config (Output Delay 170ms · Mono Mix · Group Mode · Matrix Sources) */
+#v-preamp.qu24-mode.out-mode:not(.out-fx) .pre-dly-col {
+  display: flex !important;
+}
+#v-preamp.qu24-mode.out-mode .qu-dirout-box {
+  display: none !important;
+}
+#v-preamp.qu24-mode.out-mode:not(.out-fx) .grid-pre {
+  grid-template-columns: 38px minmax(185px, 1.08fr) minmax(136px, 0.82fr) minmax(188px, 1.05fr) minmax(168px, 0.95fr) !important;
+  gap: 6px;
+}
+#v-preamp.qu24-mode.out-mono-mix .pre-sliders .pan-hsl,
+#v-preamp.qu24-mode.out-mono-mix .pre-pan-quick {
+  display: none !important;
+}
+.qu-out-box {
+  display: none;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  padding: 6px 7px;
+  border-radius: 7px;
+  background: var(--dark);
+  border: 1px solid #1c2d40;
+}
+.qu-out-box.show {
+  display: flex;
+}
+.qu-out-seg {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.qu-out-seg button,
+.qu-out-taps button {
+  height: 26px;
+  border-radius: 5px;
+  background: #0d1622;
+  border: 1px solid #22364a;
+  color: #8ba5be;
+  font-family: var(--mono);
+  font-size: 8px;
+  font-weight: 900;
+  cursor: pointer;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+.qu-out-seg button.on {
+  background: linear-gradient(180deg, #165f85 0%, #0b3a54 100%);
+  border-color: #4bd6ff;
+  color: #fff;
+}
+.qu-out-taps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+}
+.qu-out-taps button {
+  height: 24px;
+  font-size: 7.4px;
+}
+.qu-out-taps button.on {
+  background: #2f1f07;
+  border-color: #ffae2b;
+  color: #ffe09e;
+}
+.qu-mtx-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.qu-mtx-btn {
+  height: 26px;
+  border-radius: 5px;
+  background: #0d1622;
+  border: 1px solid #1f3348;
+  color: #849eb7;
+  font-family: var(--mono);
+  font-size: 8px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 7px;
+  cursor: pointer;
+}
+.qu-mtx-btn.on {
+  background: linear-gradient(180deg, #104966 0%, #092c40 100%);
+  border-color: #38d4ff;
+  color: #e8faff;
+}
+.qu-mtx-btn.on em {
+  color: #52ff9b;
+}
+.qu-mtx-btn em {
+  font-style: normal;
+  font-size: 7.4px;
+  color: #5b748c;
 }
 
 /* Birleşik MIXER Şeridinde Qu-24 Kaynak Rozeti (LOC / dSN / USB) */

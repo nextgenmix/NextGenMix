@@ -104,6 +104,8 @@ NG.mkBus = function(i) {
     name: NG.BUS_NAMES[i] || ('BUS ' + (i + 1)), icon: '', color: '#ff9f1c',
     pan: 0, link: false, lrAssign: true, insOn: false, insSlot: -1,
     lc: false, lcFreq: 80, gain: 0, trim: 0, v48: false, phase: false, dlyOn: false, dlyMs: 0, src: 'BUS',
+    quPrePost: 'PRE', quSendTap: 'POST-EQ', quGrpMode: 'SUBGROUP',
+    quMtxSrc: { lr: true, grp12: false, grp34: false, mix1: false, mix2: false, mix3: false, mix4: false, mix56: false, mix78: false, mix910: false },
     mg: [0, 0, 0, 0], dca: [0, 0, 0, 0], amix: '', amixW: 0,
     eq: NG.mkEq6(),
     gate: { on: false, mode: 'GATE', thr: -42, range: 24, att: 10, hold: 140, rel: 420, keyOn: false, keyFreq: 180, fltType: 'HPF', keySrc: 'SELF' },
@@ -767,6 +769,9 @@ NG.resolve = function(path) {
   if (parts[0] === 'pad' && o && typeof o.pad !== 'boolean') o.pad = false;
   if (parts[0] === 'dirOut' && o && typeof o.dirOut !== 'number') o.dirOut = 0;
   if (parts[0] === 'dirOutSrc' && o && !o.dirOutSrc) o.dirOutSrc = 'POST-EQ';
+  if (parts[0] === 'quPrePost' && o && !o.quPrePost) o.quPrePost = 'PRE';
+  if (parts[0] === 'quSendTap' && o && !o.quSendTap) o.quSendTap = 'POST-EQ';
+  if (parts[0] === 'quGrpMode' && o && !o.quGrpMode) o.quGrpMode = 'SUBGROUP';
   for (let i = 0; i < parts.length - 1; i++) o = o[parts[i]];
   return [o, parts[parts.length - 1]];
 };

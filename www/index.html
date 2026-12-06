@@ -292,6 +292,31 @@
                     <div class="lab2">BUS STEREO LINK · <em id="preOutBusPair">BUS 1–2</em></div>
                     <button type="button" class="pillbtn green" id="preOutBusLinkBtn">LINK · OFF</button>
                   </div>
+                  <div class="qu-out-box" id="quOutMixBox">
+                    <div class="lab2">MIX GLOBAL SEND (CH1–24 · ST)</div>
+                    <div class="qu-out-seg" id="quOutPrePostSeg">
+                      <button type="button" data-qumixpp="PRE">PRE-FADE (MON)</button>
+                      <button type="button" data-qumixpp="POST">POST-FADE</button>
+                    </div>
+                    <div class="lab2">CHANNEL SEND TAP</div>
+                    <div class="qu-out-taps" id="quOutTapSeg">
+                      <button type="button" data-qumixtap="POST-PRE">PRE</button>
+                      <button type="button" data-qumixtap="PRE-EQ">PRE-EQ</button>
+                      <button type="button" data-qumixtap="POST-EQ">POST-EQ</button>
+                      <button type="button" data-qumixtap="POST-ALL">POST-ALL</button>
+                    </div>
+                  </div>
+                  <div class="qu-out-box" id="quOutGrpBox">
+                    <div class="lab2">QU-24 GROUP MODE</div>
+                    <div class="qu-out-seg" id="quOutGrpSeg">
+                      <button type="button" data-qugrpmode="SUBGROUP">SUBGROUP (LR)</button>
+                      <button type="button" data-qugrpmode="MIX">MIX / AUX</button>
+                    </div>
+                  </div>
+                  <div class="qu-out-box" id="quOutMtxBox">
+                    <div class="lab2">MATRIX KAYNAK BESLEME (SOURCES)</div>
+                    <div class="qu-mtx-grid" id="quOutMtxGrid"></div>
+                  </div>
                   <div class="pre-fx-info" id="preFxInfo">
                     <small id="preFxSlotSub">FX 1 · easyVERB (VOCAL HALL)</small>
                     <b id="preFxRetStat">FX1 RET → LR: -∞ dB · MUTE</b>
@@ -300,9 +325,9 @@
                 </div>
 
                 <div class="card pre-c pre-dly-col pre-in-only">
-                  <h5>CHANNEL DELAY</h5>
+                  <h5 id="preDlyTitle">CHANNEL DELAY</h5>
                   <button class="pillbtn green" data-tog="dlyOn" data-on="DELAY · IN" data-off="DELAY · OFF"></button>
-                  <div class="hsl" data-ctl="dlyMs" data-min="0" data-max="85" data-fmt="ms1" data-c="cyan" data-step="0.1">
+                  <div class="hsl" id="preDlyHsl" data-ctl="dlyMs" data-min="0" data-max="85" data-fmt="ms1" data-c="cyan" data-step="0.1">
                     <div class="hsl-top"><span class="lab">DELAY TIME</span><b class="val"></b></div>
                     <div class="hsl-track"><i class="bar"><u></u><b class="hsl-thumb"></b></i></div>
                   </div>
