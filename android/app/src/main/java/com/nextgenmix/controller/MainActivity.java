@@ -3,6 +3,7 @@ package com.nextgenmix.controller;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.wifi.WifiManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.util.Base64;
@@ -49,6 +50,7 @@ public class MainActivity extends BridgeActivity {
     private ExecutorService sendExecutor;
     private Thread listenerThread;
     private WifiManager.MulticastLock multicastLock;
+    private WifiManager.WifiLock wifiLock;
 
     // TCP MIDI köprüsü (Allen & Heath Qu-24 / dLive — port 51325)
     private volatile Socket tcpSocket;
@@ -66,7 +68,7 @@ public class MainActivity extends BridgeActivity {
 
         sendExecutor = Executors.newSingleThreadExecutor();
         tcpSendExecutor = Executors.newSingleThreadExecutor();
-        acquireMulticastLock();
+        acquireWifiLocks();
         ensureSocket();
 
         WebView webView = getBridge().getWebView();
@@ -77,17 +79,48 @@ public class MainActivity extends BridgeActivity {
         startListener(webView);
     }
 
-    private void acquireMulticastLock() {
+    @Override
+    public void onResume() {
+        super.onResume();
+        acquireWifiLocks();
+        final WebView wv = appWebView;
+        if (wv != null) {
+            runOnUiThread(() -> wv.evaluateJavascript("window.onNativeAppResume && window.onNativeAppResume();", null));
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void acquireWifiLocks() {
         try {
             WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
             if (wifi != null) {
-                multicastLock = wifi.createMulticastLock("NextGenMixOscDiscovery");
-                multicastLock.setReferenceCounted(false);
-                multicastLock.acquire();
+                if (multicastLock == null) {
+                    multicastLock = wifi.createMulticastLock("NextGenMixOscDiscovery");
+                    multicastLock.setReferenceCounted(false);
+                }
+                if (!multicastLock.isHeld()) multicastLock.acquire();
+
+                if (wifiLock == null) {
+                    int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                            ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                            : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                    wifiLock = wifi.createWifiLock(mode, "NextGenMixLiveAudio");
+                    wifiLock.setReferenceCounted(false);
+                }
+                if (!wifiLock.isHeld()) wifiLock.acquire();
             }
         } catch (Exception e) {
-            Log.w(TAG, "MulticastLock unavailable: " + e.getMessage());
+            Log.w(TAG, "WiFi locks unavailable: " + e.getMessage());
         }
+    }
+
+    private synchronized void rebindUdpSocket() {
+        DatagramSocket old = udpSocket;
+        udpSocket = null;
+        if (old != null && !old.isClosed()) {
+            try { old.close(); } catch (Exception ignored) {}
+        }
+        ensureSocket();
     }
 
     private synchronized DatagramSocket ensureSocket() {
@@ -273,6 +306,15 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public void rebindSocket() {
+            if (sendExecutor == null || sendExecutor.isShutdown()) return;
+            sendExecutor.execute(() -> {
+                acquireWifiLocks();
+                rebindUdpSocket();
+            });
+        }
+
+        @JavascriptInterface
         public void sendBase64(final String host, final int port, final String base64Data) {
             if (sendExecutor == null || sendExecutor.isShutdown()) return;
             sendExecutor.execute(() -> {
@@ -436,6 +478,9 @@ public class MainActivity extends BridgeActivity {
         }
         if (multicastLock != null && multicastLock.isHeld()) {
             try { multicastLock.release(); } catch (Exception ignored) {}
+        }
+        if (wifiLock != null && wifiLock.isHeld()) {
+            try { wifiLock.release(); } catch (Exception ignored) {}
         }
         super.onDestroy();
     }

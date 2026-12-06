@@ -49,9 +49,15 @@ NG.MixerBridge = {
   },
 
   _udp: null,
+  _tcp: null,
   _listeners: [],
   _lastRxTs: 0,
   _reconnectAttempts: 0,
+  _manualDisconnect: false,
+  _wantLive: false,
+  _tcpReconnectTimer: null,
+  _tcpReconnecting: false,
+  _lastRebindTs: 0,
   _keepAliveTimer: null,
   _meterTimer: null,
   _healthTimer: null,
@@ -115,6 +121,11 @@ NG.MixerBridge = {
           if (typeof window.NativeUdp.setKeepScreenOn === 'function') {
             window.NativeUdp.setKeepScreenOn(!!on);
           }
+        },
+        rebindSocket: () => {
+          if (typeof window.NativeUdp.rebindSocket === 'function') {
+            window.NativeUdp.rebindSocket();
+          }
         }
       };
       this.mode = 'udp';
@@ -164,7 +175,13 @@ NG.MixerBridge = {
       try {
         const u8 = NG.oscBase64.decode(b64);
         this._lastRxTs = performance.now();
+        this._reconnectAttempts = 0;
         const drv = this.getDriver();
+        if (drv && drv.transport === 'tcp' && this.connected && this.health !== 'OK') {
+          this.health = 'OK';
+          this.healthMsg = 'Qu-24 BAĞLI · CANLI TCP/MIDI';
+          this._emitStatus();
+        }
         if (drv && typeof drv.parseStream === 'function' && NG.S && NG.G) {
           const res = drv.parseStream(u8, NG.S, NG.G);
           if (res.events && res.events.length) {
@@ -186,7 +203,11 @@ NG.MixerBridge = {
       }
       if (state === 'closed' || state === 'error') {
         const drv = this.getDriver();
-        if (drv && drv.transport === 'tcp' && this.connected) {
+        if (drv && drv.transport === 'tcp' && !this._manualDisconnect && this._wantLive) {
+          this.connected = false;
+          this._stopTimers();
+          this._scheduleTcpReconnect(msg || state);
+        } else if (drv && drv.transport === 'tcp' && this.connected) {
           this.connected = false;
           this.health = state === 'error' ? 'ERROR' : 'IDLE';
           this.healthMsg = `Qu-24 TCP bağlantısı kapandı (${msg || state})`;
@@ -196,7 +217,28 @@ NG.MixerBridge = {
       }
     };
 
+    // Ekran kilidi açılışı, uygulama dönüşü veya Wi-Fi geri gelişi -> sıfır ekran atma, anında sessiz tazeleme!
+    const wake = (src) => this._handleWakeup(src);
+    window.onNativeAppResume = () => wake('android-resume');
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) wake('visibility');
+      });
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', () => wake('online'));
+    }
+
     this._emitStatus();
+
+    // Gerçek Android tablette açılışta son bağlı miksere sessiz otomatik bağlan (menüye atmadan!)
+    if (this.mode === 'udp' && this.host && this.driverId && this.driverId !== 'demo') {
+      setTimeout(() => {
+        if (!this._manualDisconnect && !this.connected && this.health === 'IDLE') {
+          this.connect(this.host, this.port, this.driverId, { silent: true });
+        }
+      }, 650);
+    }
   },
 
   _loadSaved() {
@@ -273,8 +315,8 @@ NG.MixerBridge = {
     return Array.from(found.values());
   },
 
-  /* ---------------- Bağlantı Kurma (Gerçek /xinfo Handshake) ---------------- */
-  async connect(host, port, driverId) {
+  /* ---------------- Bağlantı Kurma (Gerçek /xinfo & Qu-24 TCP Handshake) ---------------- */
+  async connect(host, port, driverId, opts = {}) {
     if (driverId) this.driverId = driverId;
     if (host) this.host = String(host).trim();
     const drv = this.getDriver();
@@ -282,12 +324,15 @@ NG.MixerBridge = {
     else if (drv && !this.port) this.port = drv.defaultPort;
     this._save();
 
+    this._manualDisconnect = false;
     this._stopTimers();
+    this._clearTcpReconnect();
     this._syncGen++;
 
     // DEMO seçiliyse veya tarayıcıda çalışıyorsak sanal moda geç
     const isTcpDriver = !!(drv && drv.transport === 'tcp');
     if (this.driverId === 'demo' || this.mode === 'demo' || (isTcpDriver ? !this._tcp : !this._udp)) {
+      this._wantLive = false;
       this.connected = true;
       this.meters.live = false;
       this.health = 'DEMO';
@@ -298,22 +343,25 @@ NG.MixerBridge = {
       return { ok: true, mode: 'demo', info: this.mixerInfo };
     }
 
-    // Gerçek Android UDP bağlantısında lisans kontrolü (DEMO mod her zaman açık!)
+    // Gerçek Android bağlantısında lisans kontrolü (DEMO mod her zaman açık!)
     if (NG.License) {
       if (!NG.License.ready && typeof NG.License.refresh === 'function') {
         await NG.License.refresh();
       }
       if (!NG.License.isValidFor(this.driverId)) {
+        this._wantLive = false;
         this.connected = false;
         this.health = 'ERROR';
         this.healthMsg = `LİSANS GEREKLİ (${NG.License.deviceCode}) · Setup → LİSANS`;
         this._emitStatus();
-        if (typeof NG.showToast === 'function') {
-          NG.showToast('🔑 Canlı XR18 bağlantısı için lisans kodu girin (Setup → LİSANS)');
-        }
-        if (NG.S && NG.S.settings) {
-          NG.S.settings.activeTab = 'license';
-          if (typeof NG.setScreen === 'function') NG.setScreen('setup');
+        if (!opts.silent) {
+          if (typeof NG.showToast === 'function') {
+            NG.showToast('🔑 Canlı mikser bağlantısı için lisans kodu girin (Setup → LİSANS)');
+          }
+          if (NG.S && NG.S.settings) {
+            NG.S.settings.activeTab = 'license';
+            if (typeof NG.setScreen === 'function') NG.setScreen('setup');
+          }
         }
         return { ok: false, error: this.healthMsg, licenseRequired: true };
       }
@@ -322,6 +370,7 @@ NG.MixerBridge = {
     // Henüz sürücüsü yazılmamış mikser seçildiyse kullanıcıyı net bilgilendir
     const profile = NG.Drivers.getProfile(this.driverId);
     if (profile && !profile.ready) {
+      this._wantLive = false;
       this.connected = false;
       this.health = 'ERROR';
       this.healthMsg = `${profile.name} sürücüsü sıradaki aşamada eklenecek`;
@@ -329,57 +378,39 @@ NG.MixerBridge = {
       return { ok: false, error: this.healthMsg };
     }
 
+    this._wantLive = true;
     this.connected = false;
     this.meters.live = false;
     this.meters.amixLive = false;
     this.health = 'CONNECTING';
-    this.healthMsg = `${this.host}:${this.port} doğrulanıyor…`;
+    this.healthMsg = `${this.host}:${this.port} bağlanıyor…`;
     this._emitStatus();
 
     const myGen = this._syncGen;
 
     // TCP MIDI sürücüsü (Allen & Heath Qu-24 — Port 51325)
     if (isTcpDriver && this._tcp) {
-      const waiter = new Promise(resolve => {
-        const t = setTimeout(() => {
-          if (this._tcpWaiter && this._tcpWaiter.resolve === resolve) this._tcpWaiter = null;
-          resolve({ ok: false, msg: 'Zaman aşımı' });
-        }, 4000);
-        this._tcpWaiter = { resolve, timer: t };
-      });
-      this._tcp.connect(this.host, this.port);
-      const tcpRes = await waiter;
+      const tcpRes = await this._openTcpSocketOnce();
       if (myGen !== this._syncGen) return { ok: false, error: 'İptal edildi' };
       if (!tcpRes || !tcpRes.ok) {
         this.connected = false;
-        this.health = 'ERROR';
-        this.healthMsg = `Qu-24 TCP bağlantı hatası (${(tcpRes && tcpRes.msg) || 'IP & Port 51325 kontrol edin'})`;
-        this._emitStatus();
+        if (!this._manualDisconnect && this._wantLive) {
+          // Seni ekrandan atma — arka planda sessizce bağlanmaya devam et!
+          this._scheduleTcpReconnect((tcpRes && tcpRes.msg) || 'IP & Port 51325');
+        } else {
+          this.health = 'ERROR';
+          this.healthMsg = `Qu-24 TCP bağlantı hatası (${(tcpRes && tcpRes.msg) || 'IP & Port 51325 kontrol edin'})`;
+          this._emitStatus();
+        }
         return { ok: false, error: this.healthMsg };
       }
-      this.connected = true;
-      this.mixerInfo = { ip: this.host, name: 'A&H Qu-24', model: 'Qu-24', firmware: 'TCP/MIDI' };
-      this._lastRxTs = performance.now();
-      this.health = 'OK';
-      this.healthMsg = 'Qu-24 BAĞLI · CANLI TCP/MIDI';
-      this._emitStatus();
-      const hi = drv.handshakeCmd();
-      this._sendRaw(hi.address, hi.args, hi.rawBytes);
-      if (typeof drv.buildSyncWave2 === 'function') {
-        const w2 = drv.buildSyncWave2();
-        w2.forEach((c, idx) => setTimeout(() => { if (this.connected) this._sendRaw(c.address, c.args, c.rawBytes); }, 80 + idx * 18));
-      }
-      this._keepAliveTimer = setInterval(() => {
-        if (!this.connected) return;
-        const ka = drv.keepAliveCmd();
-        this._sendRaw(ka.address, ka.args, ka.rawBytes);
-      }, 1000);
+      this._onTcpConnected(drv);
       return { ok: true, mode: 'tcp', info: this.mixerInfo };
     }
 
     const handshakeCmd = drv.handshakeCmd();
 
-    // Masaüstü Python'daki gibi 4 deneme x 750ms ile gerçek /xinfo yanıtı bekle
+    // 4 deneme x 750ms ile gerçek /xinfo yanıtı bekle
     let info = null;
     for (let attempt = 0; attempt < 4; attempt++) {
       if (myGen !== this._syncGen) return { ok: false, error: 'İptal edildi' };
@@ -401,7 +432,8 @@ NG.MixerBridge = {
     if (!info) {
       this.connected = false;
       this.health = 'ERROR';
-      this.healthMsg = 'XR18 yanıt vermedi (IP, aynı Wi-Fi ve UDP 10024 kontrol edin)';
+      const mdlName = (drv && drv.name) || 'Mikser';
+      this.healthMsg = `${mdlName} yanıt vermedi (IP, aynı Wi-Fi ve UDP ${this.port} kontrol edin)`;
       this._emitStatus();
       return { ok: false, error: this.healthMsg };
     }
@@ -412,7 +444,7 @@ NG.MixerBridge = {
     this._lastRxTs = performance.now();
     this._reconnectAttempts = 0;
     this.health = 'OK';
-    this.healthMsg = `${info.model || 'XR18'} BAĞLI · CANLI`;
+    this.healthMsg = `${info.model || (drv && drv.name) || 'XR18'} BAĞLI · CANLI`;
     this._emitStatus();
 
     // Watchdog + Metre Aboneliği + 2 Dalgalı Tam Senkronizasyon başlat
@@ -422,13 +454,176 @@ NG.MixerBridge = {
     return { ok: true, mode: 'udp', info };
   },
 
+  _openTcpSocketOnce() {
+    return new Promise(resolve => {
+      if (this._tcpWaiter) {
+        clearTimeout(this._tcpWaiter.timer);
+        this._tcpWaiter = null;
+      }
+      const t = setTimeout(() => {
+        if (this._tcpWaiter && this._tcpWaiter.resolve === resolve) this._tcpWaiter = null;
+        resolve({ ok: false, msg: 'Zaman aşımı' });
+      }, 3500);
+      this._tcpWaiter = { resolve, timer: t };
+      this._tcp.connect(this.host, this.port);
+    });
+  },
+
+  _onTcpConnected(drv) {
+    this._clearTcpReconnect();
+    this.connected = true;
+    this.mixerInfo = { ip: this.host, name: 'A&H Qu-24', model: 'Qu-24', firmware: 'TCP/MIDI' };
+    this._lastRxTs = performance.now();
+    this._reconnectAttempts = 0;
+    this.health = 'OK';
+    this.healthMsg = 'Qu-24 BAĞLI · CANLI TCP/MIDI';
+    this._emitStatus();
+
+    const hi = drv.handshakeCmd();
+    this._sendRaw(hi.address, hi.args, hi.rawBytes);
+    if (typeof drv.buildSyncWave2 === 'function') {
+      const w2 = drv.buildSyncWave2();
+      w2.forEach((c, idx) => setTimeout(() => {
+        if (this.connected) this._sendRaw(c.address, c.args, c.rawBytes);
+      }, 80 + idx * 18));
+    }
+    this._startTcpWatchdog();
+  },
+
+  _startTcpWatchdog() {
+    this._stopTimers();
+    const drv = this.getDriver();
+    if (!drv || drv.transport !== 'tcp') return;
+
+    // 1 sn'de bir 0xFE Active Sensing (Qu-24'ün 12 sn timeout'unu asla tetiklemez!)
+    this._keepAliveTimer = setInterval(() => {
+      if (!this.connected) return;
+      const ka = drv.keepAliveCmd();
+      this._sendRaw(ka.address, ka.args, ka.rawBytes);
+    }, 1000);
+
+    // Donmuş / half-open TCP soket denetleyici (kalabalık Wi-Fi koruması)
+    this._healthTimer = setInterval(() => {
+      if (!this.connected || this._manualDisconnect) return;
+      if (this._tcp && this._tcp.isConnected && !this._tcp.isConnected()) {
+        this.connected = false;
+        this._stopTimers();
+        this._scheduleTcpReconnect('Soket kapandı');
+        return;
+      }
+      const silenceSec = (performance.now() - this._lastRxTs) / 1000;
+      if (silenceSec >= 10.5) {
+        // 10.5 sn tam sessizlik -> half-open ölü soketi kapat ve sessizce yenile
+        this.connected = false;
+        this._stopTimers();
+        if (this._tcp && this._tcp.disconnect) {
+          try { this._tcp.disconnect(); } catch (_) {}
+        }
+        this._scheduleTcpReconnect('Sinyal zaman aşımı');
+      } else if (silenceSec >= 4.5) {
+        const ka = drv.keepAliveCmd();
+        this._sendRaw(ka.address, ka.args, ka.rawBytes);
+        if (this.health !== 'WEAK') {
+          this.health = 'WEAK';
+          this.healthMsg = `QU-24 SİNYAL ZAYIF (${silenceSec.toFixed(0)}s) · KONTROL AÇIK`;
+          this._emitStatus();
+        }
+      }
+    }, 1500);
+  },
+
+  _clearTcpReconnect() {
+    if (this._tcpReconnectTimer) {
+      clearTimeout(this._tcpReconnectTimer);
+      this._tcpReconnectTimer = null;
+    }
+    this._tcpReconnecting = false;
+  },
+
+  _scheduleTcpReconnect(reason) {
+    if (this._manualDisconnect || !this._wantLive || !this._tcp) return;
+    if (this._tcpReconnectTimer || this._tcpReconnecting) return;
+    const drv = this.getDriver();
+    if (!drv || drv.transport !== 'tcp') return;
+
+    this._reconnectAttempts++;
+    const delays = [700, 1200, 2000, 3000];
+    const delayMs = delays[Math.min(this._reconnectAttempts - 1, delays.length - 1)];
+    this.health = 'RECONNECTING';
+    this.healthMsg = `QU-24 YENİDEN BAĞLANIYOR (#${this._reconnectAttempts}) · ${reason || 'Wi-Fi'}`;
+    this._emitStatus();
+
+    const myGen = this._syncGen;
+    this._tcpReconnectTimer = setTimeout(async () => {
+      this._tcpReconnectTimer = null;
+      if (myGen !== this._syncGen || this._manualDisconnect || !this._wantLive) return;
+      this._tcpReconnecting = true;
+      const res = await this._openTcpSocketOnce();
+      this._tcpReconnecting = false;
+      if (myGen !== this._syncGen || this._manualDisconnect || !this._wantLive) return;
+      if (res && res.ok) {
+        this._onTcpConnected(this.getDriver());
+        if (typeof NG.showToast === 'function') NG.showToast('✓ Qu-24 bağlantısı otomatik yenilendi');
+      } else {
+        this._scheduleTcpReconnect((res && res.msg) || 'Wi-Fi bekleniyor');
+      }
+    }, delayMs);
+  },
+
+  _handleWakeup(src) {
+    if (this._manualDisconnect || !this._wantLive || this.mode === 'demo') return;
+    const drv = this.getDriver();
+    if (!drv) return;
+    const silenceSec = (performance.now() - this._lastRxTs) / 1000;
+
+    if (drv.transport === 'tcp' && this._tcp) {
+      if (!this.connected || (this._tcp.isConnected && !this._tcp.isConnected())) {
+        this._clearTcpReconnect();
+        this._scheduleTcpReconnect(`Geri dönüş (${src})`);
+      } else if (silenceSec >= 2.0) {
+        const ka = drv.keepAliveCmd();
+        this._sendRaw(ka.address, ka.args, ka.rawBytes);
+        const hi = drv.handshakeCmd();
+        this._sendRaw(hi.address, hi.args, hi.rawBytes);
+      }
+      return;
+    }
+
+    // XR18 / X32 UDP: ekran dönüşü veya Wi-Fi geri gelince soketi tazele + hemen dürt!
+    if (this.mode === 'udp' && this._udp) {
+      if (silenceSec >= 3.5 && typeof this._udp.rebindSocket === 'function') {
+        this._udp.rebindSocket();
+        this._lastRebindTs = performance.now();
+      }
+      if (this.connected) {
+        const hi = drv.handshakeCmd();
+        this._sendRaw(hi.address, hi.args);
+        const ka = drv.keepAliveCmd();
+        this._sendRaw(ka.address, ka.args);
+        const subs = drv.meterSubscribeCmds ? drv.meterSubscribeCmds() : [];
+        for (let i = 0; i < subs.length; i++) this._sendRaw(subs[i].address, subs[i].args);
+        if (silenceSec >= 3.0) this.requestDeltaSync();
+      } else {
+        this.connect(this.host, this.port, this.driverId, { silent: true });
+      }
+    }
+  },
+
   disconnect(reason = 'Bağlantı kesildi') {
+    this._manualDisconnect = true;
+    this._wantLive = false;
     this._syncGen++;
     this._stopTimers();
+    this._clearTcpReconnect();
     if (this._handshakeWaiter) {
       clearTimeout(this._handshakeWaiter.timer);
       this._handshakeWaiter.resolve(null);
       this._handshakeWaiter = null;
+    }
+    if (this._tcpWaiter) {
+      clearTimeout(this._tcpWaiter.timer);
+      this._tcpWaiter.resolve({ ok: false, msg: 'Manuel kesildi' });
+      this._tcpWaiter = null;
     }
     if (this._tcp && typeof this._tcp.disconnect === 'function') {
       try { this._tcp.disconnect(); } catch (_) {}
@@ -441,11 +636,11 @@ NG.MixerBridge = {
     this._emitStatus();
   },
 
-  /* ---------------- Wi-Fi Watchdog & Metre Aboneliği ---------------- */
+  /* ---------------- Wi-Fi Watchdog & Metre Aboneliği (XR18 / X32 UDP) ---------------- */
   _startWatchdog() {
     this._stopTimers();
     const drv = this.getDriver();
-    if (!drv || this.mode !== 'udp') return;
+    if (!drv || this.mode !== 'udp' || drv.transport === 'tcp') return;
 
     const sendKeepAlive = () => {
       if (!this.connected) return;
@@ -480,9 +675,11 @@ NG.MixerBridge = {
   _checkHealth() {
     if (!this.connected || this.mode !== 'udp') return;
     const drv = this.getDriver();
-    const silenceSec = (performance.now() - this._lastRxTs) / 1000;
+    if (!drv || drv.transport === 'tcp') return;
+    const now = performance.now();
+    const silenceSec = (now - this._lastRxTs) / 1000;
 
-    if (silenceSec >= WEAK_SEC && drv) {
+    if (silenceSec >= WEAK_SEC) {
       const hi = drv.handshakeCmd();
       this._sendRaw(hi.address, hi.args);
     }
@@ -491,12 +688,15 @@ NG.MixerBridge = {
       this._reconnectAttempts++;
       this.health = 'RECONNECTING';
       this.healthMsg = `Wİ-Fİ GECİKMESİ (${Math.round(silenceSec)}s) · YENİLENİYOR (#${this._reconnectAttempts})`;
-      if (drv) {
-        const ka = drv.keepAliveCmd();
-        this._sendRaw(ka.address, ka.args);
-        const subs = drv.meterSubscribeCmds();
-        for (let i = 0; i < subs.length; i++) this._sendRaw(subs[i].address, subs[i].args);
+      // Ölü Android UDP soketini periyodik olarak sessizce tazele (en az 8 sn arayla)
+      if (this._udp && typeof this._udp.rebindSocket === 'function' && (now - this._lastRebindTs) >= 8000) {
+        this._lastRebindTs = now;
+        this._udp.rebindSocket();
       }
+      const ka = drv.keepAliveCmd();
+      this._sendRaw(ka.address, ka.args);
+      const subs = drv.meterSubscribeCmds();
+      for (let i = 0; i < subs.length; i++) this._sendRaw(subs[i].address, subs[i].args);
       this._emitStatus();
     } else if (silenceSec >= WEAK_SEC) {
       if (this.health !== 'WEAK') {

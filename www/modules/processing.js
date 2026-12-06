@@ -3299,7 +3299,9 @@ function getModalDevices() {
 
 function updateTopMixerChip() {
   const br = NG.MixerBridge;
+  const chip = $('#mixchip');
   const led = $('#mixchip .led');
+  const pill = $('#mixchip .mn-pill');
   const nameEl = $('#mixname');
   const prof = NG.Drivers ? NG.Drivers.getProfile(S.mixer) : null;
   const shortName = prof ? prof.short : 'XR18';
@@ -3307,21 +3309,34 @@ function updateTopMixerChip() {
   if (!br) return;
   let col = '#2ee673';
   let label = shortName;
+  let stateCls = 'st-ok';
   if (br.health === 'OK') {
     col = '#2ee673';
     label = (br.mixerInfo && br.mixerInfo.model) || shortName;
+    stateCls = 'st-ok';
   } else if (br.health === 'DEMO') {
     col = '#1ec8ff';
     label = `${shortName} · DEMO`;
-  } else if (br.health === 'CONNECTING' || br.health === 'WEAK') {
+    stateCls = 'st-demo';
+  } else if (br.health === 'CONNECTING' || br.health === 'WEAK' || br.health === 'RECONNECTING') {
     col = '#ff9f1c';
-    label = br.health === 'CONNECTING' ? `${shortName}…` : `${shortName} · ZAYIF`;
-  } else if (br.health === 'RECONNECTING' || br.health === 'ERROR') {
+    label = br.health === 'RECONNECTING' ? `${shortName} · BAĞLAN` : (br.health === 'CONNECTING' ? `${shortName}…` : `${shortName} · ZAYIF`);
+    stateCls = 'st-warn';
+  } else if (br.health === 'ERROR') {
     col = '#ff3b47';
-    label = br.health === 'RECONNECTING' ? `${shortName} · YENİLE` : `${shortName} · KOPUK`;
+    label = `${shortName} · KOPUK`;
+    stateCls = 'st-err';
   } else {
     col = '#5b6e82';
     label = `${shortName} · OFFLINE`;
+    stateCls = 'st-idle';
+  }
+  if (chip) {
+    chip.title = br.healthMsg || 'Mikser seç';
+  }
+  if (pill) {
+    pill.classList.remove('st-ok', 'st-demo', 'st-warn', 'st-err', 'st-idle');
+    pill.classList.add(stateCls);
   }
   if (led) {
     led.style.background = col;

@@ -91,7 +91,12 @@ svg{display:block}
   display:flex;align-items:center;justify-content:center;gap:4px;font-family:var(--mono);font-size:9.5px;font-weight:800;color:#d9e8f5;
 }
 #mixchip .mn-pill em{font-style:normal}
-#mixchip .mn-pill .led{width:5px;height:5px}
+#mixchip .mn-pill .led{width:5px;height:5px;border-radius:50%;transition:background .15s}
+#mixchip .mn-pill.st-warn{border-color:#ff9f1c;background:#1f1506;color:#ffd891}
+#mixchip .mn-pill.st-warn .led{animation:ngLedPulse .9s ease-in-out infinite}
+#mixchip .mn-pill.st-err{border-color:#ff3b47;background:#23090d;color:#ffb4ba}
+#mixchip .mn-pill.st-demo{border-color:#1ec8ff;background:#061722}
+@keyframes ngLedPulse{0%,100%{opacity:1;transform:scale(1.15)}50%{opacity:.25;transform:scale(.85)}}
 
 #tabs{flex:0 1 auto;display:flex;gap:5px}
 .tab{
