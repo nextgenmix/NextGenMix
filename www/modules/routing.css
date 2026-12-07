@@ -1502,6 +1502,48 @@
 .rt-qu-mx-rlbl.r-aesb b { color: #7effac; }
 .rt-qu-dot.on.r-aesb { background: rgba(46, 230, 115, 0.14); border-color: rgba(46, 230, 115, 0.55); }
 .rt-qu-dot.on.r-aesb i { background: #2ee673; border-color: #b5ffd0; box-shadow: 0 0 7px rgba(46, 230, 115, 0.75); transform: scale(1.1); }
+.rt-qu-mx-rlbl.r-out { border-left-color: #c97aff; background: rgba(201, 122, 255, 0.08); }
+.rt-qu-mx-rlbl.r-out b { color: #e2b5ff; }
+.rt-qu-dot.on.r-out { background: rgba(201, 122, 255, 0.14); border-color: rgba(201, 122, 255, 0.55); }
+.rt-qu-dot.on.r-out i { background: #c97aff; border-color: #f0d6ff; box-shadow: 0 0 7px rgba(201, 122, 255, 0.75); transform: scale(1.1); }
+.rt-qu-mx-rlbl.r-p16 { border-left-color: #2ee6c5; background: rgba(46, 230, 197, 0.08); }
+.rt-qu-mx-rlbl.r-p16 b { color: #8affea; }
+.rt-qu-dot.on.r-p16 { background: rgba(46, 230, 197, 0.14); border-color: rgba(46, 230, 197, 0.55); }
+.rt-qu-dot.on.r-p16 i { background: #2ee6c5; border-color: #c2fff4; box-shadow: 0 0 7px rgba(46, 230, 197, 0.75); transform: scale(1.1); }
+
+/* X32 Ultranet P16 2-Banka Ortak Çerçeve */
+.rt-p16-banks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.rt-p16-bank {
+  background: #060b12;
+  border: 1px solid #1b2f43;
+  border-radius: 7px;
+  padding: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.rt-p16-bhead {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  font-weight: 900;
+  color: #7ee6ff;
+  letter-spacing: 0.4px;
+  padding: 2px 4px 4px;
+  border-bottom: 1px solid #162636;
+}
+.rt-p16-banks.locked .rt-p16-src,
+.rt-p16-banks.locked .rt-p16-tap {
+  cursor: not-allowed;
+  opacity: 0.72;
+}
 
 /* ================= v85 · ORTAK MATRİS I/O FELSEFESİ (PATCH KİLİDİ + 2-BLOK + dLive CROSSPOINT) ================= */
 .rt-head-tools {
@@ -1531,12 +1573,22 @@
   box-shadow: 0 0 8px rgba(255, 59, 71, 0.28);
 }
 
-/* Qu-24 2-Blok Parmak Dostu Matris (CH1-16 + CH17-24/ST1-3, 55x40px, sıfır kaydırma) */
+/* Qu-24 3-Blok Dengeli Parmak Dostu Matris (9+9+9 = 27, sıfır boş kutu, sıfır sıkışma) */
 .rt-qu-mx-stack {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
   flex: none;
+}
+.rt-qu-mx-stack .rt-qu-mx-scroll {
+  justify-content: center;
+  padding: 6px 10px;
+}
+.rt-qu-mx.qu-9col {
+  min-width: 0;
+  flex: 0 1 884px;
+  grid-template-rows: 36px repeat(3, 40px);
+  gap: 4px;
 }
 .rt-qu-mx-pad {
   border-radius: 5px;

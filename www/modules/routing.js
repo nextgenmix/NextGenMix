@@ -352,65 +352,243 @@ function renderX32IoScreen(center) {
     });
   } else if (sub === 'aes50') {
     const blocks6 = ['1-8', '9-16', '17-24', '25-32', '33-40', '41-48'];
+    const x32View = io.ioView === 'blocks' ? 'blocks' : 'matrix';
+    const port = io.aesPort === 'B' ? 'B' : 'A';
+    const portSec = port === 'B' ? 'AES50B' : 'AES50A';
+    const portArr = port === 'B' ? io.aes50B : io.aes50A;
+    const outRows = [
+      { cls: 'r-loc',  lbl: 'LOCAL',    sub: 'XLR 1–32',    base: 0,  min: 0,  max: 3,  span: 4 },
+      { cls: 'r-dsn',  lbl: 'AES50 A',  sub: 'Stagebox A',  base: 4,  min: 4,  max: 7,  span: 4 },
+      { cls: 'r-aesb', lbl: 'AES50 B',  sub: 'Stagebox B',  base: 8,  min: 8,  max: 11, span: 4 },
+      { cls: 'r-usb',  lbl: cardLbl,    sub: 'Card / DAW',  base: 12, min: 12, max: 15, span: 4 },
+      { cls: 'r-out',  lbl: 'OUT 1–16', sub: 'Mix Outputs', base: 16, min: 16, max: 17, span: 2 },
+      { cls: 'r-p16',  lbl: 'P16 1–16', sub: 'Ultranet',    base: 18, min: 18, max: 19, span: 2 }
+    ];
+
+    const bodyHtml = x32View === 'matrix' ? `
+      <div class="rt-qu-ctrlbar" style="margin-bottom:6px;">
+        <div class="rt-qu-gusb">
+          <span>STAGEBOX PORTU:</span>
+          <button type="button" class="${port === 'A' ? 'on' : ''}" data-x32port="A">● AES50 A (1–48 CH)</button>
+          <button type="button" class="${port === 'B' ? 'on' : ''}" data-x32port="B">● AES50 B (1–48 CH)</button>
+        </div>
+        <div class="rt-qu-bulk">
+          <button type="button" class="b-dsn" data-x32aesbulk="out">OUT 1–16 + LOCAL</button>
+          <button type="button" class="b-loc" data-x32aesbulk="local">1:1 LOCAL</button>
+          <button type="button" class="b-usb" data-x32aesbulk="p16">P16 1–16 + OUT</button>
+        </div>
+      </div>
+      <div class="rt-qu-mx-scroll${S.rt.patchLocked ? ' locked' : ''}">
+        <div class="rt-qu-mx" style="grid-template-columns: 108px repeat(6, minmax(0, 1fr)); grid-template-rows: 36px repeat(6, 44px);">
+          <div class="rt-qu-mx-corner">AES50-${port} ↓</div>
+          ${blocks6.map((blk, bi) => {
+            const val = portArr[bi] ?? (bi < 2 ? 16 + bi : bi);
+            return `<div class="rt-qu-mx-ch" style="--sc:${port === 'A' ? '#ffae2b' : '#2ee673'}"><b>${port} ${blk}</b><span>${fmtSrc(X32_OUT_SOURCES[val] || 'Out 1–8')}</span></div>`;
+          }).join('')}
+          ${outRows.map(row => `
+            <div class="rt-qu-mx-rlbl ${row.cls}">
+              <b>${row.lbl}</b>
+              <small>${row.sub}</small>
+            </div>
+            ${blocks6.map((blk, bi) => {
+              const val = portArr[bi] ?? (bi < 2 ? 16 + bi : bi);
+              const isOn = val >= row.min && val <= row.max;
+              const targetVal = row.base + (bi % row.span);
+              return `<button type="button" class="rt-qu-dot ${row.cls}${isOn ? ' on' : ''}" data-x32odot="${portSec}:${bi}:${blk}:${targetVal}" title="AES50-${port} ${blk} → ${fmtSrc(X32_OUT_SOURCES[targetVal] || '')}">
+                <i></i>${isOn ? `<span class="rt-x32-mx-sub">${fmtSrc(X32_OUT_SOURCES[val] || '')}</span>` : ''}
+              </button>`;
+            }).join('')}
+          `).join('')}
+        </div>
+      </div>` : `
+      <div class="rt-x32-aeswrap">
+        <div class="rt-x32-aescol">
+          <div class="rt-x32-subh">AES50 A PORT (STAGEBOX A · 48 CH)</div>
+          <div class="rt-x32-outgrid">
+            ${blocks6.map((blk, bi) => {
+              const val = io.aes50A[bi] ?? (bi < 2 ? 16 + bi : bi);
+              return `<button type="button" class="rt-x32-obtn" data-x32blk="AES50A|${bi}|${blk}"><small>AES50-A ${blk}</small><b>${fmtSrc(X32_OUT_SOURCES[val] || 'Out 1–8')}</b></button>`;
+            }).join('')}
+          </div>
+        </div>
+        <div class="rt-x32-aescol">
+          <div class="rt-x32-subh">AES50 B PORT (STAGEBOX B / FOH LINK · 48 CH)</div>
+          <div class="rt-x32-outgrid">
+            ${blocks6.map((blk, bi) => {
+              const val = io.aes50B[bi] ?? (bi < 2 ? 16 + bi : bi);
+              return `<button type="button" class="rt-x32-obtn" data-x32blk="AES50B|${bi}|${blk}"><small>AES50-B ${blk}</small><b>${fmtSrc(X32_OUT_SOURCES[val] || 'Out 1–8')}</b></button>`;
+            }).join('')}
+          </div>
+        </div>
+      </div>`;
+
     shell.innerHTML = `
       <section class="rt-card amber-b rt-io-top">
         <div class="rt-head">
           <div class="rt-title">
             <b>STAGEBOX OUTPUTS · AES50 A &amp; AES50 B (S16 / S32 / DL16 / DL32)</b>
-            <span>/config/routing/AES50A|B/1-8..41-48 · Sahnedeki Stagebox XLR çıkışlarını (Out 1–16, P16, Local) yönlendirin</span>
+            <span>/config/routing/AES50A|B/1-8..41-48 · Standart noktalı matris veya detaylı 8'li ofset seçimi</span>
           </div>
-        </div>
-        <div class="rt-x32-aeswrap">
-          <div class="rt-x32-aescol">
-            <div class="rt-x32-subh">AES50 A PORT (STAGEBOX A · 48 CH)</div>
-            <div class="rt-x32-outgrid">
-              ${blocks6.map((blk, bi) => {
-                const val = io.aes50A[bi] ?? (bi < 2 ? 16 + bi : bi);
-                return `<button type="button" class="rt-x32-obtn" data-x32blk="AES50A|${bi}|${blk}"><small>AES50-A ${blk}</small><b>${fmtSrc(X32_OUT_SOURCES[val] || 'Out 1–8')}</b></button>`;
-              }).join('')}
-            </div>
-          </div>
-          <div class="rt-x32-aescol">
-            <div class="rt-x32-subh">AES50 B PORT (STAGEBOX B / FOH LINK · 48 CH)</div>
-            <div class="rt-x32-outgrid">
-              ${blocks6.map((blk, bi) => {
-                const val = io.aes50B[bi] ?? (bi < 2 ? 16 + bi : bi);
-                return `<button type="button" class="rt-x32-obtn" data-x32blk="AES50B|${bi}|${blk}"><small>AES50-B ${blk}</small><b>${fmtSrc(X32_OUT_SOURCES[val] || 'Out 1–8')}</b></button>`;
-              }).join('')}
+          <div class="rt-head-tools">
+            ${patchLockBtnHtml()}
+            <div class="rt-qu-vswitch">
+              <button type="button" class="${x32View === 'matrix' ? 'on' : ''}" data-x32iov="matrix">● MATRİS</button>
+              <button type="button" class="${x32View === 'blocks' ? 'on' : ''}" data-x32iov="blocks">☰ BLOK SEÇ</button>
             </div>
           </div>
         </div>
+        ${bodyHtml}
       </section>`;
+
+    wirePatchLock(shell);
+    $$('[data-x32iov]', shell).forEach(b => b.onclick = () => {
+      io.ioView = b.dataset.x32iov === 'blocks' ? 'blocks' : 'matrix';
+      NG.renderRouting();
+    });
+    $$('[data-x32port]', shell).forEach(b => b.onclick = () => {
+      io.aesPort = b.dataset.x32port === 'B' ? 'B' : 'A';
+      NG.renderRouting();
+    });
+    $$('[data-x32odot]', shell).forEach(b => b.onclick = () => {
+      if (isPatchLockedGuard()) return;
+      const [sec, biStr, blk, valStr] = b.dataset.x32odot.split(':');
+      const bi = +biStr, v = +valStr;
+      if (sec === 'AES50B') io.aes50B[bi] = v;
+      else io.aes50A[bi] = v;
+      if (NG.MixerBridge && NG.MixerBridge.setX32RoutingBlock) NG.MixerBridge.setX32RoutingBlock(sec, blk, v);
+      NG.renderRouting();
+    });
+    $$('[data-x32aesbulk]', shell).forEach(b => b.onclick = () => {
+      if (isPatchLockedGuard()) return;
+      const mode = b.dataset.x32aesbulk;
+      const vals = mode === 'local' ? [0, 1, 2, 3, 4, 5] : (mode === 'p16' ? [18, 19, 16, 17, 0, 1] : [16, 17, 0, 1, 2, 3]);
+      vals.forEach((v, bi) => {
+        portArr[bi] = v;
+        if (NG.MixerBridge && NG.MixerBridge.setX32RoutingBlock) NG.MixerBridge.setX32RoutingBlock(portSec, blocks6[bi], v);
+      });
+      if (typeof NG.showToast === 'function') NG.showToast(`✓ AES50-${port} 1–48 güncellendi`);
+      NG.renderRouting();
+    });
   } else if (sub === 'card') {
     const blocks4 = ['1-8', '9-16', '17-24', '25-32'];
     const cards = ['X-USB', 'X-DANTE', 'X-LIVE', 'X-MADI'];
+    const x32View = io.ioView === 'blocks' ? 'blocks' : 'matrix';
+    const outRows = [
+      { cls: 'r-loc',  lbl: 'LOCAL',    sub: 'XLR 1–32',    base: 0,  min: 0,  max: 3,  span: 4 },
+      { cls: 'r-dsn',  lbl: 'AES50 A',  sub: 'Stagebox A',  base: 4,  min: 4,  max: 7,  span: 4 },
+      { cls: 'r-aesb', lbl: 'AES50 B',  sub: 'Stagebox B',  base: 8,  min: 8,  max: 11, span: 4 },
+      { cls: 'r-usb',  lbl: cardLbl,    sub: 'Loop / Card', base: 12, min: 12, max: 15, span: 4 },
+      { cls: 'r-out',  lbl: 'OUT 1–16', sub: 'Mix Outputs', base: 16, min: 16, max: 17, span: 2 },
+      { cls: 'r-p16',  lbl: 'P16 1–16', sub: 'Ultranet',    base: 18, min: 18, max: 19, span: 2 }
+    ];
+
+    const bodyHtml = x32View === 'matrix' ? `
+      <div class="rt-qu-mx-scroll${S.rt.patchLocked ? ' locked' : ''}">
+        <div class="rt-qu-mx" style="grid-template-columns: 112px repeat(4, minmax(120px, 1fr)); grid-template-rows: 36px repeat(6, 44px);">
+          <div class="rt-qu-mx-corner">${cardLbl} OUT →</div>
+          ${blocks4.map((blk, bi) => {
+            const val = io.cardOut[bi] ?? bi;
+            return `<div class="rt-qu-mx-ch" style="--sc:#2bc8ff"><b>OUT ${blk}</b><span>${fmtSrc(X32_OUT_SOURCES[val] || 'Local 1–8')}</span></div>`;
+          }).join('')}
+          ${outRows.map(row => `
+            <div class="rt-qu-mx-rlbl ${row.cls}">
+              <b>${row.lbl}</b>
+              <small>${row.sub}</small>
+            </div>
+            ${blocks4.map((blk, bi) => {
+              const val = io.cardOut[bi] ?? bi;
+              const isOn = val >= row.min && val <= row.max;
+              const targetVal = row.base + (bi % row.span);
+              return `<button type="button" class="rt-qu-dot ${row.cls}${isOn ? ' on' : ''}" data-x32cdot="${bi}:${blk}:${targetVal}" title="${cardLbl} OUT ${blk} → ${fmtSrc(X32_OUT_SOURCES[targetVal] || '')}">
+                <i></i>${isOn ? `<span class="rt-x32-mx-sub">${fmtSrc(X32_OUT_SOURCES[val] || '')}</span>` : ''}
+              </button>`;
+            }).join('')}
+          `).join('')}
+        </div>
+      </div>` : `
+      <div class="rt-x32-blkgrid">
+        ${blocks4.map((blk, bi) => {
+          const val = io.cardOut[bi] ?? bi;
+          return `
+            <button type="button" class="rt-x32-blk is-card" data-x32blk="CARD|${bi}|${blk}">
+              <small>${cardLbl} OUT ${blk}</small>
+              <b>${fmtSrc(X32_OUT_SOURCES[val] || 'Local 1–8')}</b>
+              <span>Dokun · Çıkış Bloğu Seç ▾</span>
+            </button>`;
+        }).join('')}
+      </div>`;
+
     shell.innerHTML = `
       <section class="rt-card cyan-b rt-io-top">
         <div class="rt-head">
           <div class="rt-title">
             <b>EXPANSION CARD &amp; DANTE / USB OUTPUTS (32×32)</b>
-            <span>/config/routing/CARD/1-8..25-32 · Çok kanallı DAW kaydı, Dante ağı veya X-Live SD kart çıkış blokları</span>
+            <span>/config/routing/CARD/1-8..25-32 · Çok kanallı DAW kaydı, Dante ağı veya X-Live SD kart çıkışları</span>
           </div>
-          <div class="rt-actions">
-            ${cards.map(c => `<button type="button" class="rt-btn ${cardLbl === c ? 'on' : ''}" data-x32card="${c}">${c}</button>`).join('')}
+          <div class="rt-head-tools">
+            ${patchLockBtnHtml()}
+            <div class="rt-qu-vswitch">
+              <button type="button" class="${x32View === 'matrix' ? 'on' : ''}" data-x32iov="matrix">● MATRİS</button>
+              <button type="button" class="${x32View === 'blocks' ? 'on' : ''}" data-x32iov="blocks">☰ BLOK SEÇ</button>
+            </div>
           </div>
         </div>
-        <div class="rt-x32-blkgrid">
-          ${blocks4.map((blk, bi) => {
-            const val = io.cardOut[bi] ?? bi;
-            return `
-              <button type="button" class="rt-x32-blk is-card" data-x32blk="CARD|${bi}|${blk}">
-                <small>${cardLbl} OUT ${blk}</small>
-                <b>${fmtSrc(X32_OUT_SOURCES[val] || 'Local 1–8')}</b>
-                <span>Dokun · Çıkış Bloğu Seç ▾</span>
-              </button>`;
-          }).join('')}
+        <div class="rt-qu-ctrlbar" style="margin-bottom:6px;">
+          <div class="rt-qu-gusb">
+            <span>KART TİPİ:</span>
+            ${cards.map(c => `<button type="button" class="${cardLbl === c ? 'on' : ''}" data-x32card="${c}">${c}</button>`).join('')}
+          </div>
+          <div class="rt-qu-bulk">
+            <button type="button" class="b-loc" data-x32cbulk="local">1:1 LOCAL</button>
+            <button type="button" class="b-dsn" data-x32cbulk="aesa">AES50 A 1–32</button>
+            <button type="button" class="b-usb" data-x32cbulk="out">OUT 1–16 + LOC</button>
+          </div>
         </div>
+        ${bodyHtml}
         <div class="rt-x32-note">
           🌐 <b>${cardLbl} Aktif:</b> Dante Controller veya DAW kullanırken saat senkronunu <b>Setup → SYSTEM SETUP → CLOCK SYNC</b> üzerinden <b>CARD / DANTE</b> veya <b>INT 48 kHz</b> olarak ayarlayabilirsiniz.
         </div>
       </section>`;
+
+    wirePatchLock(shell);
+    $$('[data-x32iov]', shell).forEach(b => b.onclick = () => {
+      io.ioView = b.dataset.x32iov === 'blocks' ? 'blocks' : 'matrix';
+      NG.renderRouting();
+    });
+    $$('[data-x32cdot]', shell).forEach(b => b.onclick = () => {
+      if (isPatchLockedGuard()) return;
+      const [biStr, blk, valStr] = b.dataset.x32cdot.split(':');
+      const bi = +biStr, v = +valStr;
+      io.cardOut[bi] = v;
+      if (NG.MixerBridge && NG.MixerBridge.setX32RoutingBlock) NG.MixerBridge.setX32RoutingBlock('CARD', blk, v);
+      NG.renderRouting();
+    });
+    $$('[data-x32cbulk]', shell).forEach(b => b.onclick = () => {
+      if (isPatchLockedGuard()) return;
+      const mode = b.dataset.x32cbulk;
+      const vals = mode === 'aesa' ? [4, 5, 6, 7] : (mode === 'out' ? [16, 17, 0, 1] : [0, 1, 2, 3]);
+      vals.forEach((v, bi) => {
+        io.cardOut[bi] = v;
+        if (NG.MixerBridge && NG.MixerBridge.setX32RoutingBlock) NG.MixerBridge.setX32RoutingBlock('CARD', blocks4[bi], v);
+      });
+      if (typeof NG.showToast === 'function') NG.showToast(`✓ ${cardLbl} OUT 1–32 güncellendi`);
+      NG.renderRouting();
+    });
   } else {
+    const mkP16Bank = (start, end, title) => `
+      <div class="rt-p16-bank">
+        <div class="rt-p16-bhead">${title}</div>
+        ${io.p16.slice(start, end).map((item, k) => {
+          const pi = start + k;
+          return `
+            <div class="rt-p16-row">
+              <span class="rt-p16-num">P16-${String(pi + 1).padStart(2, '0')}</span>
+              <button type="button" class="rt-p16-src" data-p16src="${pi}">${x32P16SrcLabel(item.src)} ▾</button>
+              <button type="button" class="rt-p16-tap" data-p16tap="${pi}">${X32_P16_TAPS[item.tap] || 'PRE-FD'}</button>
+            </div>`;
+        }).join('')}
+      </div>`;
+
     shell.innerHTML = `
       <section class="rt-card cyan-b rt-io-top">
         <div class="rt-head">
@@ -418,16 +596,29 @@ function renderX32IoScreen(center) {
             <b>ULTRANET P16 PERSONAL MONITOR OUTPUTS (1–16)</b>
             <span>/outputs/p16/01..16/src &amp; pos · Müzisyen P16-M mikserlerine giden 16 kanalın kaynağı ve Tap noktası</span>
           </div>
+          <div class="rt-head-tools">
+            ${patchLockBtnHtml()}
+            <button type="button" class="rt-btn" id="rtX32P16Reset">1:1 CH 1–16</button>
+          </div>
         </div>
-        <div class="rt-p16-grid">
-          ${io.p16.map((item, pi) => `
-            <div class="rt-p16-row">
-              <span class="rt-p16-num">P16-${String(pi + 1).padStart(2, '0')}</span>
-              <button type="button" class="rt-p16-src" data-p16src="${pi}">${x32P16SrcLabel(item.src)} ▾</button>
-              <button type="button" class="rt-p16-tap" data-p16tap="${pi}">${X32_P16_TAPS[item.tap] || 'PRE-FD'}</button>
-            </div>`).join('')}
+        <div class="rt-p16-banks${S.rt.patchLocked ? ' locked' : ''}">
+          ${mkP16Bank(0, 8, 'ULTRANET BANK A · P16 01 – 08')}
+          ${mkP16Bank(8, 16, 'ULTRANET BANK B · P16 09 – 16')}
         </div>
       </section>`;
+
+    wirePatchLock(shell);
+    const p16Reset = $('#rtX32P16Reset', shell);
+    if (p16Reset) p16Reset.onclick = () => {
+      if (isPatchLockedGuard()) return;
+      for (let pi = 0; pi < 16; pi++) {
+        io.p16[pi].src = 27 + pi;
+        io.p16[pi].tap = 3;
+        if (NG.MixerBridge && NG.MixerBridge.setX32P16Out) NG.MixerBridge.setX32P16Out(pi + 1, 27 + pi, 3);
+      }
+      if (typeof NG.showToast === 'function') NG.showToast('✓ Ultranet P16 1–16 → 1:1 Direct Out CH01–16');
+      NG.renderRouting();
+    };
   }
 
   // Yüzer Dokunmatik Seçici Modal (Blok veya P16 Kaynağı)
@@ -470,6 +661,7 @@ function renderX32IoScreen(center) {
     NG.renderRouting();
   });
   $$('[data-x32blk]', shell).forEach(b => b.onclick = () => {
+    if (isPatchLockedGuard()) return;
     const [section, idxStr, blk] = b.dataset.x32blk.split('|');
     const idx = +idxStr;
     const arr = section === 'IN' ? io.inBlocks : (section === 'AES50A' ? io.aes50A : (section === 'AES50B' ? io.aes50B : io.cardOut));
@@ -477,11 +669,13 @@ function renderX32IoScreen(center) {
     NG.renderRouting();
   });
   $$('[data-p16src]', shell).forEach(b => b.onclick = () => {
+    if (isPatchLockedGuard()) return;
     const pi = +b.dataset.p16src;
     x32PickModal = { kind: 'p16', idx: pi, title: `ULTRANET P16-${String(pi + 1).padStart(2, '0')} SOURCE`, curVal: io.p16[pi].src };
     NG.renderRouting();
   });
   $$('[data-p16tap]', shell).forEach(b => b.onclick = () => {
+    if (isPatchLockedGuard()) return;
     const pi = +b.dataset.p16tap;
     io.p16[pi].tap = (io.p16[pi].tap + 1) % X32_P16_TAPS.length;
     if (NG.MixerBridge && NG.MixerBridge.setX32P16Out) NG.MixerBridge.setX32P16Out(pi + 1, undefined, io.p16[pi].tap);
@@ -542,19 +736,19 @@ function renderQu24IoScreen(center) {
       { key: 'usb',    cls: 'r-usb', lbl: 'USB',    sub: gUsbLbl }
     ];
 
-    const mkQuMatrixBlock = (startIdx, endIdx, blockTitle) => {
+    const mkQuMatrixBlock = (startIdx, endIdx, blockTitle, colCount = 9) => {
       const slice = [];
       for (let i = startIdx; i < Math.min(endIdx, S.ch.length); i++) slice.push(i);
-      const padCnt = Math.max(0, 16 - slice.length);
+      const padCnt = Math.max(0, colCount - slice.length);
       return `
         <div class="rt-qu-mx-scroll${S.rt.patchLocked ? ' locked' : ''}">
-          <div class="rt-qu-mx" style="grid-template-columns: 88px repeat(16, minmax(0, 1fr));">
+          <div class="rt-qu-mx qu-9col" style="grid-template-columns: 92px repeat(${colCount}, minmax(0, 84px));">
             <div class="rt-qu-mx-corner">${blockTitle}</div>
             ${slice.map(i => {
               const c = S.ch[i];
               return `<div class="rt-qu-mx-ch" style="--sc:${c.color || '#1ec8ff'}" title="${chCode(i)} · ${c.name || ''}">
                 <b>${chCode(i)}</b>
-                <span>${(c.name || chCode(i)).slice(0, 6)}</span>
+                <span>${(c.name || chCode(i)).slice(0, 9)}</span>
               </div>`;
             }).join('')}${Array(padCnt).fill('<div class="rt-qu-mx-pad"></div>').join('')}
             ${matrixRows.map(row => `
@@ -574,8 +768,9 @@ function renderQu24IoScreen(center) {
 
     const bodyHtml = viewMode === 'matrix' ? `
       <div class="rt-qu-mx-stack">
-        ${mkQuMatrixBlock(0, 16, 'CH1 – CH16')}
-        ${mkQuMatrixBlock(16, S.ch.length, 'CH17–24 · ST')}
+        ${mkQuMatrixBlock(0, 9, 'CH1 – CH9', 9)}
+        ${mkQuMatrixBlock(9, 18, 'CH10 – CH18', 9)}
+        ${mkQuMatrixBlock(18, S.ch.length, 'CH19–24 · ST', 9)}
       </div>` : `
       <div class="rt-qu-ingrid">
         ${S.ch.map((c, i) => {
@@ -596,7 +791,7 @@ function renderQu24IoScreen(center) {
       <div class="rt-x32-head rt-qu-inhead">
         <div>
           <b>QU-24 INPUT SOURCE PATCH · CH1–24 &amp; ST1–3</b>
-          <small>LOCAL (Kırmızı) · dSNAKE (Sarı) · USB (Mavi · ${gUsbLbl}) · 2 Blok Parmak Dostu Matris</small>
+          <small>LOCAL (Kırmızı) · dSNAKE (Sarı) · USB (Mavi · ${gUsbLbl}) · 3 Blok Parmak Dostu Matris</small>
         </div>
         <div class="rt-head-tools">
           ${patchLockBtnHtml()}

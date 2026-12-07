@@ -227,7 +227,7 @@ NG.S = {
     c3: ['ch:0', 'ch:3', 'ch:5', 'blank', 'ch:6', 'ch:7', 'ch:16', 'bus:4', 'main']
   },
   outTaps: ['POST-FD', 'POST-FD', 'POST-FD', 'POST-FD', 'POST-FD', 'POST-FD'],
-  rt: { tab: 'custom', layer: 'c1', filter: 'all' },
+  rt: { tab: 'io', layer: 'c1', filter: 'all' },
   x32Io: {
     sub: 'inputs', // 'inputs' | 'aes50' | 'card' | 'p16'
     cardType: 'X-USB', // 'X-USB' | 'X-DANTE' | 'X-LIVE' | 'X-MADI'
@@ -617,7 +617,8 @@ NG._activeLayoutFam = 'xr18';
 NG.applyMixerLayout = function(driverId, opts) {
   const fam = (driverId === 'x32' || driverId === 'qu24') ? driverId : 'xr18';
   const prevFam = NG._activeLayoutFam || 'xr18';
-  if (fam === prevFam && NG.S.ch && NG.S.ch.length === (MIXER_CAPS[fam] ? MIXER_CAPS[fam].totalCh : 17)) {
+  const expectedCh = fam === 'x32' ? 40 : (fam === 'qu24' ? 27 : 17);
+  if (fam === prevFam && NG.S.ch && NG.S.ch.length === expectedCh) {
     NG.S.mixer = (driverId === 'demo') ? 'demo' : fam;
     return;
   }
