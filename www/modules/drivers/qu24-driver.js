@@ -393,9 +393,11 @@ function createQu24Driver() {
     cmdEqBand(kind, idx0, bIdx0, p) {
       const out = [];
       if (!p) return out;
-      if (typeof p.f === 'number') out.push(this.cmdChEqBand(idx0, bIdx0, 'f', p.f));
-      if (typeof p.q === 'number') out.push(this.cmdChEqBand(idx0, bIdx0, 'q', p.q));
-      if (typeof p.g === 'number') out.push(this.cmdChEqBand(idx0, bIdx0, 'g', p.g));
+      const id = kind === 'ch' ? chIdxToMidiId(idx0) : (kind === 'main' ? QU_CH.lr : (kind === 'bus' ? busIdxToMidiId(idx0) : QU_CH.fxRetBase + clamp(idx0, 0, 3)));
+      const pfx = kind === 'main' ? 'lr' : `${kind}/${idx0 + 1}`;
+      if (typeof p.f === 'number') out.push(this.cmdChEqBand(idx0, bIdx0, 'f', p.f, id, pfx));
+      if (typeof p.q === 'number') out.push(this.cmdChEqBand(idx0, bIdx0, 'q', p.q, id, pfx));
+      if (typeof p.g === 'number') out.push(this.cmdChEqBand(idx0, bIdx0, 'g', p.g, id, pfx));
       return out;
     },
     cmdGate(chIdx0, p) {
@@ -568,8 +570,8 @@ function createQu24Driver() {
       const id = chIdxToMidiId(chIdx0);
       return wrap(`ch/${chIdx0 + 1}/peq/on`, buildNrpn(id, 0x11, on ? 1 : 0, 0x07), on ? 'PEQ IN' : 'PEQ OUT');
     },
-    cmdChEqBand(chIdx0, bandIdx0, prop, val) {
-      const id = chIdxToMidiId(chIdx0);
+    cmdChEqBand(chIdx0, bandIdx0, prop, val, overrideId, labelPrefix) {
+      const id = (typeof overrideId === 'number') ? overrideId : chIdxToMidiId(chIdx0);
       const b = clamp(bandIdx0 | 0, 0, 3);
       // Qu PEQ NRPN: band 0..3 -> Freq (0x01 + b*3), Width (0x02 + b*3), Gain (0x03 + b*3)
       let paramId = 0x01 + b * 3;
@@ -584,7 +586,8 @@ function createQu24Driver() {
         paramId = 0x03 + b * 3;
         v = clamp(Math.round(((clamp(val, -15, 15) + 15) / 30) * 127), 0, 127);
       }
-      return wrap(`ch/${chIdx0 + 1}/peq/${b + 1}/${prop}`, buildNrpn(id, paramId, v, 0x07), `${prop}=${val}`);
+      const pfx = labelPrefix || `ch/${chIdx0 + 1}`;
+      return wrap(`${pfx}/peq/${b + 1}/${prop}`, buildNrpn(id, paramId, v, 0x07), `${prop}=${val}`);
     },
     cmdChGate(chIdx0, prop, val) {
       const id = chIdxToMidiId(chIdx0);
@@ -840,6 +843,8 @@ function createQu24Driver() {
         const fdrDb = qu16ToDb(fdrRaw);
         const gainRaw = blk[off + 128] | (blk[off + 129] << 8);
         const peqOn = !!blk[off + 26];
+        const hpfRaw = blk[off + 118] | (blk[off + 119] << 8);
+        const hpfOn = !!blk[off + 120];
 
         if (kind === 'ch' && targetObj) {
           if (nm) targetObj.name = nm;
@@ -847,6 +852,8 @@ function createQu24Driver() {
           if (gainRaw >= 0x7000 && gainRaw <= 0xC000) {
             targetObj.gain = clamp(+((gainRaw - 0x8000) / 256).toFixed(1), -15, 60);
           }
+          targetObj.lc = hpfOn;
+          if (hpfRaw >= 20 && hpfRaw <= 2000) targetObj.lcFreq = Math.round(hpfRaw);
           if (targetObj.eq) targetObj.eq.on = peqOn;
           changed = true;
         } else if (kind === 'bus') {
@@ -987,12 +994,13 @@ function createQu24Driver() {
             // Canlı Library / FX Recall sonrası güncelleme (0x06=FX 76B, 0x05=CH 194B)
             const subKind = buf[pStart];
             if (subKind === 0x06 && plen >= 74 && Array.isArray(S.fxRack)) {
+              const slotIdx = buf[pStart + 1] < 4 ? buf[pStart + 1] : 0;
               const fxName = readAscii(buf, pStart + 4, 20);
-              if (fxName && S.fxRack[0]) {
-                S.fxRack[0].quHwName = fxName;
-                S.fxRack[0].name = fxName;
+              if (fxName && S.fxRack[slotIdx]) {
+                S.fxRack[slotIdx].quHwName = fxName;
+                S.fxRack[slotIdx].name = fxName;
                 out.changed = true;
-                out.events.push(`FX_LOAD="${fxName}"`);
+                out.events.push(`FX${slotIdx + 1}_LOAD="${fxName}"`);
               }
             }
           } else if (cmd === 0x16 && plen >= 42 && S) {
@@ -1077,6 +1085,8 @@ function createQu24Driver() {
               const db = qu16ToDb(u16);
               if (chI >= 0 && S.ch[chI]) { S.ch[chI].db = db; out.changed = true; }
               else if (ch === QU_NATIVE_LR_ID) { G.mdb = db; out.changed = true; }
+              else if (ch >= 0x23 && ch <= 0x26 && G.fxDb) { G.fxDb[ch - 0x23] = db; out.changed = true; }
+              else if (ch >= 0x37 && ch <= 0x3A && G.fxSendDb) { G.fxSendDb[ch - 0x37] = db; out.changed = true; }
               else {
                 const bi = nativeIdToBusIdx(ch);
                 if (bi >= 0 && G.busDb) { G.busDb[bi] = db; out.changed = true; }
@@ -1085,6 +1095,8 @@ function createQu24Driver() {
               const muted = !!vLo;
               if (chI >= 0 && S.ch[chI]) { S.ch[chI].mute = muted; out.changed = true; }
               else if (ch === QU_NATIVE_LR_ID) { G.mmute = muted; out.changed = true; }
+              else if (ch >= 0x23 && ch <= 0x26 && G.fxMute) { G.fxMute[ch - 0x23] = muted; out.changed = true; }
+              else if (ch >= 0x37 && ch <= 0x3A && G.fxSendMute) { G.fxSendMute[ch - 0x37] = muted; out.changed = true; }
               else {
                 const bi = nativeIdToBusIdx(ch);
                 if (bi >= 0 && G.busMute) { G.busMute[bi] = muted; out.changed = true; }
@@ -1093,6 +1105,8 @@ function createQu24Driver() {
               const db = qu16ToDb(u16);
               if (sub < 7 && S.ch[chI].sends.bus && S.ch[chI].sends.bus[sub]) {
                 S.ch[chI].sends.bus[sub].db = db; out.changed = true;
+              } else if (sub >= 16 && sub < 20 && S.ch[chI].sends.fx && S.ch[chI].sends.fx[sub - 16]) {
+                S.ch[chI].sends.fx[sub - 16].db = db; out.changed = true;
               }
             } else if (b3 === 0x18 && ch >= 0xCD && ch <= 0xD0 && G.dcaDb) {
               G.dcaDb[ch - 0xCD] = qu16ToDb(u16); out.changed = true;
@@ -1107,7 +1121,7 @@ function createQu24Driver() {
               else if (b3 === 0x06 && sub < 28) { g28.bands[sub] = qu16ToGeqDb(u16); out.changed = true; }
             }
           } else if (b1 === 0x0C && b2 === 0x06 && S) {
-            // Preamp Gain (08), +48V (0e), Phase (11), Delay IN (14) / ms (15)
+            // Preamp Gain (08), +48V (0e), Phase (11), Delay IN (14) / ms (15) (CH + Çıkışlar)
             const chI = nativeIdToChIdx(ch);
             if (chI >= 0 && S.ch && S.ch[chI]) {
               if (b3 === 0x08) { S.ch[chI].gain = clamp(+((u16 - 0x8000) / 256).toFixed(1), -15, 60); out.changed = true; }
@@ -1115,20 +1129,35 @@ function createQu24Driver() {
               else if (b3 === 0x11) { S.ch[chI].phase = !!vLo; out.changed = true; }
               else if (b3 === 0x14) { S.ch[chI].dlyOn = !!vLo; out.changed = true; }
               else if (b3 === 0x15) { S.ch[chI].dlyMs = clamp(+(u16 / 48).toFixed(1), 0, 85); out.changed = true; }
+            } else if (b3 === 0x14 || b3 === 0x15) {
+              const bi = nativeIdToBusIdx(ch);
+              const outObj = ch === QU_NATIVE_LR_ID ? S.mainLr : (bi >= 0 && S.buses ? S.buses[bi] : null);
+              if (outObj) {
+                if (b3 === 0x14) { outObj.dlyOn = !!vLo; out.changed = true; }
+                else { outObj.dlyMs = clamp(+(u16 / 48).toFixed(1), 0, 170); out.changed = true; }
+              }
             }
           } else if (b1 === 0x35 && b2 === 0x06 && S) {
             // Input Source: 06=USB, 07=dSNAKE, 17=Global USB (0=Qu-Drive, 1=USB-B)
             const chI = nativeIdToChIdx(ch);
+            if (!S.qu24) S.qu24 = {};
+            if (!Array.isArray(S.qu24.chSrc) && Array.isArray(S.ch)) S.qu24.chSrc = Array(S.ch.length).fill('local');
             if (b3 === 0x06 && chI >= 0 && S.ch && S.ch[chI]) {
-              S.ch[chI].quSrc = vLo ? 'usb' : (S.ch[chI].quSrc === 'dsnake' ? 'dsnake' : 'local');
-              S.ch[chI].src = vLo ? 'USB B' : 'LOCAL';
+              const prev = (S.qu24.chSrc && S.qu24.chSrc[chI]) || 'local';
+              const nextSrc = vLo ? 'usb' : (prev === 'dsnake' ? 'dsnake' : 'local');
+              if (S.qu24.chSrc) S.qu24.chSrc[chI] = nextSrc;
+              S.ch[chI].src = nextSrc === 'usb' ? 'USB B' : (nextSrc === 'dsnake' ? 'dSNAKE' : 'LOCAL XLR');
               out.changed = true;
             } else if (b3 === 0x07 && chI >= 0 && S.ch && S.ch[chI]) {
-              if (S.ch[chI].quSrc !== 'usb') S.ch[chI].quSrc = vLo ? 'dsnake' : 'local';
-              out.changed = true;
+              const curSrc = (S.qu24.chSrc && S.qu24.chSrc[chI]) || 'local';
+              if (curSrc !== 'usb') {
+                const nextSrc = vLo ? 'dsnake' : 'local';
+                if (S.qu24.chSrc) S.qu24.chSrc[chI] = nextSrc;
+                S.ch[chI].src = nextSrc === 'dsnake' ? 'dSNAKE' : 'LOCAL XLR';
+                out.changed = true;
+              }
             } else if (b3 === 0x17) {
-              if (!S.qu24) S.qu24 = {};
-              S.qu24.globalUsb = ch ? 'usbb' : 'qudrive';
+              S.qu24.usbGlobal = ch ? 'usbb' : 'qudrive';
               out.changed = true;
             }
           } else if (b1 === 0x02 && S) {
@@ -1163,8 +1192,10 @@ function createQu24Driver() {
               if (b3 === 0x08) { S.ch[chI].ducker.gang = !!vLo; out.changed = true; }
               else if (b3 === 0x0E) {
                 const tCh = nativeIdToChIdx(vLo);
-                if (tCh >= 0 && tCh < 24) S.ch[chI].ducker.trigger = `CH${tCh + 1}`;
+                const tBus = nativeIdToBusIdx(vLo);
+                if (tCh >= 0 && tCh < 24) S.ch[chI].ducker.trigger = 'CH' + String(tCh + 1).padStart(2, '0');
                 else if (tCh >= 24) S.ch[chI].ducker.trigger = `ST${tCh - 23}`;
+                else if (tBus >= 0) S.ch[chI].ducker.trigger = `BUS${tBus + 1}`;
                 out.changed = true;
               }
             }
@@ -1332,13 +1363,14 @@ function createQu24Driver() {
             } else if (param === 0x19 && chI >= 0 && S.ch[chI]) {
               S.ch[chI].gain = +((val / 127) * 65 - 5).toFixed(1); changed = true;
             } else if (param === 0x69 && chI >= 0 && S.ch[chI]) {
-              S.ch[chI].phantom = !!val; changed = true;
+              S.ch[chI].v48 = !!val; changed = true;
             } else if (param === 0x12 && chI >= 0 && S.ch[chI]) {
               S.ch[chI].phase = !!val; changed = true;
             } else if (param === 0x14 && chI >= 0 && S.ch[chI]) {
-              S.ch[chI].hpfOn = !!val; changed = true;
+              S.ch[chI].lc = !!val; changed = true;
             } else if (param === 0x11 && chI >= 0 && S.ch[chI]) {
-              S.ch[chI].eqOn = !!val; changed = true;
+              if (S.ch[chI].eq) S.ch[chI].eq.on = !!val;
+              changed = true;
             }
           }
         }
