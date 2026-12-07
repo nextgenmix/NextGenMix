@@ -1081,10 +1081,18 @@ function buildStatic() {
     if (!br || !fr) return;
     br.innerHTML = '';
     fr.innerHTML = '';
-    const busN = NG.getMixerCaps ? NG.getMixerCaps().buses : 6;
+    const caps = NG.getMixerCaps ? NG.getMixerCaps() : { id: 'xr18', buses: 6 };
+    const busN = caps.buses || 6;
+    const ttl = $('#sendsBusTitle');
+    if (ttl) {
+      ttl.textContent = caps.id === 'x32'
+        ? 'MIXBUS 1–16 SENDS'
+        : (caps.id === 'qu24' ? 'MIX 1–10 · GRP 1–4 SENDS' : 'AUX / BUS 1–6 SENDS');
+    }
     for (let k = 0; k < busN; k++) br.appendChild(sendRow('bus', k));
     for (let k = 0; k < 4; k++) fr.appendChild(sendRow('fx', k));
     br.style.overflowY = busN > 6 ? 'auto' : '';
+    initBusLinkPanPop();
   };
   NG.rebuildSendsPanel = rebuildSendsPanel;
   rebuildSendsPanel();
@@ -1153,8 +1161,7 @@ function sendRow(kind, k) {
   const r = document.createElement('div');
   r.className = 'srow' + (kind === 'fx' ? ' fxr' : '');
   const targetId = kind === 'bus' ? ('bus' + k) : ('fx' + k);
-  const busN = NG.getMixerCaps ? NG.getMixerCaps().buses : 6;
-  const sendNum = kind === 'bus' ? (k + 1) : (busN + 1 + k);
+  const sendNum = kind === 'bus' ? (k + 1) : (NG.getFxSendNum ? NG.getFxSendNum(k) : (7 + k));
   const tapOpts = kind === 'bus' ? (NG.TAPS || ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD', 'SUBGRP'])
                                  : (NG.FX_TAPS || ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD']);
   const dotsHtml = tapOpts.map((_, idx) => `<i data-d="${idx}"></i>`).join('');
@@ -1330,14 +1337,19 @@ function initBusLinkPanPop() {
   const rowsEl = $('#busLinkRows');
   if (!rowsEl) return;
 
-  if (!Array.isArray(G.busLink)) G.busLink = [false, false, false];
+  const caps = NG.getMixerCaps ? NG.getMixerCaps() : { id: 'xr18', buses: 6 };
+  const pairCnt = caps.id === 'x32' ? 8 : (caps.id === 'qu24' ? 2 : 3);
+  if (!Array.isArray(G.busLink)) G.busLink = Array(pairCnt).fill(false);
+  while (G.busLink.length < pairCnt) G.busLink.push(false);
   rowsEl.innerHTML = '';
+  rowsEl.style.overflowY = pairCnt > 3 ? 'auto' : '';
 
-  const pairs = [
-    { idx: 0, oddBus: 1, lbl: 'BUS 1–2' },
-    { idx: 1, oddBus: 3, lbl: 'BUS 3–4' },
-    { idx: 2, oddBus: 5, lbl: 'BUS 5–6' }
-  ];
+  const pairs = [];
+  for (let pi = 0; pi < pairCnt; pi++) {
+    const oddBus = pi * 2 + 1;
+    const pfx = caps.id === 'qu24' ? 'MIX' : 'BUS';
+    pairs.push({ idx: pi, oddBus, lbl: `${pfx} ${oddBus}–${oddBus + 1}` });
+  }
 
   pairs.forEach(p => {
     const card = document.createElement('div');
@@ -1351,9 +1363,11 @@ function initBusLinkPanPop() {
       if (G.busLink[p.idx]) {
         const oddK = p.idx * 2, evenK = oddK + 1;
         S.ch.forEach(ch => {
-          ch.sends.bus[evenK].db = ch.sends.bus[oddK].db;
-          ch.sends.bus[evenK].on = ch.sends.bus[oddK].on;
-          ch.sends.bus[evenK].tap = ch.sends.bus[oddK].tap;
+          if (ch.sends && ch.sends.bus && ch.sends.bus[oddK] && ch.sends.bus[evenK]) {
+            ch.sends.bus[evenK].db = ch.sends.bus[oddK].db;
+            ch.sends.bus[evenK].on = ch.sends.bus[oddK].on;
+            ch.sends.bus[evenK].tap = ch.sends.bus[oddK].tap;
+          }
         });
       }
       if (NG.MixerBridge) NG.MixerBridge.setBusLink(p.idx, G.busLink[p.idx]);
@@ -1366,11 +1380,13 @@ function initBusLinkPanPop() {
 
     const setPanVal = pv => {
       const c = cur();
-      if (!Array.isArray(c.sends.busPan)) c.sends.busPan = [0, 0, 0];
+      if (!Array.isArray(c.sends.busPan)) c.sends.busPan = Array(pairCnt).fill(0);
+      while (c.sends.busPan.length < pairCnt) c.sends.busPan.push(0);
       c.sends.busPan[p.idx] = pv;
       const partner = getStereoPartnerIdx(S.sel);
       if (partner >= 0 && S.ch[partner]) {
-        if (!Array.isArray(S.ch[partner].sends.busPan)) S.ch[partner].sends.busPan = [0, 0, 0];
+        if (!Array.isArray(S.ch[partner].sends.busPan)) S.ch[partner].sends.busPan = Array(pairCnt).fill(0);
+        while (S.ch[partner].sends.busPan.length < pairCnt) S.ch[partner].sends.busPan.push(0);
         S.ch[partner].sends.busPan[p.idx] = pv;
       }
       if (NG.MixerBridge) NG.MixerBridge.setSendPan(S.sel, p.oddBus, pv);
@@ -1430,8 +1446,9 @@ function initBusLinkPanPop() {
       s.on = false;
       syncSendPartner(S.sel, 'fx', k, { db: -100, on: false });
       if (NG.MixerBridge) {
-        NG.MixerBridge.setSendLevel(S.sel, 7 + k, -100);
-        NG.MixerBridge.setSendOn(S.sel, 7 + k, false);
+        const fxNum = NG.getFxSendNum ? NG.getFxSendNum(k) : (7 + k);
+        NG.MixerBridge.setSendLevel(S.sel, fxNum, -100);
+        NG.MixerBridge.setSendOn(S.sel, fxNum, false);
       }
     });
     NG.renderAll();
@@ -1719,6 +1736,11 @@ function wireControls() {
       NG.renderAll();
     }
   });
+  const x32SrcBtn = $('#x32PreSrcBtn');
+  if (x32SrcBtn) x32SrcBtn.onclick = () => openX32SrcModal('pick');
+  const x32SwapBtn = $('#x32PreSwapBtn');
+  if (x32SwapBtn) x32SwapBtn.onclick = () => openX32SrcModal('swap');
+
   const preTog = $('#prePageToggle');
   if (preTog) preTog.onclick = () => {
     S.page.preamp = S.page.preamp === 0 ? 1 : 0;
@@ -2410,12 +2432,19 @@ NG.renderControls = function() {
   $$('#swatches .sw').forEach(e => e.classList.toggle('on', (e.dataset.c || null) === c.color));
   $$('#insSlots .chipb').forEach(e => e.classList.toggle('on', c.insOn && +e.dataset.slot === c.insSlot));
   const isQu24 = S.mixer === 'qu24';
+  const isX32 = S.mixer === 'x32';
   const isQuMonoMix = isQu24 && tgt.kind === 'bus' && tgt.idx < 4 && !(G.busLink && G.busLink[Math.floor(tgt.idx / 2)]);
   const vPreEl = $('#v-preamp');
   if (vPreEl) {
     vPreEl.classList.toggle('qu24-mode', isQu24);
+    vPreEl.classList.toggle('x32-mode', isX32);
     vPreEl.classList.toggle('is-st-ch', _isStChPre);
     vPreEl.classList.toggle('out-mono-mix', isQuMonoMix);
+  }
+  if (isX32 && tgt.kind === 'ch') {
+    const srcId = (typeof c.x32Src === 'number') ? c.x32Src : (tgt.idx < 32 ? tgt.idx + 1 : 33 + (tgt.idx - 32));
+    const x32Lbl = $('#x32PreSrcLbl');
+    if (x32Lbl) x32Lbl.textContent = x32SrcLabel(srcId) + ' ▾';
   }
   // Qu-24 Çıkış Özel Kutuları (MIX Pre/Post · GRP Mode · MTX Sources)
   const quMixBox = $('#quOutMixBox');
@@ -2941,6 +2970,10 @@ function setView(v) {
       ovT.textContent = S.grpEdit.kind === 'mg'
         ? `MUTE GROUP ${S.grpEdit.idx + 1} · HIZLI KANAL ATAMA`
         : `DCA ${S.grpEdit.idx + 1} · HIZLI KANAL ATAMA`;
+    } else if (v === 'automix') {
+      ovT.textContent = S.mixer === 'qu24'
+        ? 'AMM · 16-CH AUTO MIC MIXER (PRIORITY ±15 dB)'
+        : (S.mixer === 'x32' ? 'AUTOMIX · 8-CH GAIN SHARING (X / Y)' : VIEW_TITLES.automix);
     } else {
       ovT.textContent = VIEW_TITLES[v] || v.toUpperCase();
     }
@@ -3557,20 +3590,28 @@ function drawQuGeq28Rta(t) {
   }
   const grad = _quGeqGrad;
 
-  // Dalga akışı YOK: her bant kendi yerinde dikey inip çıkar
-  const kickPulse = Math.pow(Math.max(0, Math.sin(t * 6.4)), 6) * 0.36;
-  const vocalPulse = (0.5 + 0.5 * Math.sin(t * 3.1) * Math.cos(t * 1.9)) * 0.25;
-  const hatPulse = Math.pow(Math.max(0, Math.sin(t * 12.8 + 0.7)), 8) * 0.22;
+  // Gerçek Qu-24 31-bant canlı RTA (7f 24 -> rta31[2..29] = 31.5 Hz..16 kHz birebir!) veya DEMO
+  const br = NG.MixerBridge;
+  const lm = (br && br.mode === 'udp' && br.connected && br.meters && br.meters.live) ? br.meters : null;
+  const hasRealRta31 = !!(lm && lm.rta31);
+  const kickPulse = hasRealRta31 ? 0 : Math.pow(Math.max(0, Math.sin(t * 6.4)), 6) * 0.36;
+  const vocalPulse = hasRealRta31 ? 0 : (0.5 + 0.5 * Math.sin(t * 3.1) * Math.cos(t * 1.9)) * 0.25;
+  const hatPulse = hasRealRta31 ? 0 : Math.pow(Math.max(0, Math.sin(t * 12.8 + 0.7)), 8) * 0.22;
 
   for (let i = 0; i < 28; i++) {
-    const u = i / 27;
-    const sd = quGeqRtaSeed[i];
-    const lowB = Math.exp(-Math.pow((u - 0.14) / 0.14, 2)) * (0.30 + kickPulse);
-    const midB = Math.exp(-Math.pow((u - 0.45) / 0.22, 2)) * (0.28 + vocalPulse);
-    const hiB  = Math.exp(-Math.pow((u - 0.80) / 0.16, 2)) * (0.14 + hatPulse);
-    const jit  = (Math.sin(t * (7.2 + sd * 5.8) + sd * 17.1) * 0.5 + 0.5) * 0.13;
-    const eqBias = (g28.bands[i] || 0) / 36;
-    const tgt = clamp(0.06 + lowB + midB + hiB + jit + eqBias, 0.04, 0.92);
+    let tgt = 0.04;
+    if (hasRealRta31) {
+      tgt = clamp((lm.rta31[i + 2] + 75) / 70, 0.02, 0.96);
+    } else {
+      const u = i / 27;
+      const sd = quGeqRtaSeed[i];
+      const lowB = Math.exp(-Math.pow((u - 0.14) / 0.14, 2)) * (0.30 + kickPulse);
+      const midB = Math.exp(-Math.pow((u - 0.45) / 0.22, 2)) * (0.28 + vocalPulse);
+      const hiB  = Math.exp(-Math.pow((u - 0.80) / 0.16, 2)) * (0.14 + hatPulse);
+      const jit  = (Math.sin(t * (7.2 + sd * 5.8) + sd * 17.1) * 0.5 + 0.5) * 0.13;
+      const eqBias = (g28.bands[i] || 0) / 36;
+      tgt = clamp(0.06 + lowB + midB + hiB + jit + eqBias, 0.04, 0.92);
+    }
 
     const prev = quGeqRtaCur[i] || 0;
     const v = tgt > prev ? (prev + (tgt - prev) * 0.46) : (prev + (tgt - prev) * 0.14);
@@ -4364,8 +4405,8 @@ function tick(now) {
       c._in = clamp(sigDb, -80, 0);
       const tgtLv = (c.mute || S.safeMute) ? 0 : dbToMeter01(c._in);
       c._lv += (tgtLv - c._lv) * (tgtLv > c._lv ? 0.7 : 0.35);
-      const gGr = (lm.live && i < 16) ? lm.gateGr[i] : 0;
-      const cGr = (lm.live && i < 16) ? lm.compGr[i] : 0;
+      const gGr = (lm.live && i < lm.gateGr.length) ? lm.gateGr[i] : 0;
+      const cGr = (lm.live && i < lm.compGr.length) ? lm.compGr[i] : 0;
       c._open = clamp(1 - gGr / Math.max(6, c.gate.range || 24), 0, 1);
       c._gr += (cGr - c._gr) * 0.6;
     } else {
@@ -4719,6 +4760,113 @@ function tick(now) {
 }
 
 /* ---------------- Navigasyon ---------------- */
+function x32SrcLabel(id) {
+  const n = Number(id) | 0;
+  if (n <= 0) return 'OFF';
+  if (n <= 32) return 'IN ' + String(n).padStart(2, '0');
+  if (n <= 38) return 'AUX ' + (n - 32);
+  if (n === 39) return 'USB L';
+  if (n === 40) return 'USB R';
+  if (n <= 48) return 'FX ' + Math.ceil((n - 40) / 2) + ((n % 2) ? 'L' : 'R');
+  if (n <= 64) return 'BUS ' + String(n - 48).padStart(2, '0');
+  return 'SRC ' + n;
+}
+
+function openX32SrcModal(mode) {
+  const tgt = getSelTarget();
+  if (tgt.kind !== 'ch' || !S.ch[tgt.idx]) return;
+  const chObj = S.ch[tgt.idx];
+  const curSrc = (typeof chObj.x32Src === 'number') ? chObj.x32Src : (tgt.idx < 32 ? tgt.idx + 1 : 33 + (tgt.idx - 32));
+  const modal = ensureScPickModal();
+  const curChTitle = `${chCode(tgt.idx)} · ${chObj.name || chCode(tgt.idx)}`;
+
+  if (mode === 'swap') {
+    const chBtns = S.ch.map((other, oi) => {
+      const oSrc = (typeof other.x32Src === 'number') ? other.x32Src : (oi < 32 ? oi + 1 : 33 + (oi - 32));
+      const isSelf = oi === tgt.idx;
+      return `<button type="button" class="scpk-ch${isSelf ? ' on' : ''}" data-x32sw="${oi}" style="--cc:${other.color || (oi >= 32 ? '#c97aff' : '#1ec8ff')}" ${isSelf ? 'disabled' : ''}>
+        <b>${chCode(oi)} · ${x32SrcLabel(oSrc)}</b><span>${esc(other.name || chCode(oi))}</span>
+      </button>`;
+    }).join('');
+    modal.innerHTML = `
+      <div class="scpk-win">
+        <div class="scpk-head">
+          <div>
+            <b>⇄ X32 FİZİKSEL KAYNAK SWAP · ${esc(curChTitle)} (${x32SrcLabel(curSrc)})</b>
+            <small>Kablo sökmeden hangi kanalla giriş kaynağını yer değiştirmek istediğinizi seçin</small>
+          </div>
+          <button type="button" class="scpk-close">✕</button>
+        </div>
+        <div class="scpk-body">
+          <div class="scpk-sec">HEDEF KANAL (CH 1–32 · AUX 1–8)</div>
+          <div class="scpk-grid chs">${chBtns}</div>
+        </div>
+      </div>`;
+    modal.classList.remove('hidden');
+    $('.scpk-close', modal).onclick = () => modal.classList.add('hidden');
+    $$('[data-x32sw]', modal).forEach(b => b.onclick = () => {
+      const oi = +b.dataset.x32sw;
+      const other = S.ch[oi];
+      if (!other || oi === tgt.idx) return;
+      const oSrc = (typeof other.x32Src === 'number') ? other.x32Src : (oi < 32 ? oi + 1 : 33 + (oi - 32));
+      chObj.x32Src = oSrc;
+      other.x32Src = curSrc;
+      if (NG.MixerBridge && NG.MixerBridge.setX32ChSource) {
+        NG.MixerBridge.setX32ChSource(tgt.idx, oSrc);
+        NG.MixerBridge.setX32ChSource(oi, curSrc);
+      }
+      modal.classList.add('hidden');
+      showCprToast(`⇄ ${chCode(tgt.idx)} (${x32SrcLabel(oSrc)}) ↔ ${chCode(oi)} (${x32SrcLabel(curSrc)})`);
+      NG.renderAll();
+    });
+    return;
+  }
+
+  const mkBtn = (id, sub) => `<button type="button" class="scpk-ch${curSrc === id ? ' on' : ''}" data-x32s="${id}" style="--cc:${id === 0 ? '#ff4d5a' : (id <= 32 ? '#2ee673' : (id <= 38 ? '#ffae2b' : (id <= 40 ? '#1ec8ff' : '#c97aff')))}">
+    <b>${x32SrcLabel(id)}</b><span>${sub}</span>
+  </button>`;
+  const inBtns = Array.from({ length: 32 }, (_, i) => mkBtn(i + 1, 'Block In')).join('');
+  const auxBtns = [
+    ...Array.from({ length: 6 }, (_, i) => mkBtn(33 + i, 'Aux In')),
+    mkBtn(39, 'USB Stereo L'),
+    mkBtn(40, 'USB Stereo R')
+  ].join('');
+  const fxBtns = Array.from({ length: 8 }, (_, i) => mkBtn(41 + i, 'FX Return')).join('');
+
+  modal.innerHTML = `
+    <div class="scpk-win">
+      <div class="scpk-head">
+        <div>
+          <b>X32 INPUT SOURCE · ${esc(curChTitle)}</b>
+          <small>/ch/XX/config/source · Herhangi bir fiziksel girişi, AUX veya USB kaynağını bu kanala atayın</small>
+        </div>
+        <button type="button" class="scpk-close">✕</button>
+      </div>
+      <div class="scpk-body">
+        <div class="scpk-toprow">
+          <button type="button" class="scpk-self${curSrc === 0 ? ' on' : ''}" data-x32s="0">✕ OFF (KAYNAK YOK)</button>
+          <button type="button" class="scpk-self" data-x32s="${tgt.idx < 32 ? tgt.idx + 1 : 33 + (tgt.idx - 32)}">↺ 1:1 VARSAYILAN (${x32SrcLabel(tgt.idx < 32 ? tgt.idx + 1 : 33 + (tgt.idx - 32))})</button>
+        </div>
+        <div class="scpk-sec">PHYSICAL INPUTS (IN 01–32)</div>
+        <div class="scpk-grid chs">${inBtns}</div>
+        <div class="scpk-sec">AUX IN (1–6) &amp; USB RECORDER (L/R)</div>
+        <div class="scpk-grid chs">${auxBtns}</div>
+        <div class="scpk-sec">FX RETURNS (FX 1L – 4R)</div>
+        <div class="scpk-grid chs">${fxBtns}</div>
+      </div>
+    </div>`;
+  modal.classList.remove('hidden');
+  $('.scpk-close', modal).onclick = () => modal.classList.add('hidden');
+  $$('[data-x32s]', modal).forEach(b => b.onclick = () => {
+    const id = +b.dataset.x32s;
+    chObj.x32Src = id;
+    if (NG.MixerBridge && NG.MixerBridge.setX32ChSource) NG.MixerBridge.setX32ChSource(tgt.idx, id);
+    modal.classList.add('hidden');
+    showCprToast(`✓ ${chCode(tgt.idx)} SOURCE → ${x32SrcLabel(id)}`);
+    NG.renderAll();
+  });
+}
+
 function wireNav() {
   $$('#railTop .rb[data-view], #railBot .rb[data-view]').forEach(b => {
     b.onclick = () => {
@@ -5155,8 +5303,9 @@ function isGroupEnabled(ax, grp) {
   return false;
 }
 
-function applyWeightBarVisual(box, w) {
-  const pct = clamp(((w + 12) / 24) * 100, 0, 100);
+function applyWeightBarVisual(box, w, maxW = 12) {
+  const span = Math.max(12, maxW || 12);
+  const pct = clamp(((w + span) / (span * 2)) * 100, 0, 100);
   const valEl = $('.ax-wval', box);
   const fillEl = $('.ax-wfill', box);
   const thumbEl = $('.ax-wthumb', box);
@@ -5185,29 +5334,42 @@ NG.syncAutomixUi = function() {
   const host = $('#v-automix');
   if (!host || host.dataset.axBuilt !== '1') return;
   const ax = ensureAutomixState();
+  const isX32 = S.mixer === 'x32';
+  const isQu24 = S.mixer === 'qu24';
+  const maxW = isQu24 ? 15 : 12;
+  const amixLimit = isX32 ? 8 : 16;
+  if (isX32 && ax.bank !== 0) ax.bank = 0;
   const startIdx = ax.bank === 0 ? 0 : 8;
 
-  // Tüm 16 kanal üzerinden X / Y / Aktif sayıları
+  // Aktif mikserin gerçek Automix kanal sayısı (X32: 8-CH, XR18/Qu-24: 16-CH) üzerinden sayım
   let xAll = 0, yAll = 0, activeAll = 0, b0Cnt = 0, b1Cnt = 0;
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < amixLimit; i++) {
     const c = S.ch[i];
     if (!c || !c.amix) continue;
-    if (c.amix === 'X') xAll++;
-    else if (c.amix === 'Y') yAll++;
+    const effGrp = isQu24 ? 'X' : c.amix;
+    if (effGrp === 'X') xAll++;
+    else if (effGrp === 'Y') yAll++;
     if (i < 8) b0Cnt++; else b1Cnt++;
-    if (isGroupEnabled(ax, c.amix) && !isChMutedForAmix(c)) activeAll++;
+    if (isGroupEnabled(ax, effGrp) && !isChMutedForAmix(c)) activeAll++;
   }
 
   const xBtn = $('#axXOn', host);
   if (xBtn) {
     xBtn.classList.toggle('x-on', !!ax.xOn);
-    xBtn.textContent = ax.xOn ? '● X ON' : '○ X OFF';
+    xBtn.textContent = isQu24 ? (ax.xOn ? '● AMM ON' : '○ AMM OFF') : (ax.xOn ? '● X ON' : '○ X OFF');
   }
   const yBtn = $('#axYOn', host);
   if (yBtn) {
+    yBtn.style.display = isQu24 ? 'none' : '';
     yBtn.classList.toggle('y-on', !!ax.yOn);
     yBtn.textContent = ax.yOn ? '● Y ON' : '○ Y OFF';
   }
+  const allXBtn = $('#axAllX', host);
+  if (allXBtn) allXBtn.textContent = isQu24 ? 'TÜMÜ IN' : 'TÜMÜ X';
+  const splitBtn = $('#axSplitXY', host);
+  if (splitBtn) splitBtn.style.display = isQu24 ? 'none' : '';
+  const zeroWBtn = $('#axZeroW', host);
+  if (zeroWBtn) zeroWBtn.textContent = isQu24 ? '↺ PRIO 0dB' : '↺ W 0dB';
 
   const bk0 = $('[data-axbank="0"]', host);
   const bk1 = $('[data-axbank="1"]', host);
@@ -5216,13 +5378,19 @@ NG.syncAutomixUi = function() {
     bk0.innerHTML = `CH 1–8${b0Cnt ? `<em>(${b0Cnt})</em>` : ''}`;
   }
   if (bk1) {
-    bk1.classList.toggle('act', ax.bank === 1);
+    bk1.style.display = isX32 ? 'none' : '';
+    bk1.classList.toggle('act', !isX32 && ax.bank === 1);
     bk1.innerHTML = `CH 9–16${b1Cnt ? `<em>(${b1Cnt})</em>` : ''}`;
   }
 
   const statEl = $('#axStat', host);
   if (statEl) {
-    statEl.innerHTML = `<span>16-CH AMM</span><span class="sep">|</span><span class="sx">X:${xAll}</span><span class="sep">|</span><span class="sy">Y:${yAll}</span><span class="sep">|</span><span class="so">AKTİF:${activeAll}</span>`;
+    if (isQu24) {
+      statEl.innerHTML = `<span>16-CH Qu-24 AMM</span><span class="sep">|</span><span class="sx">IN:${xAll}</span><span class="sep">|</span><span class="so">AKTİF:${activeAll}</span>`;
+    } else {
+      const amLbl = isX32 ? '8-CH X32 AMM' : '16-CH AMM';
+      statEl.innerHTML = `<span>${amLbl}</span><span class="sep">|</span><span class="sx">X:${xAll}</span><span class="sep">|</span><span class="sy">Y:${yAll}</span><span class="sep">|</span><span class="so">AKTİF:${activeAll}</span>`;
+    }
   }
 
   $$('.ax-card', host).forEach((card, slot) => {
@@ -5230,14 +5398,14 @@ NG.syncAutomixUi = function() {
     card.dataset.ch = idx;
     const c = S.ch[idx];
     if (!c) return;
-    const grp = c.amix || '';
+    const grp = isQu24 ? (c.amix ? 'X' : '') : (c.amix || '');
     const grpOn = isGroupEnabled(ax, grp);
     const muted = isChMutedForAmix(c);
     const active = !!grp && grpOn && !muted;
     const hdrCol = c.color || AX_COLS[slot % AX_COLS.length];
 
     card.classList.toggle('grp-x', grp === 'X' && grpOn && !muted);
-    card.classList.toggle('grp-y', grp === 'Y' && grpOn && !muted);
+    card.classList.toggle('grp-y', !isQu24 && grp === 'Y' && grpOn && !muted);
     card.classList.toggle('is-off', !grp || !grpOn);
     card.classList.toggle('is-muted', muted);
     card.classList.toggle('is-sel', S.sel === idx);
@@ -5250,23 +5418,35 @@ NG.syncAutomixUi = function() {
       $('small', hdr).textContent = c.name || chCode(idx);
     }
 
+    const xyWrap = $('.ax-xy', card);
+    if (xyWrap) xyWrap.style.display = isQu24 ? 'none' : '';
     const bx = $('.ax-gbtn.gx', card);
     const by = $('.ax-gbtn.gy', card);
     if (bx) bx.classList.toggle('act', grp === 'X');
-    if (by) by.classList.toggle('act', grp === 'Y');
+    if (by) by.classList.toggle('act', !isQu24 && grp === 'Y');
 
     const tog = $('.ax-tog', card);
     if (tog) {
       tog.classList.toggle('on-x', grp === 'X' && grpOn);
-      tog.classList.toggle('on-y', grp === 'Y' && grpOn);
+      tog.classList.toggle('on-y', !isQu24 && grp === 'Y' && grpOn);
       tog.classList.toggle('paused', !!grp && !grpOn);
-      if (!grp) tog.textContent = '○ OFF';
-      else if (!grpOn) tog.textContent = `⏸ ${grp} PAUSE`;
-      else tog.textContent = `● ON (${grp})`;
+      if (isQu24) {
+        if (!grp) tog.textContent = '○ OUT';
+        else if (!grpOn) tog.textContent = '⏸ PAUSE';
+        else tog.textContent = '● IN';
+      } else {
+        if (!grp) tog.textContent = '○ OFF';
+        else if (!grpOn) tog.textContent = `⏸ ${grp} PAUSE`;
+        else tog.textContent = `● ON (${grp})`;
+      }
     }
 
     const wBox = $('.ax-wbox', card);
-    if (wBox) applyWeightBarVisual(wBox, c.amixW || 0);
+    if (wBox) {
+      const wLbl = $('.ax-wtop span:first-child', wBox);
+      if (wLbl) wLbl.textContent = isQu24 ? 'PRIORITY' : 'WEIGHT';
+      applyWeightBarVisual(wBox, clamp(c.amixW || 0, -maxW, maxW), maxW);
+    }
   });
 };
 
@@ -5424,17 +5604,18 @@ NG.renderAutomixInto = function(sel) {
     $('.ax-tog', card).onclick = () => {
       const idx = getIdx();
       const c = S.ch[idx];
-      if (!c.amix) {
+      const effGrp = S.mixer === 'qu24' ? (c.amix ? 'X' : '') : (c.amix || '');
+      if (!effGrp) {
         c.amix = 'X';
         if (!ax.xOn) {
           ax.xOn = true; ax.on = true;
           if (NG.MixerBridge) NG.MixerBridge.setAutomixGroupEnable('X', true);
         }
-      } else if (!isGroupEnabled(ax, c.amix)) {
-        if (c.amix === 'X') ax.xOn = true;
+      } else if (!isGroupEnabled(ax, effGrp)) {
+        if (effGrp === 'X') ax.xOn = true;
         else ax.yOn = true;
         ax.on = true;
-        if (NG.MixerBridge) NG.MixerBridge.setAutomixGroupEnable(c.amix, true);
+        if (NG.MixerBridge) NG.MixerBridge.setAutomixGroupEnable(effGrp, true);
       } else {
         c.amix = '';
       }
@@ -5443,19 +5624,21 @@ NG.renderAutomixInto = function(sel) {
       NG.renderControls();
     };
 
-    // Yatay WEIGHT sürgüsü: çift yönlü dolum, 0 dB mıknatıs, çift tıkla 0.0 dB
+    // Yatay WEIGHT / PRIORITY sürgüsü: çift yönlü dolum, 0 dB mıknatıs, çift tıkla 0.0 dB
     const wBox = $('.ax-wbox', card);
     let dr = false, lastTapTs = 0;
     const setWeight = wVal => {
       const idx = getIdx();
-      S.ch[idx].amixW = wVal;
-      applyWeightBarVisual(wBox, wVal);
-      if (NG.MixerBridge) NG.MixerBridge.setAutomixWeight(idx, wVal);
+      const maxW = S.mixer === 'qu24' ? 15 : 12;
+      S.ch[idx].amixW = clamp(wVal, -maxW, maxW);
+      applyWeightBarVisual(wBox, S.ch[idx].amixW, maxW);
+      if (NG.MixerBridge) NG.MixerBridge.setAutomixWeight(idx, S.ch[idx].amixW);
     };
     const updW = e => {
       const r = wBox.getBoundingClientRect();
       const t = clamp((e.clientX - r.left - 6) / Math.max(20, r.width - 12), 0, 1);
-      let w = clamp(Math.round((-12 + t * 24) * 2) / 2, -12, 12);
+      const maxW = S.mixer === 'qu24' ? 15 : 12;
+      let w = clamp(Math.round((-maxW + t * (maxW * 2)) * 2) / 2, -maxW, maxW);
       if (Math.abs(w) <= 0.4) w = 0;
       setWeight(w);
     };
@@ -5508,7 +5691,9 @@ NG.updateAutomixMeters = function(nowMs) {
   const lm = br ? br.meters : null;
   const hasHwAmix = !!(isLiveUdp && lm && lm.amixLive);
 
-  // 16 kanalın tamamı üzerinden grup enerjisi & lider tespiti (mute kanallar hariç)
+  // Aktif mikserin Automix kanalları (X32: 8-CH, XR18/Qu-24: 16-CH) üzerinden grup enerjisi & lider tespiti
+  const isQu24 = S.mixer === 'qu24';
+  const amixLimit = S.mixer === 'x32' ? 8 : 16;
   const grpEnergy = { X: 0.00008, Y: 0.00008 };
   const grpCount = { X: 0, Y: 0 };
   const sigDbArr = new Float32Array(16);
@@ -5516,18 +5701,19 @@ NG.updateAutomixMeters = function(nowMs) {
   const leadIdx = { X: -1, Y: -1 };
   const leadLin = { X: 0, Y: 0 };
 
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < amixLimit; i++) {
     const c = S.ch[i];
-    if (!c || !c.amix || !isGroupEnabled(ax, c.amix) || isChMutedForAmix(c)) continue;
+    const effGrp = isQu24 ? (c && c.amix ? 'X' : '') : (c ? (c.amix || '') : '');
+    if (!c || !effGrp || !isGroupEnabled(ax, effGrp) || isChMutedForAmix(c)) continue;
     const rawDb = (isLiveUdp && lm && lm.live) ? clamp(lm.ch[i], -80, 0) : demoSpeechDb(i, sec);
     sigDbArr[i] = rawDb;
     const lin = Math.pow(10, (rawDb + (c.amixW || 0)) / 20);
     linArr[i] = lin;
-    grpEnergy[c.amix] += lin;
-    grpCount[c.amix]++;
-    if (lin > leadLin[c.amix]) {
-      leadLin[c.amix] = lin;
-      leadIdx[c.amix] = i;
+    grpEnergy[effGrp] += lin;
+    grpCount[effGrp]++;
+    if (lin > leadLin[effGrp]) {
+      leadLin[effGrp] = lin;
+      leadIdx[effGrp] = i;
     }
   }
 
@@ -5537,10 +5723,10 @@ NG.updateAutomixMeters = function(nowMs) {
   const drag = Math.exp(-1.55 * dt);
   const GRAVITY = 72; // yumuşak, havada tatlı süzülen hafif şişme top yerçekimi
 
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < amixLimit; i++) {
     const c = S.ch[i];
     const ph = axPhys[i];
-    const grp = c ? (c.amix || '') : '';
+    const grp = isQu24 ? (c && c.amix ? 'X' : '') : (c ? (c.amix || '') : '');
     const active = !!(c && grp && isGroupEnabled(ax, grp) && !isChMutedForAmix(c));
 
     let targetBar = 0;
@@ -5605,7 +5791,7 @@ NG.updateAutomixMeters = function(nowMs) {
     const c = S.ch[idx];
     const ph = axPhys[idx];
     if (!c || !ph) return;
-    const grp = c.amix || '';
+    const grp = isQu24 ? (c.amix ? 'X' : '') : (c.amix || '');
     const grpOn = isGroupEnabled(ax, grp);
     const muted = isChMutedForAmix(c);
     const active = !!grp && grpOn && !muted;
@@ -5624,9 +5810,9 @@ NG.updateAutomixMeters = function(nowMs) {
     if (muted) {
       dbEl.textContent = 'CH MUTE';
     } else if (!grp) {
-      dbEl.textContent = 'BYPASS';
+      dbEl.textContent = isQu24 ? 'OUT' : 'BYPASS';
     } else if (!grpOn) {
-      dbEl.textContent = `${grp} KAPALI`;
+      dbEl.textContent = isQu24 ? 'AMM KAPALI' : `${grp} KAPALI`;
     } else {
       const d = ph.dispDb;
       dbEl.textContent = (d > 0.05 ? '+' : '') + d.toFixed(1) + ' dB';

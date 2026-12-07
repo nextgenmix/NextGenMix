@@ -126,6 +126,13 @@
                       <button class="chipb" data-opt="src" data-val="LOCAL XLR"><small>SOURCE</small>LOCAL XLR</button>
                       <button class="chipb" data-opt="src" data-val="USB B"><small>SOURCE</small>USB B</button>
                     </div>
+                    <div class="x32-src-wrap x32-only" id="x32PreSrcBox">
+                      <button type="button" class="x32-src-pick" id="x32PreSrcBtn" title="X32 Kanal Giriş Kaynağını Seç (/ch/XX/config/source)">
+                        <small>X32 SOURCE</small>
+                        <b id="x32PreSrcLbl">IN 01 ▾</b>
+                      </button>
+                      <button type="button" class="x32-src-swap" id="x32PreSwapBtn" title="Başka bir kanalla fiziksel kaynağı yer değiştir">⇄ SWAP</button>
+                    </div>
                     <div class="qu-src-wrap qu24-only" id="quPreSrcBox">
                       <div class="qu-src-row3">
                         <button type="button" class="qu-src-btn s-loc" data-qupresrc="local">LOCAL</button>
@@ -755,7 +762,7 @@
       <div class="view" id="v-sends">
         <div class="sends-wrap">
           <div class="sbox">
-            <div class="sh"><b>AUX / BUS 1–6 SENDS</b><small id="sendsBusHdr">TAP · ÇİFT TIK: 0 dB</small></div>
+            <div class="sh"><b id="sendsBusTitle">AUX / BUS 1–6 SENDS</b><small id="sendsBusHdr">TAP · ÇİFT TIK: 0 dB</small></div>
             <div class="sscale" aria-hidden="true">
               <div class="sscale-bar">
                 <span style="left:0%">-∞</span>

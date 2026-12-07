@@ -65,6 +65,32 @@ function toHex(u8) {
   return Array.from(u8).map(b => b.toString(16).toUpperCase().padStart(2, '0')).join(' ');
 }
 
+function hexToU8(hex) {
+  const clean = String(hex || '').replace(/\s+/g, '');
+  const out = new Uint8Array(clean.length >> 1);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(clean.substr(i * 2, 2), 16) & 0xFF;
+  }
+  return out;
+}
+
+// Qu-24 Native UDP 16-bit LE dB çeviricileri (gerçek donanım doğrulaması: 0x8000 = 0 dBu = -18 dBFS)
+function quMeterU16ToDbfs(u8, off) {
+  const raw = u8[off] | (u8[off + 1] << 8);
+  if (raw <= 0x1201) return -90;
+  return clamp(((raw - 0x8000) / 256) - 18, -90, 0);
+}
+function quRtaU16ToDb(u8, off) {
+  const raw = u8[off] | (u8[off + 1] << 8);
+  if (raw <= 0x1201) return -90;
+  return clamp((raw - 0x8000) / 256, -90, 6);
+}
+function quGrU16ToDb(u8, off) {
+  const raw = u8[off] | (u8[off + 1] << 8);
+  if (raw >= 0x8000 || raw <= 0x1201) return 0;
+  return clamp((0x8000 - raw) / 256, 0, 24);
+}
+
 function chIdxToMidiId(chIdx0) {
   if (chIdx0 >= 0 && chIdx0 < 24) return QU_CH.monoBase + chIdx0;
   if (chIdx0 >= 24 && chIdx0 < 27) return QU_CH.stBase + (chIdx0 - 24);
@@ -195,13 +221,19 @@ function createQu24Driver() {
     return new Uint8Array([...SYSEX_HDR, ch & 0x0F, ...payload, 0xF7]);
   }
 
-  function wrap(label, bytes, detail = '') {
-    return {
+  function wrap(label, bytes, detail = '', extra = null) {
+    const obj = {
       address: `/qu24/${label}`,
       args: [detail || toHex(bytes)],
       rawBytes: bytes
     };
+    if (extra) Object.assign(obj, extra);
+    return obj;
   }
+
+  // Qu-24 Native TCP 51326 gelen byte tamponu (parçalı/birleşik çerçeveler için)
+  let nativeRxBuf = new Uint8Array(0);
+  const nativeRta31 = new Float32Array(31).fill(-90);
 
   const drv = {
     id: 'qu24',
@@ -606,6 +638,263 @@ function createQu24Driver() {
       const code = mmcMap[action] || 0x01;
       const bytes = new Uint8Array([0xF0, 0x7F, 0x7F, 0x06, code, 0xF7]);
       return wrap(`qudrive/${mode}/${action}`, bytes, `QU-DRIVE ${mode.toUpperCase()} ${action.toUpperCase()}`);
+    },
+
+    /* ---- Qu-24 Native TCP 51326 + UDP 49152/49153 (Canlı 31-Bant RTA, Metreler & 16-CH AMM) ---- */
+    nativePort: 51326,
+
+    resetNativeParser() {
+      nativeRxBuf = new Uint8Array(0);
+    },
+
+    buildNativeHandshake(localUdpPort) {
+      const p = clamp(localUdpPort | 0, 1024, 65535);
+      return [
+        // 1. Yerel UDP port bildirimi -> Qu-24 yanıtı: 7f 00 02 00 <quUdpPort_LE16>
+        new Uint8Array([0x7F, 0x00, 0x02, 0x00, p & 0xFF, (p >> 8) & 0xFF]),
+        // 2. Model / Firmware sorgusu (7f 01 0c 00 ...)
+        hexToU8('7f0402000001'),
+        // 3. Giriş & Mix metre abonelik maskesi (7f 23)
+        hexToU8('7f04240013000000ffffffffffff9f0f0000000000000000000000000000000000e003c0ffffff7f'),
+        // 4. 31-Bant RTA + Çıkış + 16-CH AMM metre abonelik maskesi (7f 24 + 7f 28)
+        hexToU8('7f04240015000000fac1230604000028d1041c000000000000000000000000000000000000000000'),
+        // 5. 100 Sahne adı sorgusu (7f 16 ...)
+        hexToU8('7f0402000600')
+      ];
+    },
+
+    buildNativeUdpKeepAlive() {
+      return new Uint8Array([0x7F, 0x25, 0x00, 0x00]);
+    },
+
+    // Gerçek Qu-24 16-CH AMM Komutları (TCP 51326 · 9-byte ikili çerçeveler)
+    cmdAutomixEnable(grpOrOn, maybeOn) {
+      const on = typeof maybeOn === 'boolean' ? maybeOn : !!grpOrOn;
+      const bytes = new Uint8Array([0xF7, 0x4B, 0x4A, 0x06, 0x00, 0xFF, 0xFF, on ? 0x01 : 0x00, 0x00]);
+      return wrap('amm/enable', bytes, on ? 'AMM ON' : 'AMM OFF', { native51326: true });
+    },
+    cmdAutomixGroup(chIdx0, grp) {
+      const ch = clamp(chIdx0 | 0, 0, 15);
+      const on = !!grp && grp !== 'OFF';
+      const bytes = new Uint8Array([0xF7, 0x4B, 0x4A, 0x08, 0x00, ch, 0xFF, on ? 0x01 : 0x00, 0x00]);
+      return wrap(`amm/ch/${ch + 1}/in`, bytes, on ? 'AMM IN' : 'AMM OUT', { native51326: true });
+    },
+    cmdAutomixWeight(chIdx0, priorityDb) {
+      const ch = clamp(chIdx0 | 0, 0, 15);
+      const db = clamp(Number(priorityDb) || 0, -15, 15);
+      // Gerçek Qu-24 doğrulaması: 0.0 dB = 0x8000, +15.0 dB = 0x899F, -15.0 dB = 0x7661
+      const raw = clamp(Math.round(0x8000 + db * 164.2), 0x7661, 0x899F);
+      const bytes = new Uint8Array([0xF7, 0x4B, 0x4A, 0x0C, 0x00, ch, 0xFF, raw & 0xFF, (raw >> 8) & 0xFF]);
+      return wrap(`amm/ch/${ch + 1}/prio`, bytes, `PRIO ${db > 0 ? '+' : ''}${db.toFixed(1)} dB`, { native51326: true });
+    },
+
+    parseNativeTcp(u8, S, G) {
+      const out = { changed: false, quUdpPort: 0, firmware: '', events: [] };
+      if (!u8 || !u8.length) return out;
+
+      // Gelen parçayı mevcut tamponla birleştir (64KB güvenlik tavanı)
+      const merged = new Uint8Array(nativeRxBuf.length + u8.length);
+      merged.set(nativeRxBuf, 0);
+      merged.set(u8, nativeRxBuf.length);
+      let buf = merged.length > 65536 ? merged.subarray(merged.length - 65536) : merged;
+
+      let pos = 0;
+      while (pos < buf.length) {
+        const b0 = buf[pos];
+
+        // A) Sistem / Yanıt Çerçevesi: 7F <cmd> <len_lo> <len_hi> <payload[len]>
+        if (b0 === 0x7F) {
+          if (pos + 4 > buf.length) break; // başlık eksik, sonraki paketi bekle
+          const cmd = buf[pos + 1];
+          const plen = buf[pos + 2] | (buf[pos + 3] << 8);
+          if (plen > 40000) { pos++; continue; } // senkron dışıysa bir byte kay
+          if (pos + 4 + plen > buf.length) break; // payload henüz tamamlanmadı
+
+          const pStart = pos + 4;
+          if (cmd === 0x00 && plen >= 2) {
+            out.quUdpPort = buf[pStart] | (buf[pStart + 1] << 8);
+            out.events.push(`UDP_PORT=${out.quUdpPort}`);
+          } else if (cmd === 0x01 && plen >= 4) {
+            const minor = buf[pStart + 2];
+            const major = buf[pStart + 3];
+            if (major > 0 && major < 10) {
+              out.firmware = `v${major}.${String(minor).padStart(2, '0')}`;
+              out.events.push(`FW=${out.firmware}`);
+            }
+          } else if (cmd === 0x16 && plen >= 42 && S && Array.isArray(S.hwSnapshots)) {
+            // 100 Qu-24 Sahne Adı: 2 byte başlık + 40 byte'lık kayıtlar
+            let off = pStart + 2;
+            const end = pStart + plen;
+            let loaded = 0;
+            while (off + 40 <= end) {
+              const idx = buf[off] | (buf[off + 1] << 8);
+              const active = buf[off + 2] | (buf[off + 3] << 8);
+              if (idx >= 0 && idx < S.hwSnapshots.length && active) {
+                let nm = '';
+                for (let k = 8; k < 40; k++) {
+                  const chCode = buf[off + k];
+                  if (chCode === 0) break;
+                  if (chCode >= 32 && chCode < 127) nm += String.fromCharCode(chCode);
+                }
+                if (nm.trim()) {
+                  S.hwSnapshots[idx].name = nm.trim();
+                  loaded++;
+                }
+              }
+              off += 40;
+            }
+            if (loaded > 0) {
+              out.changed = true;
+              out.events.push(`SCENES=${loaded}`);
+            }
+          }
+          pos += 4 + plen;
+          continue;
+        }
+
+        // B) Canlı Kontrol Çerçevesi (9 byte): F7 <b1> <b2> <subcmd> 00 <ch> FF <v_lo> <v_hi>
+        if (b0 === 0xF7) {
+          if (pos + 9 > buf.length) break;
+          if (buf[pos + 1] === 0x4B && buf[pos + 2] === 0x4A) {
+            const sub = buf[pos + 3];
+            const ch = buf[pos + 5];
+            const vLo = buf[pos + 7];
+            const vHi = buf[pos + 8];
+            if (sub === 0x06 && S) {
+              // Global AMM ON/OFF
+              const on = !!vLo;
+              if (!S.automix) S.automix = { xOn: on, yOn: true, on, bank: 0 };
+              S.automix.xOn = on;
+              S.automix.on = on;
+              out.changed = true;
+              out.events.push(`AMM=${on ? 'ON' : 'OFF'}`);
+            } else if (sub === 0x08 && ch < 16 && S && S.ch && S.ch[ch]) {
+              // Kanal AMM IN/OUT
+              S.ch[ch].amix = vLo ? 'X' : '';
+              out.changed = true;
+              out.events.push(`AMM CH${ch + 1}=${vLo ? 'IN' : 'OUT'}`);
+            } else if (sub === 0x0C && ch < 16 && S && S.ch && S.ch[ch]) {
+              // Kanal AMM Priority (-15..+15 dB)
+              const raw = vLo | (vHi << 8);
+              const db = clamp(Math.round(((raw - 0x8000) / 164.2) * 2) / 2, -15, 15);
+              S.ch[ch].amixW = db;
+              out.changed = true;
+              out.events.push(`AMM CH${ch + 1} PRIO=${db > 0 ? '+' : ''}${db.toFixed(1)}dB`);
+            }
+          }
+          pos += 9;
+          continue;
+        }
+
+        pos++;
+      }
+
+      nativeRxBuf = pos < buf.length ? buf.slice(pos) : new Uint8Array(0);
+      return out;
+    },
+
+    handleQuUdpPacket(u8, meters) {
+      if (!u8 || u8.length < 4 || u8[0] !== 0x7F || !meters) return false;
+      const pType = u8[1];
+
+      // 1) 7F 23 (964 B): Giriş Kanalları (CH1..24, ST1..3 L/R, FX1..4 Ret L/R) + Comp GR
+      if (pType === 0x23 && u8.length >= 964) {
+        // CH1..24 mono: blok 0..23 (her blok 10 uint16 = 20 byte)
+        for (let i = 0; i < 24; i++) {
+          const base = 4 + i * 20;
+          const pre = quMeterU16ToDbfs(u8, base);
+          const post = quMeterU16ToDbfs(u8, base + 2);
+          meters.ch[i] = Math.max(pre, post);
+          if (i < meters.compGr.length) meters.compGr[i] = quGrU16ToDb(u8, base + 16);
+          if (i < meters.gateGr.length) meters.gateGr[i] = quGrU16ToDb(u8, base + 18);
+        }
+        // ST1..ST3 stereo çiftleri: blok 24/25, 26/27, 28/29 -> meters.ch[24..26]
+        for (let s = 0; s < 3; s++) {
+          const bL = 4 + (24 + s * 2) * 20;
+          const bR = bL + 20;
+          meters.ch[24 + s] = Math.max(quMeterU16ToDbfs(u8, bL), quMeterU16ToDbfs(u8, bR));
+          if (24 + s < meters.compGr.length) {
+            meters.compGr[24 + s] = Math.max(quGrU16ToDb(u8, bL + 16), quGrU16ToDb(u8, bR + 16));
+          }
+        }
+        // FX1..4 Return stereo çiftleri: blok 30/31 .. 36/37 -> meters.fx[0..3]
+        for (let f = 0; f < 4; f++) {
+          const bL = 4 + (30 + f * 2) * 20;
+          const bR = bL + 20;
+          meters.fx[f] = Math.max(quMeterU16ToDbfs(u8, bL), quMeterU16ToDbfs(u8, bR));
+        }
+        meters.live = true;
+        meters.lastMeterTs = performance.now();
+        return true;
+      }
+
+      // 2) 7F 24 (704 B): Çıkış Metreleri (MIX 1-10, MAIN LR, GRP, MTX) + 31-Bant Stereo RTA!
+      if (pType === 0x24 && u8.length >= 704) {
+        // MIX 1..4 (Mono): OUT_BLK[0..3]
+        for (let m = 0; m < 4; m++) {
+          const base = 4 + m * 20;
+          meters.bus[m] = Math.max(quMeterU16ToDbfs(u8, base + 2), quMeterU16ToDbfs(u8, base + 4));
+          meters.busCompGr[m] = quGrU16ToDb(u8, base + 16);
+        }
+        // MIX 5-6, 7-8, 9-10 (Stereo): OUT_BLK[4/5], [6/7], [8/9] -> meters.bus[4..6]
+        for (let s = 0; s < 3; s++) {
+          const bL = 4 + (4 + s * 2) * 20;
+          const bR = bL + 20;
+          meters.bus[4 + s] = Math.max(quMeterU16ToDbfs(u8, bL + 2), quMeterU16ToDbfs(u8, bR + 2));
+          meters.busCompGr[4 + s] = Math.max(quGrU16ToDb(u8, bL + 16), quGrU16ToDb(u8, bR + 16));
+        }
+        // MAIN LR L/R: OUT_BLK[10] & OUT_BLK[11]
+        const lrL = 4 + 10 * 20;
+        const lrR = 4 + 11 * 20;
+        meters.lr[0] = Math.max(quMeterU16ToDbfs(u8, lrL + 2), quMeterU16ToDbfs(u8, lrL + 4));
+        meters.lr[1] = Math.max(quMeterU16ToDbfs(u8, lrR + 2), quMeterU16ToDbfs(u8, lrR + 4));
+        meters.lrCompGr = Math.max(quGrU16ToDb(u8, lrL + 16), quGrU16ToDb(u8, lrR + 16));
+
+        // GRP 1-2, GRP 3-4, MTX 1-2, MTX 3-4: OUT_BLK[12..19] -> meters.bus[7..10]
+        for (let g = 0; g < 4; g++) {
+          const bL = 4 + (12 + g * 2) * 20;
+          const bR = bL + 20;
+          meters.bus[7 + g] = Math.max(quMeterU16ToDbfs(u8, bL + 2), quMeterU16ToDbfs(u8, bR + 2));
+          meters.busCompGr[7 + g] = Math.max(quGrU16ToDb(u8, bL + 16), quGrU16ToDb(u8, bR + 16));
+        }
+
+        // Gerçek 31-Bant Stereo RTA: vals[216..246] (L) & vals[247..277] (R)
+        const rtaLOff = 4 + 216 * 2;
+        const rtaROff = 4 + 247 * 2;
+        for (let b = 0; b < 31; b++) {
+          const dbL = quRtaU16ToDb(u8, rtaLOff + b * 2);
+          const dbR = quRtaU16ToDb(u8, rtaROff + b * 2);
+          const v = Math.max(dbL, dbR);
+          nativeRta31[b] = v;
+          if (meters.rta31) meters.rta31[b] = v;
+        }
+        // 31-bant -> 100-bin düzgün doğrusal aradeğerleme (PEQ 64-bant & Tools 64-bant RTA ile 1:1 frekans uyumu)
+        for (let i = 0; i < 100; i++) {
+          const pos = (i / 99) * 30;
+          const idx = Math.floor(pos);
+          const frac = pos - idx;
+          const v0 = nativeRta31[idx];
+          const v1 = nativeRta31[Math.min(30, idx + 1)];
+          meters.rta[i] = v0 + (v1 - v0) * frac;
+        }
+        meters.live = true;
+        meters.lastMeterTs = performance.now();
+        return true;
+      }
+
+      // 3) 7F 28 (36 B): 16-CH AMM Gain Sharing Metreleri (16 × uint16 · 0x8000 = 0 dB)
+      if (pType === 0x28 && u8.length >= 36 && meters.amixGain) {
+        for (let i = 0; i < 16; i++) {
+          const raw = u8[4 + i * 2] | (u8[5 + i * 2] << 8);
+          meters.amixGain[i] = raw <= 0x1201 ? -24 : clamp((raw - 0x8000) / 256, -24, 3);
+        }
+        meters.amixLive = true;
+        meters.live = true;
+        meters.lastMeterTs = performance.now();
+        return true;
+      }
+
+      return false;
     },
 
     /* ---- Gelen TCP MIDI Byte Akışı Çözücüsü ---- */

@@ -63,6 +63,18 @@ public class MainActivity extends BridgeActivity {
     private volatile boolean tcpConnected = false;
     private ExecutorService tcpSendExecutor;
     private Thread tcpReaderThread;
+
+    // Qu-24 Native eşlikçi TCP köprüsü (port 51326 — Canlı RTA / Metre Handshake & AMM)
+    private volatile Socket auxTcpSocket;
+    private volatile boolean auxTcpConnected = false;
+    private ExecutorService auxTcpSendExecutor;
+    private Thread auxTcpReaderThread;
+
+    // Qu-24 yüksek hızlı UDP metre akışı için 30Hz hız sınırlayıcı (WebView yük koruması)
+    private volatile long lastQu23Ms = 0L;
+    private volatile long lastQu24Ms = 0L;
+    private volatile long lastQu28Ms = 0L;
+
     private WebView appWebView;
 
     @Override
@@ -77,6 +89,7 @@ public class MainActivity extends BridgeActivity {
 
         sendExecutor = Executors.newSingleThreadExecutor();
         tcpSendExecutor = Executors.newSingleThreadExecutor();
+        auxTcpSendExecutor = Executors.newSingleThreadExecutor();
         acquireWifiLocks();
         ensureSocket();
 
@@ -216,6 +229,23 @@ public class MainActivity extends BridgeActivity {
                     sock.receive(packet);
                     int len = packet.getLength();
                     if (len <= 0) continue;
+                    // Qu-24 ikili UDP metre/RTA/AMM akışı (0x7F): gereksiz paketleri ele, 30Hz ile besle
+                    if (len >= 4 && (buf[0] & 0xFF) == 0x7F) {
+                        int pType = buf[1] & 0xFF;
+                        long nowMs = System.currentTimeMillis();
+                        if (pType == 0x23) {
+                            if (nowMs - lastQu23Ms < 33L) continue;
+                            lastQu23Ms = nowMs;
+                        } else if (pType == 0x24) {
+                            if (nowMs - lastQu24Ms < 33L) continue;
+                            lastQu24Ms = nowMs;
+                        } else if (pType == 0x28) {
+                            if (nowMs - lastQu28Ms < 33L) continue;
+                            lastQu28Ms = nowMs;
+                        } else {
+                            continue;
+                        }
+                    }
                     String b64 = Base64.encodeToString(packet.getData(), 0, len, Base64.NO_WRAP);
                     String senderIp = packet.getAddress() != null ? packet.getAddress().getHostAddress() : "";
                     int senderPort = packet.getPort();
@@ -364,6 +394,12 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public boolean isReady() {
             return udpSocket != null && !udpSocket.isClosed();
+        }
+
+        @JavascriptInterface
+        public int getLocalPort() {
+            DatagramSocket sock = ensureSocket();
+            return (sock != null && !sock.isClosed()) ? sock.getLocalPort() : 0;
         }
 
         @JavascriptInterface
@@ -522,17 +558,122 @@ public class MainActivity extends BridgeActivity {
             closeTcpSocketQuietly();
             emitTcpState("closed", "manual");
         }
+
+        @JavascriptInterface
+        public boolean isAuxConnected() {
+            return auxTcpConnected && auxTcpSocket != null && !auxTcpSocket.isClosed();
+        }
+
+        @JavascriptInterface
+        public void connectAux(final String host, final int port) {
+            if (auxTcpSendExecutor == null || auxTcpSendExecutor.isShutdown()) return;
+            auxTcpSendExecutor.execute(() -> {
+                closeAuxTcpSocketQuietly();
+                lastQu23Ms = 0L;
+                lastQu24Ms = 0L;
+                lastQu28Ms = 0L;
+                try {
+                    Socket sock = new Socket();
+                    sock.connect(new InetSocketAddress(host, port), 3500);
+                    sock.setTcpNoDelay(true);
+                    sock.setKeepAlive(true);
+                    auxTcpSocket = sock;
+                    auxTcpConnected = true;
+                    emitAuxTcpState("connected", host + ":" + port);
+
+                    final InputStream in = sock.getInputStream();
+                    auxTcpReaderThread = new Thread(() -> {
+                        byte[] buf = new byte[16384];
+                        try {
+                            while (auxTcpConnected && auxTcpSocket == sock && !sock.isClosed()) {
+                                int n = in.read(buf);
+                                if (n < 0) break;
+                                if (n == 0) continue;
+                                final String b64 = Base64.encodeToString(buf, 0, n, Base64.NO_WRAP);
+                                final WebView wv = appWebView;
+                                if (wv != null) {
+                                    final String js = "window.onNativeTcpAuxPacket && window.onNativeTcpAuxPacket('"
+                                            + b64 + "','" + host + "'," + port + ");";
+                                    runOnUiThread(() -> wv.evaluateJavascript(js, null));
+                                }
+                            }
+                        } catch (Exception e) {
+                            if (auxTcpConnected) {
+                                Log.w(TAG, "Aux TCP read ended: " + e.getMessage());
+                            }
+                        } finally {
+                            if (auxTcpSocket == sock) {
+                                closeAuxTcpSocketQuietly();
+                                emitAuxTcpState("closed", host + ":" + port);
+                            }
+                        }
+                    }, "NextGen-TCP-AUX-RX");
+                    auxTcpReaderThread.setDaemon(true);
+                    auxTcpReaderThread.start();
+                } catch (Exception e) {
+                    closeAuxTcpSocketQuietly();
+                    Log.w(TAG, "Aux TCP connect failed to " + host + ":" + port + " -> " + e.getMessage());
+                    emitAuxTcpState("error", e.getMessage());
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void sendAuxBase64(final String base64Data) {
+            if (auxTcpSendExecutor == null || auxTcpSendExecutor.isShutdown()) return;
+            auxTcpSendExecutor.execute(() -> {
+                Socket sock = auxTcpSocket;
+                if (!auxTcpConnected || sock == null || sock.isClosed()) return;
+                try {
+                    byte[] bytes = Base64.decode(base64Data, Base64.DEFAULT);
+                    OutputStream out = sock.getOutputStream();
+                    out.write(bytes);
+                    out.flush();
+                } catch (Exception e) {
+                    Log.w(TAG, "Aux TCP send failed: " + e.getMessage());
+                    closeAuxTcpSocketQuietly();
+                    emitAuxTcpState("error", e.getMessage());
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void disconnectAux() {
+            closeAuxTcpSocketQuietly();
+            emitAuxTcpState("closed", "manual");
+        }
+    }
+
+    private synchronized void closeAuxTcpSocketQuietly() {
+        auxTcpConnected = false;
+        Socket s = auxTcpSocket;
+        auxTcpSocket = null;
+        if (s != null) {
+            try { s.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    private void emitAuxTcpState(final String state, final String msg) {
+        final WebView wv = appWebView;
+        if (wv == null) return;
+        final String safeMsg = msg == null ? "" : msg.replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ");
+        final String js = "window.onNativeTcpAuxState && window.onNativeTcpAuxState('" + state + "','" + safeMsg + "');";
+        runOnUiThread(() -> wv.evaluateJavascript(js, null));
     }
 
     @Override
     public void onDestroy() {
         listening = false;
         closeTcpSocketQuietly();
+        closeAuxTcpSocketQuietly();
         if (sendExecutor != null) {
             sendExecutor.shutdownNow();
         }
         if (tcpSendExecutor != null) {
             tcpSendExecutor.shutdownNow();
+        }
+        if (auxTcpSendExecutor != null) {
+            auxTcpSendExecutor.shutdownNow();
         }
         if (udpSocket != null && !udpSocket.isClosed()) {
             udpSocket.close();

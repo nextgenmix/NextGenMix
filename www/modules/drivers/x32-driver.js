@@ -242,6 +242,11 @@ const x32Driver = {
     // Local 1-32 = 0..3, Card (USB) 1-32 = 16..19
     return { address: `/config/routing/IN/${blkName}`, args: [{ type: 'i', value: (isUsb ? 16 : 0) + grp }] };
   },
+  cmdChSource(chIdx0, srcId) {
+    // X32 kanal bazlı giriş kaynağı (/ch/01..32/config/source · 0=OFF, 1..32=In01..32, 33..38=Aux1..6, 39..40=USB L/R, 41..48=FX1L..4R)
+    const id = Math.max(0, Math.min(64, Number(srcId) | 0));
+    return { address: `${chPath(chIdx0)}/config/source`, args: [{ type: 'i', value: id }] };
+  },
   cmdChannelName(kind, idx0, name) {
     return { address: `${stripBase(kind, idx0)}/config/name`, args: [String(name || '').slice(0, 12)] };
   },
@@ -602,6 +607,7 @@ const x32Driver = {
       if (sub === 'mix/st')    { c.lrAssign = !!val; return true; }
       if (sub === 'config/name' && typeof val === 'string') { c.name = val.trim() || NG.getDefaultName('ch', idx); return true; }
       if (sub === 'config/color') { c.color = X32_COLOR_TO_HEX[val | 0] || '#2ee673'; return true; }
+      if (sub === 'config/source') { c.x32Src = Math.max(0, Math.min(64, Number(val) | 0)); return true; }
       if (sub === 'preamp/invert') { c.phase = !!val; return true; }
       if (sub === 'preamp/hpon')   { c.lc = !!val; return true; }
       if (sub === 'preamp/hpf')    { c.lcFreq = conv.floatToHpf(val); return true; }

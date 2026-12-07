@@ -4325,3 +4325,49 @@ svg{display:block}
   display: inline-flex;
   align-items: center;
 }
+
+/* =========================================================
+   v104 · X32 PREAMP KANAL BAZLI INPUT SOURCE & SWAP
+   ========================================================= */
+.x32-only { display: none !important; }
+#v-preamp.x32-mode .x32-only { display: flex !important; }
+#v-preamp.x32-mode .row2.beh-only { display: none !important; }
+.x32-src-wrap {
+  gap: 5px;
+  width: 100%;
+  align-items: stretch;
+}
+.x32-src-pick {
+  flex: 1.45;
+  min-width: 0;
+  height: 36px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #0d2336, #081725);
+  border: 1.3px solid #2ab8e8;
+  color: #eaf8ff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  cursor: pointer;
+}
+.x32-src-pick:hover { border-color: #6ee2ff; }
+.x32-src-pick small { font-size: 7px; font-weight: 900; color: #79d8ff; letter-spacing: 0.35px; }
+.x32-src-pick b { font-family: var(--mono); font-size: 11px; font-weight: 900; color: #fff; }
+.x32-src-swap {
+  flex: 0.9;
+  min-width: 0;
+  height: 36px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #2b1d09, #1b1205);
+  border: 1.3px solid #d98a1c;
+  color: #ffd485;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.2px;
+  cursor: pointer;
+}
+.x32-src-swap:hover { border-color: #ffbe4d; color: #fff; }
+.scpk-toprow { display: flex; gap: 6px; margin-bottom: 4px; }
+.scpk-toprow .scpk-self { flex: 1; }

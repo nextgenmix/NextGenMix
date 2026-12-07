@@ -40,6 +40,7 @@ NG.MixerBridge = {
     fx: new Float32Array(4).fill(-90),
     lr: new Float32Array(2).fill(-90),
     rta: new Float32Array(100).fill(-90),
+    rta31: new Float32Array(31).fill(-90),
     gateGr: new Float32Array(32).fill(0),
     compGr: new Float32Array(32).fill(0),
     busCompGr: new Float32Array(16).fill(0),
@@ -50,6 +51,9 @@ NG.MixerBridge = {
 
   _udp: null,
   _tcp: null,
+  _quUdpPort: 0,
+  _quUdpKaTimer: null,
+  _quNativeReconnTimer: null,
   _listeners: [],
   _lastRxTs: 0,
   _reconnectAttempts: 0,
@@ -126,6 +130,11 @@ NG.MixerBridge = {
           if (typeof window.NativeUdp.rebindSocket === 'function') {
             window.NativeUdp.rebindSocket();
           }
+        },
+        getLocalPort: () => {
+          return typeof window.NativeUdp.getLocalPort === 'function'
+            ? (window.NativeUdp.getLocalPort() | 0)
+            : 0;
         }
       };
       this.mode = 'udp';
@@ -152,21 +161,88 @@ NG.MixerBridge = {
         connect: (host, port) => window.NativeTcp.connect(host, port),
         send: (u8) => window.NativeTcp.sendBase64(NG.oscBase64.encode(u8)),
         disconnect: () => window.NativeTcp.disconnect(),
-        isConnected: () => !!window.NativeTcp.isConnected()
+        isConnected: () => !!window.NativeTcp.isConnected(),
+        connectAux: (host, port) => typeof window.NativeTcp.connectAux === 'function' && window.NativeTcp.connectAux(host, port),
+        sendAux: (u8) => typeof window.NativeTcp.sendAuxBase64 === 'function' && window.NativeTcp.sendAuxBase64(NG.oscBase64.encode(u8)),
+        disconnectAux: () => typeof window.NativeTcp.disconnectAux === 'function' && window.NativeTcp.disconnectAux(),
+        isAuxConnected: () => typeof window.NativeTcp.isAuxConnected === 'function' && !!window.NativeTcp.isAuxConnected()
       };
-      console.info('[NG] Android NativeTcp (Qu-24 MIDI-over-TCP) köprüsü hazır');
+      console.info('[NG] Android NativeTcp (Qu-24 MIDI 51325 + Native 51326) köprüsü hazır');
     }
 
     this._loadSaved();
 
-    // Android MainActivity.java'dan gelen tüm UDP paketleri buraya düşer
+    // Android MainActivity.java'dan gelen tüm UDP paketleri buraya düşer (OSC + Qu-24 0x7F RTA/Metre/AMM)
     window.onNativeOscPacket = (b64, senderIp, senderPort) => {
       try {
         const u8 = NG.oscBase64.decode(b64);
+        // Qu-24 ikili UDP metre/RTA/AMM akışı (7f 23 / 7f 24 / 7f 28)
+        if (u8 && u8.length >= 4 && u8[0] === 0x7F) {
+          const drv = this.getDriver();
+          if (drv && drv.id === 'qu24' && typeof drv.handleQuUdpPacket === 'function') {
+            if (senderIp && this.host && senderIp !== this.host) return;
+            if (!this._quUdpPort && senderPort >= 1024) {
+              this._quUdpPort = senderPort | 0;
+              this._startQuUdpKeepAlive(drv);
+            }
+            this._lastRxTs = performance.now();
+            drv.handleQuUdpPacket(u8, this.meters);
+          }
+          return;
+        }
         const msg = NG.oscParse(u8);
         if (msg) this._onIncomingMessage(msg, senderIp || this.host, senderPort || this.port);
       } catch (e) {
-        console.warn('[NG] OSC parse hatası:', e);
+        console.warn('[NG] UDP paket parse hatası:', e);
+      }
+    };
+
+    // Qu-24 Native TCP 51326 eşlikçi akışı (Handshake, 100 Sahne, Canlı AMM çift yönlü senkron)
+    window.onNativeTcpAuxPacket = (b64) => {
+      try {
+        const u8 = NG.oscBase64.decode(b64);
+        const drv = this.getDriver();
+        if (!drv || typeof drv.parseNativeTcp !== 'function') return;
+        const res = drv.parseNativeTcp(u8, NG.S, NG.G);
+        if (res.quUdpPort > 0) {
+          this._quUdpPort = res.quUdpPort;
+          this._startQuUdpKeepAlive(drv);
+        }
+        if (res.firmware && this.mixerInfo) {
+          this.mixerInfo.firmware = res.firmware;
+          this.healthMsg = `Qu-24 ${res.firmware} · CANLI RTA & AMM`;
+          this._emitStatus();
+        }
+        if (res.events && res.events.length) {
+          this._logTraffic('RX', '/qu24/native', [res.events.join(' · ')]);
+        }
+        if (res.changed) {
+          this._scheduleUiRender();
+        }
+      } catch (e) {
+        console.warn('[NG] Qu-24 Native 51326 parse hatası:', e);
+      }
+    };
+
+    window.onNativeTcpAuxState = (state, msg) => {
+      const drv = this.getDriver();
+      if (state === 'connected' && drv && drv.id === 'qu24' && typeof drv.buildNativeHandshake === 'function') {
+        if (typeof drv.resetNativeParser === 'function') drv.resetNativeParser();
+        const localPort = (this._udp && this._udp.getLocalPort) ? this._udp.getLocalPort() : 0;
+        const pkts = drv.buildNativeHandshake(localPort || 49152);
+        pkts.forEach((pkt, idx) => {
+          setTimeout(() => {
+            if (this._tcp && this._tcp.isAuxConnected && this._tcp.isAuxConnected()) {
+              this._tcp.sendAux(pkt);
+            }
+          }, idx * 45);
+        });
+        this._logTraffic('TX', '/qu24/native/handshake', [`UDP:${localPort || 49152} -> 51326`]);
+      } else if (state === 'closed' || state === 'error') {
+        this._stopQuUdpKeepAlive();
+        if (drv && drv.id === 'qu24' && this.connected && !this._manualDisconnect && this._wantLive) {
+          this._scheduleQuNativeReconnect();
+        }
       }
     };
 
@@ -327,6 +403,7 @@ NG.MixerBridge = {
     this._manualDisconnect = false;
     this._stopTimers();
     this._clearTcpReconnect();
+    this._stopQuNativeCompanion();
     this._syncGen++;
 
     // DEMO seçiliyse veya tarayıcıda çalışıyorsak sanal moda geç
@@ -488,6 +565,59 @@ NG.MixerBridge = {
       }, 80 + idx * 18));
     }
     this._startTcpWatchdog();
+    if (drv && drv.id === 'qu24') {
+      this._startQuNativeCompanion(drv);
+    }
+  },
+
+  /* ---------------- Qu-24 Native TCP 51326 + UDP 49152/49153 Eşlikçi Motoru ---------------- */
+  _startQuNativeCompanion(drv) {
+    this._stopQuNativeCompanion();
+    if (!drv || drv.id !== 'qu24' || !this._tcp || typeof this._tcp.connectAux !== 'function') return;
+    const nativePort = drv.nativePort || 51326;
+    this._tcp.connectAux(this.host, nativePort);
+  },
+
+  _startQuUdpKeepAlive(drv) {
+    this._stopQuUdpKeepAlive();
+    if (!this._udp || !this._quUdpPort || !drv || typeof drv.buildNativeUdpKeepAlive !== 'function') return;
+    const kaPkt = drv.buildNativeUdpKeepAlive();
+    const sendKa = () => {
+      if (!this.connected || !this._quUdpPort || !this._udp) return;
+      this._udp.send(this.host, this._quUdpPort, kaPkt);
+    };
+    sendKa();
+    this._quUdpKaTimer = setInterval(sendKa, 1000);
+  },
+
+  _stopQuUdpKeepAlive() {
+    if (this._quUdpKaTimer) {
+      clearInterval(this._quUdpKaTimer);
+      this._quUdpKaTimer = null;
+    }
+  },
+
+  _scheduleQuNativeReconnect() {
+    if (this._quNativeReconnTimer || this._manualDisconnect || !this._wantLive) return;
+    this._quNativeReconnTimer = setTimeout(() => {
+      this._quNativeReconnTimer = null;
+      const drv = this.getDriver();
+      if (drv && drv.id === 'qu24' && this.connected && !this._manualDisconnect && this._wantLive) {
+        this._startQuNativeCompanion(drv);
+      }
+    }, 2500);
+  },
+
+  _stopQuNativeCompanion() {
+    this._stopQuUdpKeepAlive();
+    if (this._quNativeReconnTimer) {
+      clearTimeout(this._quNativeReconnTimer);
+      this._quNativeReconnTimer = null;
+    }
+    this._quUdpPort = 0;
+    if (this._tcp && typeof this._tcp.disconnectAux === 'function') {
+      try { this._tcp.disconnectAux(); } catch (_) {}
+    }
   },
 
   _startTcpWatchdog() {
@@ -586,6 +716,13 @@ NG.MixerBridge = {
         const hi = drv.handshakeCmd();
         this._sendRaw(hi.address, hi.args, hi.rawBytes);
       }
+      if (drv.id === 'qu24' && this.connected) {
+        if (this._tcp.isAuxConnected && !this._tcp.isAuxConnected()) {
+          this._startQuNativeCompanion(drv);
+        } else if (this._quUdpPort && this._udp && drv.buildNativeUdpKeepAlive) {
+          this._udp.send(this.host, this._quUdpPort, drv.buildNativeUdpKeepAlive());
+        }
+      }
       return;
     }
 
@@ -628,6 +765,7 @@ NG.MixerBridge = {
     if (this._tcp && typeof this._tcp.disconnect === 'function') {
       try { this._tcp.disconnect(); } catch (_) {}
     }
+    this._stopQuNativeCompanion();
     this.connected = false;
     this.meters.live = false;
     this.meters.amixLive = false;
@@ -836,12 +974,18 @@ NG.MixerBridge = {
   },
 
   /* ---------------- Paket Gönderimi + Fader Throttle ---------------- */
-  _sendRaw(address, args = [], rawBytes = null) {
+  _sendRaw(address, args = [], rawBytes = null, opts = null) {
     const drv = this.getDriver();
     this._logTraffic('TX', address, args);
     if (drv && drv.transport === 'tcp') {
-      if (rawBytes && this._tcp && this._tcp.isConnected && this._tcp.isConnected()) {
-        this._tcp.send(rawBytes);
+      if (rawBytes && this._tcp) {
+        if (opts && opts.native51326) {
+          if (this._tcp.isAuxConnected && this._tcp.isAuxConnected()) {
+            this._tcp.sendAux(rawBytes);
+          }
+        } else if (this._tcp.isConnected && this._tcp.isConnected()) {
+          this._tcp.send(rawBytes);
+        }
       }
       this._emit('sent', { address, args, demo: this.mode === 'demo' });
       return;
@@ -913,13 +1057,13 @@ NG.MixerBridge = {
     }
     this._localTouchTs[address] = performance.now();
     if (opts.throttleKey) {
-      this._throttlePending[opts.throttleKey] = { address, args, rawBytes: opts.rawBytes || null };
+      this._throttlePending[opts.throttleKey] = { address, args, rawBytes: opts.rawBytes || null, native51326: !!opts.native51326 };
       if (!this._throttleTimers[opts.throttleKey]) {
         const flush = () => {
           const item = this._throttlePending[opts.throttleKey];
           delete this._throttlePending[opts.throttleKey];
           if (item) {
-            this._sendRaw(item.address, item.args, item.rawBytes);
+            this._sendRaw(item.address, item.args, item.rawBytes, item.native51326 ? { native51326: true } : null);
             this._throttleTimers[opts.throttleKey] = setTimeout(flush, FADER_THROTTLE_MS);
           } else {
             delete this._throttleTimers[opts.throttleKey];
@@ -929,7 +1073,7 @@ NG.MixerBridge = {
       }
       return;
     }
-    this._sendRaw(address, args, opts.rawBytes || null);
+    this._sendRaw(address, args, opts.rawBytes || null, opts.native51326 ? { native51326: true } : null);
   },
 
   _execCmd(cmd, opts) {
@@ -937,10 +1081,14 @@ NG.MixerBridge = {
     if (Array.isArray(cmd)) {
       for (let i = 0; i < cmd.length; i++) {
         const c = cmd[i];
-        if (c) this.send(c.address, c.args, Object.assign({}, opts, c.rawBytes ? { rawBytes: c.rawBytes } : null));
+        if (c) {
+          const extra = Object.assign({}, opts, c.rawBytes ? { rawBytes: c.rawBytes } : null, c.native51326 ? { native51326: true } : null);
+          this.send(c.address, c.args, extra);
+        }
       }
     } else {
-      this.send(cmd.address, cmd.args, Object.assign({}, opts, cmd.rawBytes ? { rawBytes: cmd.rawBytes } : null));
+      const extra = Object.assign({}, opts, cmd.rawBytes ? { rawBytes: cmd.rawBytes } : null, cmd.native51326 ? { native51326: true } : null);
+      this.send(cmd.address, cmd.args, extra);
     }
   },
 
@@ -1191,10 +1339,11 @@ NG.MixerBridge = {
         this.setSendOn(chIdx0, k + 1, s.on);
         if (s.tap) this.setSendTap(chIdx0, k + 1, s.tap);
       });
+      const fxBase = this.driverId === 'x32' ? 101 : (this.driverId === 'qu24' ? 12 : 7);
       c.sends.fx.forEach((s, k) => {
-        this.setSendLevel(chIdx0, 7 + k, s.db);
-        this.setSendOn(chIdx0, 7 + k, s.on);
-        if (s.tap) this.setSendTap(chIdx0, 7 + k, s.tap);
+        this.setSendLevel(chIdx0, fxBase + k, s.db);
+        this.setSendOn(chIdx0, fxBase + k, s.on);
+        if (s.tap) this.setSendTap(chIdx0, fxBase + k, s.tap);
       });
       if (Array.isArray(c.sends.busPan)) {
         c.sends.busPan.forEach((p, idx) => this.setSendPan(chIdx0, idx * 2 + 1, p));
@@ -1207,6 +1356,7 @@ NG.MixerBridge = {
   setFxInsertMode(slotIdx0, isIns)  { const d = this.getDriver(); if (d && d.cmdFxInsertMode) this._execCmd(d.cmdFxInsertMode(slotIdx0, !!isIns)); },
   setFxSourceLR(slotIdx0, sL, sR)   { const d = this.getDriver(); if (d && d.cmdFxSourceLR) this._execCmd(d.cmdFxSourceLR(slotIdx0, sL, sR)); },
   setX32RoutingBlock(sec, blk, val) { const d = this.getDriver(); if (d && d.cmdRoutingBlock) this._execCmd(d.cmdRoutingBlock(sec, blk, val)); },
+  setX32ChSource(chIdx0, srcId)     { const d = this.getDriver(); if (d && d.cmdChSource) this._execCmd(d.cmdChSource(chIdx0, srcId)); },
   setX32P16Out(p16Num, src, tap)    { const d = this.getDriver(); if (d && d.cmdP16Out) this._execCmd(d.cmdP16Out(p16Num, src, tap)); },
   setX32ClockSource(srcIdx)         { const d = this.getDriver(); if (d && d.cmdClockSource) this._execCmd(d.cmdClockSource(srcIdx)); },
   setQuDriveTransport(action, mode) { const d = this.getDriver(); if (d && d.cmdQuDrive) this._execCmd(d.cmdQuDrive(action, mode)); },
@@ -1330,10 +1480,11 @@ NG.MixerBridge = {
           });
         }
         if (Array.isArray(c.sends.fx)) {
+          const fxBase = this.driverId === 'x32' ? 101 : (this.driverId === 'qu24' ? 12 : 7);
           c.sends.fx.forEach((s, k) => {
-            addCmd(drv.cmdSendLevel && drv.cmdSendLevel('ch', i, 7 + k, s.db));
-            addCmd(drv.cmdSendOn && drv.cmdSendOn('ch', i, 7 + k, s.on !== false));
-            if (s.tap) addCmd(drv.cmdSendTap && drv.cmdSendTap('ch', i, 7 + k, s.tap));
+            addCmd(drv.cmdSendLevel && drv.cmdSendLevel('ch', i, fxBase + k, s.db));
+            addCmd(drv.cmdSendOn && drv.cmdSendOn('ch', i, fxBase + k, s.on !== false));
+            if (s.tap) addCmd(drv.cmdSendTap && drv.cmdSendTap('ch', i, fxBase + k, s.tap));
           });
         }
       }
@@ -1412,7 +1563,7 @@ NG.MixerBridge = {
       }
       const item = queue[i];
       this._localTouchTs[item.address] = performance.now();
-      this._sendRaw(item.address, item.args || []);
+      this._sendRaw(item.address, item.args || [], item.rawBytes || null, item.native51326 ? { native51326: true } : null);
       this.pushState.done = i + 1;
       if ((i + 1) % BURST === 0 || i === total - 1) {
         this._emitStatus();

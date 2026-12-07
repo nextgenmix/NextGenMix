@@ -190,7 +190,7 @@ NG.mkCh = function(i, o = {}) {
     kind: 'ch', idx: i,
     name: isAux ? auxName : ('CH' + (i + 1)), icon: '', color: null, db: 0, mute: false, pafl: false, lrAssign: true,
     mg: Array(mgN).fill(0), dca: Array(dcaN).fill(0), pan: 0, gain: 22 + (i % 5) * 2, trim: 0,
-    v48: false, pad: false, phase: false, lc: !isAux, lcFreq: 100, src: 'LOCAL XLR', link: false,
+    v48: false, pad: false, phase: false, lc: !isAux, lcFreq: 100, src: 'LOCAL XLR', x32Src: i < 32 ? (i + 1) : (33 + (i - 32)), link: false,
     dirOut: 0, dirOutSrc: 'POST-EQ',
     auxIn: isAux, usbStereo: isAux && monoN === 16,
     dlyOn: false, dlyMs: 14.5, insOn: false, insSlot: -1, amix: '', amixW: 0,
@@ -396,6 +396,13 @@ NG.getTargetCaps = function(t) {
   };
 };
 
+NG.getFxSendNum = function(fxIdx0) {
+  const m = NG.S && NG.S.mixer;
+  if (m === 'x32') return 101 + fxIdx0;
+  if (m === 'qu24') return 12 + fxIdx0;
+  return 7 + fxIdx0;
+};
+
 NG.isSofTarget = function(mt) {
   return /^(bus|fx)\d+$/.test(mt || '');
 };
@@ -438,7 +445,7 @@ NG.getFaderMeta = function(id) {
         return { ref: c.sends.bus[bi], num: bi + 1, label: 'B' + (bi + 1) };
       }
       const fi = +NG.G.mTarget.slice(2);
-      return { ref: c.sends.fx[fi], num: 7 + fi, label: 'F' + (fi + 1) };
+      return { ref: c.sends.fx[fi], num: NG.getFxSendNum(fi), label: 'F' + (fi + 1) };
     };
     return {
       id, kind: 'ch', chIdx: idx, code: NG.chCode(idx), name: (c.name && c.name.trim()) ? c.name.trim() : NG.getDefaultName('ch', idx), icon: c.icon,
