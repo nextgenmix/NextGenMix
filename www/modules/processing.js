@@ -2666,7 +2666,8 @@ function renderSends() {
   ['bus', 'fx'].forEach(kind => $$(kind === 'bus' ? '#busRows .srow' : '#fxRows .srow').forEach((r, k) => {
     const arr = c.sends && c.sends[kind];
     const s = arr ? arr[k] : null;
-    if (!s) {
+    // Qu-24 gerçek donanım kuralı: Giriş kanalları doğrudan Matrix'e (MTX 1-2 / 3-4, k >= 9) gönderilemez!
+    if (!s || (S.mixer === 'qu24' && kind === 'bus' && k >= 9)) {
       r.style.display = 'none';
       return;
     }
@@ -2974,6 +2975,10 @@ function setView(v) {
       ovT.textContent = S.mixer === 'qu24'
         ? 'AMM · 16-CH AUTO MIC MIXER (PRIORITY ±15 dB)'
         : (S.mixer === 'x32' ? 'AUTOMIX · 8-CH GAIN SHARING (X / Y)' : VIEW_TITLES.automix);
+    } else if (v === 'sends') {
+      ovT.textContent = S.mixer === 'qu24'
+        ? 'MIX 1–10 · GRP 1–4 & FX 1–4 SENDS'
+        : (S.mixer === 'x32' ? 'MIXBUS 1–16 & FX 1–4 SENDS' : VIEW_TITLES.sends);
     } else {
       ovT.textContent = VIEW_TITLES[v] || v.toUpperCase();
     }

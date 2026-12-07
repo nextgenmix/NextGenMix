@@ -30,6 +30,9 @@ tools/license-gen/private.pem
 tools/license-gen/issued-licenses.json
 *.pem
 
+# Kullaniciya ozel yerel sahne/preset yedekleri (GitHub'a gonderilmez)
+backups/
+
 # Android Studio / Gradle local build caches
 android/.gradle/
 android/app/build/

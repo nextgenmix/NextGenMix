@@ -91,6 +91,71 @@ function quGrU16ToDb(u8, off) {
   return clamp((0x8000 - raw) / 256, 0, 24);
 }
 
+// Qu-24 Native TCP 51326 şerit ID tablosu (0x06 60-şerit haritasından birebir doğrulanmıştır)
+const QU_NATIVE_BUS_IDS = [
+  0x27, // 0: MIX 1
+  0x28, // 1: MIX 2
+  0x29, // 2: MIX 3
+  0x2A, // 3: MIX 4
+  0x2B, // 4: MIX 5-6
+  0x2C, // 5: MIX 7-8
+  0x2D, // 6: MIX 9-10
+  0x2F, // 7: GRP 1-2
+  0x30, // 8: GRP 3-4
+  0x33, // 9: MTX 1-2
+  0x34  // 10: MTX 3-4
+];
+const QU_NATIVE_LR_ID = 0x2E;
+
+function chIdxToNativeId(chIdx0) {
+  if (chIdx0 >= 0 && chIdx0 < 24) return chIdx0;
+  if (chIdx0 >= 24 && chIdx0 < 27) return 0x20 + (chIdx0 - 24); // ST1..ST3 -> 0x20..0x22
+  return 0;
+}
+function nativeIdToChIdx(id) {
+  if (id >= 0 && id < 24) return id;
+  if (id >= 0x20 && id <= 0x22) return 24 + (id - 0x20);
+  return -1;
+}
+function outToNativeId(kind, idx0) {
+  if (kind === 'main') return QU_NATIVE_LR_ID;
+  if (kind === 'bus') return QU_NATIVE_BUS_IDS[clamp(idx0 | 0, 0, QU_NATIVE_BUS_IDS.length - 1)];
+  if (kind === 'fx') return 0x23 + clamp(idx0 | 0, 0, 3);
+  if (kind === 'fxsend') return 0x37 + clamp(idx0 | 0, 0, 3);
+  return chIdxToNativeId(idx0);
+}
+function nativeIdToBusIdx(id) {
+  return QU_NATIVE_BUS_IDS.indexOf(id);
+}
+function buildQuF7(b1, b2, b3, b4, ch, sub, u16) {
+  const v = u16 & 0xFFFF;
+  return new Uint8Array([0xF7, b1 & 0xFF, b2 & 0xFF, b3 & 0xFF, b4 & 0xFF, ch & 0xFF, sub & 0xFF, v & 0xFF, (v >> 8) & 0xFF]);
+}
+function dbToQu16(db) {
+  if (db <= -90) return 0x0000;
+  return clamp(Math.round(0x8000 + clamp(db, -60, 10) * 256), 0x1D00, 0x8A00);
+}
+function qu16ToDb(raw) {
+  if (raw <= 0x0100) return -100;
+  return clamp(+((raw - 0x8000) / 256).toFixed(1), -60, 10);
+}
+function geqDbToQu16(db) {
+  return clamp(Math.round(0x8000 + clamp(db, -12, 12) * 256), 0x7400, 0x8C00);
+}
+function qu16ToGeqDb(raw) {
+  return clamp(+((raw - 0x8000) / 256).toFixed(1), -12, 12);
+}
+function readAscii(u8, start, maxLen) {
+  let s = '';
+  const end = Math.min(u8.length, start + maxLen);
+  for (let i = start; i < end; i++) {
+    const c = u8[i];
+    if (c === 0) break;
+    if (c >= 32 && c < 127) s += String.fromCharCode(c);
+  }
+  return s.trim();
+}
+
 function chIdxToMidiId(chIdx0) {
   if (chIdx0 >= 0 && chIdx0 < 24) return QU_CH.monoBase + chIdx0;
   if (chIdx0 >= 24 && chIdx0 < 27) return QU_CH.stBase + (chIdx0 - 24);
@@ -289,13 +354,17 @@ function createQu24Driver() {
     cmdDirectOut(chIdx0, db) { return this.cmdChDirectOut(chIdx0, db); },
     cmdDirectOutTap(chIdx0, tap) { return this.cmdChDirectOutTap(chIdx0, tap); },
     cmdDelay(kind, idx0, on, ms) {
-      const id = kind === 'ch' ? chIdxToMidiId(idx0) : (kind === 'main' ? QU_CH.lr : busIdxToMidiId(idx0));
+      // Gerçek Qu-24 Native TCP 51326 Delay: f7 0c 06 14 (IN/OUT) & f7 0c 06 15 (ms)
+      const stId = outToNativeId(kind, idx0);
       const maxMs = kind === 'ch' ? 85 : 170;
       const out = [];
-      if (typeof on === 'boolean') out.push(wrap(`${kind}/${idx0 + 1}/dly/on`, buildNrpn(id, 0x24, on ? 1 : 0, 0x07), on ? 'DLY IN' : 'DLY OFF'));
+      if (typeof on === 'boolean') {
+        out.push(wrap(`${kind}/${idx0 + 1}/dly/on`, buildQuF7(0x0C, 0x06, 0x14, 0x04, stId, 0x07, on ? 1 : 0), on ? 'DLY IN' : 'DLY OFF', { native51326: true }));
+      }
       if (typeof ms === 'number') {
-        const v = clamp(Math.round((clamp(ms, 0, maxMs) / maxMs) * 127), 0, 127);
-        out.push(wrap(`${kind}/${idx0 + 1}/dly/ms`, buildNrpn(id, 0x25, v, 0x07), `${ms.toFixed(1)} ms`));
+        // 48 kHz örnek/adımlama ölçeği (gerçek donanım: 0 ms = 0x0000, ~48 sample/ms -> 7'li adımlar)
+        const v = clamp(Math.round(clamp(ms, 0, maxMs) * 48), 0, 8160);
+        out.push(wrap(`${kind}/${idx0 + 1}/dly/ms`, buildQuF7(0x0C, 0x06, 0x15, 0x04, stId, 0x07, v), `${ms.toFixed(1)} ms`, { native51326: true }));
       }
       return out;
     },
@@ -344,6 +413,7 @@ function createQu24Driver() {
       const out = [];
       if (!p) return out;
       const id = kind === 'ch' ? chIdxToMidiId(idx0) : (kind === 'main' ? QU_CH.lr : busIdxToMidiId(idx0));
+      const stId = outToNativeId(kind, idx0);
       if ('on' in p) out.push(this.cmdChComp(idx0, 'on', !!p.on, id));
       if ('thr' in p) out.push(this.cmdChComp(idx0, 'thr', p.thr, id));
       if ('ratio' in p) out.push(this.cmdChComp(idx0, 'rat', p.ratio, id));
@@ -351,37 +421,56 @@ function createQu24Driver() {
       if ('rel' in p) out.push(this.cmdChComp(idx0, 'rel', p.rel, id));
       if ('makeup' in p) out.push(this.cmdChComp(idx0, 'makeup', p.makeup, id));
       if ('knee' in p) out.push(this.cmdChComp(idx0, 'knee', p.knee === 'SOFT' ? 1 : 0, id));
-      if ('quType' in p) out.push(this.cmdChComp(idx0, 'type', p.quType, id));
+      if ('quType' in p) {
+        // Gerçek Qu-24 Native 51326 4-Tip Compressor: f7 0b 08 07 04 <strip> 07 <0..3>
+        const typeMap = { PEAK: 0, RMS: 1, OPTO: 2, PUNCH: 3 };
+        const tv = typeMap[String(p.quType || 'PEAK').toUpperCase()] ?? 0;
+        out.push(wrap(`${kind}/${idx0 + 1}/comp/type`, buildQuF7(0x0B, 0x08, 0x07, 0x04, stId, 0x07, tv), `TYPE ${p.quType}`, { native51326: true }));
+      }
       return out;
     },
     cmdDucker(kind, idx0, p) {
+      // Gerçek Qu-24 Native TCP 51326 Ducker komutları (f7 0c 47 06 + f7 45 44 08/0a/0b/0c/0d/0e)
       const out = [];
       if (!p) return out;
-      const id = kind === 'ch' ? chIdxToMidiId(idx0) : busIdxToMidiId(idx0);
-      const spdMap = { FAST: 0, MED: 1, SLOW: 2 };
+      const stId = outToNativeId(kind, idx0);
       const pfx = `${kind}/${idx0 + 1}/ducker`;
-      if ('on' in p) out.push(wrap(`${pfx}/on`, buildNrpn(id, 0x4A, p.on ? 1 : 0, 0x07), p.on ? 'DUCK IN' : 'DUCK OFF'));
-      if ('gang' in p) out.push(wrap(`${pfx}/gang`, buildNrpn(id, 0x4B, p.gang ? 1 : 0, 0x07), p.gang ? 'GANG' : 'SINGLE'));
-      if ('thr' in p) {
-        const v = clamp(Math.round(((p.thr + 72) / 90) * 127), 0, 127);
-        out.push(wrap(`${pfx}/thr`, buildNrpn(id, 0x4C, v, 0x07), `THR ${Math.round(p.thr)} dB`));
+      if ('on' in p) {
+        out.push(wrap(`${pfx}/on`, buildQuF7(0x0C, 0x47, 0x06, 0x04, stId, 0x00, p.on ? 1 : 0), p.on ? 'DUCK IN' : 'DUCK OFF', { native51326: true }));
+      }
+      if ('gang' in p) {
+        out.push(wrap(`${pfx}/gang`, buildQuF7(0x45, 0x44, 0x08, 0x04, stId, 0x00, p.gang ? 1 : 0), p.gang ? 'GANG' : 'SINGLE', { native51326: true }));
       }
       if ('depth' in p) {
-        const v = clamp(Math.round((clamp(p.depth, 0, 60) / 60) * 127), 0, 127);
-        out.push(wrap(`${pfx}/depth`, buildNrpn(id, 0x4D, v, 0x07), `DEPTH -${Math.round(p.depth)} dB`));
+        // 0..60 dB -> gerçek 0x92bc..0x9b47 aralığı
+        const d = clamp(Number(p.depth) || 0, 0, 60);
+        const v = clamp(Math.round(0x8000 + d * 120), 0x8000, 0x9B47);
+        out.push(wrap(`${pfx}/depth`, buildQuF7(0x45, 0x44, 0x0A, 0x04, stId, 0x00, v), `DEPTH -${Math.round(d)} dB`, { native51326: true }));
       }
-      if ('att' in p) out.push(wrap(`${pfx}/att`, buildNrpn(id, 0x4E, spdMap[p.att] ?? 0, 0x07), `ATT ${p.att}`));
-      if ('hold' in p) out.push(wrap(`${pfx}/hold`, buildNrpn(id, 0x4F, spdMap[p.hold] ?? 1, 0x07), `HOLD ${p.hold}`));
-      if ('rel' in p) out.push(wrap(`${pfx}/rel`, buildNrpn(id, 0x51, spdMap[p.rel] ?? 1, 0x07), `REL ${p.rel}`));
+      if ('att' in p) {
+        const aMap = { FAST: 0x780B, MED: 0x7F0D, SLOW: 0x84FE };
+        const v = aMap[p.att] ?? 0x7F0D;
+        out.push(wrap(`${pfx}/att`, buildQuF7(0x45, 0x44, 0x0B, 0x04, stId, 0x00, v), `ATT ${p.att}`, { native51326: true }));
+      }
+      if ('rel' in p) {
+        const rMap = { FAST: 0x76CE, MED: 0x7C50, SLOW: 0x813C };
+        const v = rMap[p.rel] ?? 0x7C50;
+        out.push(wrap(`${pfx}/rel`, buildQuF7(0x45, 0x44, 0x0C, 0x04, stId, 0x00, v), `REL ${p.rel}`, { native51326: true }));
+      }
+      if ('hold' in p) {
+        const hMap = { FAST: 0x81C2, MED: 0x86D8, SLOW: 0x8C42 };
+        const v = hMap[p.hold] ?? 0x86D8;
+        out.push(wrap(`${pfx}/hold`, buildQuF7(0x45, 0x44, 0x0D, 0x04, stId, 0x00, v), `HOLD ${p.hold}`, { native51326: true }));
+      }
       if ('trigger' in p) {
-        let tid = QU_CH.monoBase;
+        let tid = 0;
         const mCh = String(p.trigger || '').match(/^CH(\d+)$/i);
         const mSt = String(p.trigger || '').match(/^ST(\d+)$/i);
         const mBus = String(p.trigger || '').match(/^BUS(\d+)$/i);
-        if (mCh) tid = QU_CH.monoBase + clamp(+mCh[1] - 1, 0, 23);
-        else if (mSt) tid = QU_CH.stBase + clamp(+mSt[1] - 1, 0, 2);
-        else if (mBus) tid = busIdxToMidiId(+mBus[1] - 1);
-        out.push(wrap(`${pfx}/trig`, buildNrpn(id, 0x52, tid & 0x7F, 0x07), `TRIG ${p.trigger}`));
+        if (mCh) tid = clamp(+mCh[1] - 1, 0, 23);
+        else if (mSt) tid = 0x20 + clamp(+mSt[1] - 1, 0, 2);
+        else if (mBus) tid = QU_NATIVE_BUS_IDS[clamp(+mBus[1] - 1, 0, QU_NATIVE_BUS_IDS.length - 1)];
+        out.push(wrap(`${pfx}/trig`, buildQuF7(0x45, 0x44, 0x0E, 0x04, stId, 0x00, tid), `TRIG ${p.trigger}`, { native51326: true }));
       }
       return out;
     },
@@ -545,15 +634,20 @@ function createQu24Driver() {
       return wrap(`ch/${chIdx0 + 1}/name`, buildSysex([0x02, id, ...ascii, 0x00]), clean);
     },
     cmdChInputSource(chIdx0, srcMode) {
-      // 0 = Local XLR, 1 = dSNAKE, 2 = USB (Qu-Drive / USB-B)
-      const id = chIdxToMidiId(chIdx0);
-      const code = srcMode === 'usb' || srcMode === 2 ? 2 : (srcMode === 'dsnake' || srcMode === 1 ? 1 : 0);
-      return wrap(`ch/${chIdx0 + 1}/source`, buildNrpn(id, 0x32, code, 0x07), code === 2 ? 'USB' : (code === 1 ? 'dSNAKE' : 'LOCAL'));
+      // Gerçek Qu-24 Native 51326 Input Source: f7 35 06 06 (USB) + f7 35 06 07 (Local=0 / dSNAKE=1)
+      const stId = chIdxToNativeId(chIdx0);
+      const isUsb = srcMode === 'usb' || srcMode === 2;
+      const isDsnake = srcMode === 'dsnake' || srcMode === 1;
+      const lbl = isUsb ? 'USB' : (isDsnake ? 'dSNAKE' : 'LOCAL');
+      return [
+        wrap(`ch/${chIdx0 + 1}/src/usb`, buildQuF7(0x35, 0x06, 0x06, 0x04, stId, 0x00, isUsb ? 1 : 0), `SRC ${lbl}`, { native51326: true }),
+        wrap(`ch/${chIdx0 + 1}/src/dsnake`, buildQuF7(0x35, 0x06, 0x07, 0x04, stId, 0x00, isDsnake ? 1 : 0), isDsnake ? 'dSNAKE' : 'LOCAL', { native51326: true })
+      ];
     },
     cmdQuGlobalUsbSource(mode) {
-      // 0 = Qu-Drive (ön panel USB disk), 1 = USB-B Streaming (PC / DAW)
+      // Gerçek Qu-24 Native 51326 Global USB Source: f7 35 06 17 00 <0=Qu-Drive | 1=USB-B> 00 00 00
       const isUsbB = mode === 'usbb' || mode === 1;
-      return wrap('qu/global-usb', buildNrpn(0x67, 0x33, isUsbB ? 1 : 0, 0x07), isUsbB ? 'USB-B PC' : 'Qu-Drive');
+      return wrap('qu/global-usb', buildQuF7(0x35, 0x06, 0x17, 0x00, isUsbB ? 1 : 0, 0x00, 0), isUsbB ? 'USB-B PC' : 'Qu-Drive', { native51326: true });
     },
 
     /* ---- Çıkışlar: Main LR, Mix 1-10, Grp 1-4, Matrix 1-4, FX ---- */
@@ -610,26 +704,57 @@ function createQu24Driver() {
       return wrap(`ch/${chIdx0 + 1}/mg/${mgIdx0 + 1}`, buildNrpn(id, 0x5C, on ? 1 : 0, QU_CH.mgBase + clamp(mgIdx0 | 0, 0, 3)), on ? 'ASSIGN' : 'OFF');
     },
 
-    /* ---- Qu-24 100 Sahne Recall (Program Change 0..99) ---- */
+    /* ---- Qu-24 100 Sahne Recall (Gerçek Native 51326: f7 0f 0f 0d + MIDI PC yedeği) ---- */
     cmdSnapshotLoad(idx1) {
-      const ch = getMidiCh();
       const s = clamp((idx1 | 0) - 1, 0, 99);
-      const bytes = new Uint8Array([0xB0 | ch, 0x00, 0x00, 0xC0 | ch, s]);
-      return wrap(`scene/recall/${s + 1}`, bytes, `SCENE ${s + 1}`);
+      return wrap(`scene/recall/${s + 1}`, buildQuF7(0x0F, 0x0F, 0x0D, 0x00, 0x00, 0x00, s), `SCENE ${s + 1}`, { native51326: true });
     },
 
-    /* ---- Qu-24 Çıkış 28-Bant GEQ (LR / MIX 1-10 / GRP 1-4 / MTX 1-4 · NRPN 0x70 / 0x71) ---- */
+    /* ---- Qu-24 Gerçek Çıkış 28-Bant GEQ (Native 51326: f7 0d 0e 07 IN/OUT · f7 0d 0e 06 Bant 0..27) ---- */
     cmdOutGeqOn(kind, idx0, on) {
-      const id = kind === 'main' ? QU_CH.lr : busIdxToMidiId(idx0);
+      const stId = outToNativeId(kind, idx0);
       const lbl = kind === 'main' ? 'lr' : `mix/${idx0 + 1}`;
-      return wrap(`${lbl}/geq28/on`, buildNrpn(id, 0x71, on ? 1 : 0, 0x07), on ? 'GEQ28 IN' : 'GEQ28 OUT');
+      return wrap(`${lbl}/geq28/on`, buildQuF7(0x0D, 0x0E, 0x07, 0x04, stId, 0x00, on ? 1 : 0), on ? 'GEQ28 IN' : 'GEQ28 OUT', { native51326: true });
     },
     cmdOutGeqBand(kind, idx0, bandIdx0, db) {
-      const id = kind === 'main' ? QU_CH.lr : busIdxToMidiId(idx0);
+      const stId = outToNativeId(kind, idx0);
       const b = clamp(bandIdx0 | 0, 0, 27);
-      const v = clamp(Math.round(((clamp(db, -12, 12) + 12) / 24) * 127), 0, 127);
       const lbl = kind === 'main' ? 'lr' : `mix/${idx0 + 1}`;
-      return wrap(`${lbl}/geq28/b${b + 1}`, buildNrpn(id, 0x70, v, b), `B${b + 1} ${db > 0 ? '+' : ''}${db.toFixed(1)} dB`);
+      return wrap(`${lbl}/geq28/b${b + 1}`, buildQuF7(0x0D, 0x0E, 0x06, 0x04, stId, b, geqDbToQu16(db)), `B${b + 1} ${db > 0 ? '+' : ''}${db.toFixed(1)} dB`, { native51326: true });
+    },
+
+    /* ---- Qu-24 AFS Feedback Avcısı -> Gerçek 28-Bant Çıkış GEQ'ya Notch Yazımı ---- */
+    cmdLrEq(on, filters, kind = 'main', idx0 = 0) {
+      const cmds = [this.cmdOutGeqOn(kind, idx0, !!on)];
+      if (Array.isArray(filters)) {
+        const usedBands = Object.create(null);
+        filters.forEach(flt => {
+          if (!flt || !flt.hz) return;
+          const b = clamp(Math.round(Math.log2(clamp(flt.hz, 31.5, 16000) / 31.5) * 3), 0, 27);
+          const db = flt.active ? clamp(flt.gain || -6, -12, 0) : 0;
+          if (usedBands[b] === undefined || db < usedBands[b]) usedBands[b] = db;
+        });
+        Object.keys(usedBands).forEach(bk => {
+          cmds.push(this.cmdOutGeqBand(kind, idx0, +bk, usedBands[bk]));
+        });
+      }
+      return cmds;
+    },
+
+    /* ---- Qu-24 Gerçek FX 1-4 Parametre & Mix/Insert Yönlendirme (Native 51326) ---- */
+    cmdFxParam(slotIdx0, parIdx, norm) {
+      const slot = clamp(slotIdx0 | 0, 0, 3);
+      const pId = clamp(parIdx | 0, 0, 23);
+      // 0..1 normalize değeri Qu-24 16-bit parametre aralığına (0x8000..0xA000) haritala
+      const raw = clamp(Math.round(0x8000 + clamp(Number(norm) || 0, 0, 1) * 0x2000), 0x7000, 0xB000);
+      return wrap(`fx/${slot + 1}/par/${pId}`, buildQuF7(0x1B, 0x1A, 0x06, 0x00, slot, pId, raw), `FX${slot + 1} P${pId}`, { native51326: true });
+    },
+    cmdFxInsertMode(slotIdx0, isIns, targetId) {
+      const slot = clamp(slotIdx0 | 0, 0, 3);
+      // mode: 1 = Mix->Return (SEND), 2 = Insert
+      const mode = isIns ? 0x02 : 0x01;
+      const dest = typeof targetId === 'number' ? (targetId & 0xFF) : (isIns ? QU_NATIVE_LR_ID : slot);
+      return wrap(`fx/${slot + 1}/route`, buildQuF7(0x20, 0x1A, 0x08, 0x00, slot, mode, dest), isIns ? 'INSERT' : 'MIX->RET', { native51326: true });
     },
 
     /* ---- Qu-Drive 18-Kanallı Multitrack / Stereo Kayıt & Oynatma (MMC) ---- */
@@ -658,8 +783,16 @@ function createQu24Driver() {
         hexToU8('7f04240013000000ffffffffffff9f0f0000000000000000000000000000000000e003c0ffffff7f'),
         // 4. 31-Bant RTA + Çıkış + 16-CH AMM metre abonelik maskesi (7f 24 + 7f 28)
         hexToU8('7f04240015000000fac1230604000028d1041c000000000000000000000000000000000000000000'),
-        // 5. 100 Sahne adı sorgusu (7f 16 ...)
-        hexToU8('7f0402000600')
+        // 5. Canlı durum & 25.8KB tam miks bloğu (0x06) + canlı f7 bildirim aboneliği (0200!)
+        hexToU8('7f0402000d00'),
+        hexToU8('7f0402000200'),
+        hexToU8('7f0402000f00'),
+        hexToU8('7f0402000700'),
+        // 6. 100 Sahne adı (0x16) + Fabrika Kanal (0x1b) + Fabrika FX (0x1a) + User Kanal Kütüphanesi (0x18)
+        hexToU8('7f0402000600'),
+        hexToU8('7f0404001b640000'),
+        hexToU8('7f0404001a640000'),
+        hexToU8('7f04040019640000')
       ];
     },
 
@@ -688,6 +821,128 @@ function createQu24Driver() {
       return wrap(`amm/ch/${ch + 1}/prio`, bytes, `PRIO ${db > 0 ? '+' : ''}${db.toFixed(1)} dB`, { native51326: true });
     },
 
+    parseNativeStateDump(blk, S, G) {
+      // Gerçek Qu-24 25,888-byte canlı miks durumu (7f 06 20 65) çözücüsü
+      if (!blk || blk.length < 11900 || !S || !G) return false;
+      let changed = false;
+
+      if (!S.qu24) S.qu24 = {};
+      const scnName = readAscii(blk, 12, 32);
+      if (scnName) { S.qu24.activeSceneName = scnName; changed = true; }
+
+      // Section 1: 60 şerit × 192 byte (offset 48)
+      const s1 = 48;
+      const applyStrip = (stripIdx, targetObj, kind, uiIdx) => {
+        const off = s1 + stripIdx * 192;
+        if (off + 192 > blk.length) return;
+        const nm = readAscii(blk, off + 156, 12);
+        const fdrRaw = blk[off + 126] | (blk[off + 127] << 8);
+        const fdrDb = qu16ToDb(fdrRaw);
+        const gainRaw = blk[off + 128] | (blk[off + 129] << 8);
+        const peqOn = !!blk[off + 26];
+
+        if (kind === 'ch' && targetObj) {
+          if (nm) targetObj.name = nm;
+          targetObj.db = fdrDb;
+          if (gainRaw >= 0x7000 && gainRaw <= 0xC000) {
+            targetObj.gain = clamp(+((gainRaw - 0x8000) / 256).toFixed(1), -15, 60);
+          }
+          if (targetObj.eq) targetObj.eq.on = peqOn;
+          changed = true;
+        } else if (kind === 'bus') {
+          if (targetObj && nm) targetObj.name = nm;
+          if (Array.isArray(G.busDb)) G.busDb[uiIdx] = fdrDb;
+          if (targetObj && targetObj.eq) targetObj.eq.on = peqOn;
+          if (targetObj && NG.ensureGeq28) {
+            const g28 = NG.ensureGeq28(targetObj);
+            for (let b = 0; b < 28; b++) {
+              g28.bands[b] = qu16ToGeqDb(blk[off + 54 + b * 2] | (blk[off + 55 + b * 2] << 8));
+            }
+          }
+          changed = true;
+        } else if (kind === 'main') {
+          G.mdb = fdrDb;
+          if (targetObj && targetObj.eq) targetObj.eq.on = peqOn;
+          if (targetObj && NG.ensureGeq28) {
+            const g28 = NG.ensureGeq28(targetObj);
+            for (let b = 0; b < 28; b++) {
+              g28.bands[b] = qu16ToGeqDb(blk[off + 54 + b * 2] | (blk[off + 55 + b * 2] << 8));
+            }
+          }
+          changed = true;
+        } else if (kind === 'fxret') {
+          if (Array.isArray(G.fxDb)) G.fxDb[uiIdx] = fdrDb;
+          changed = true;
+        } else if (kind === 'fxsend') {
+          if (Array.isArray(G.fxSendDb)) G.fxSendDb[uiIdx] = fdrDb;
+          changed = true;
+        }
+      };
+
+      // Mono CH 1..24 + ST 1..3
+      if (Array.isArray(S.ch)) {
+        for (let i = 0; i < Math.min(24, S.ch.length); i++) applyStrip(i, S.ch[i], 'ch', i);
+        for (let s = 0; s < 3; s++) if (S.ch[24 + s]) applyStrip(0x20 + s, S.ch[24 + s], 'ch', 24 + s);
+      }
+      // MIX 1..10, GRP 1..4, MTX 1..4
+      if (Array.isArray(S.buses)) {
+        for (let b = 0; b < Math.min(QU_NATIVE_BUS_IDS.length, S.buses.length); b++) {
+          applyStrip(QU_NATIVE_BUS_IDS[b], S.buses[b], 'bus', b);
+        }
+      }
+      // Main LR (idx 46 = 0x2e)
+      applyStrip(QU_NATIVE_LR_ID, S.mainLr, 'main', 0);
+      // FX 1..4 Return (35..38) & Send (55..58)
+      for (let f = 0; f < 4; f++) {
+        applyStrip(0x23 + f, null, 'fxret', f);
+        applyStrip(0x37 + f, null, 'fxsend', f);
+      }
+
+      // Section 2 (offset 11572, 4 × 74 byte): Yüklü FX 1..4 adları & motorları
+      const s2 = 11572;
+      if (s2 + 4 * 74 <= blk.length && Array.isArray(S.fxRack)) {
+        for (let f = 0; f < 4; f++) {
+          const fOff = s2 + f * 74;
+          const fxName = readAscii(blk, fOff + 2, 20);
+          if (fxName && S.fxRack[f]) {
+            S.fxRack[f].quHwName = fxName;
+            S.fxRack[f].name = fxName;
+            changed = true;
+          }
+        }
+      }
+
+      // Section 3 (offset 11872, 60 × 160 byte): CH -> MIX 1-10 & FX 1-4 Sends matrisi
+      const s3 = 11872;
+      if (s3 + 35 * 160 <= blk.length && Array.isArray(S.ch)) {
+        for (let i = 0; i < Math.min(27, S.ch.length); i++) {
+          const ch = S.ch[i];
+          if (!ch || !ch.sends) continue;
+          const stIdx = chIdxToNativeId(i);
+          const rOff = s3 + stIdx * 160;
+          if (Array.isArray(ch.sends.bus)) {
+            for (let b = 0; b < Math.min(7, ch.sends.bus.length); b++) {
+              const lvl = blk[rOff + b * 8] | (blk[rOff + b * 8 + 1] << 8);
+              const on = !!blk[rOff + b * 8 + 5];
+              ch.sends.bus[b].db = qu16ToDb(lvl);
+              ch.sends.bus[b].on = on;
+            }
+          }
+          if (Array.isArray(ch.sends.fx)) {
+            for (let f = 0; f < Math.min(4, ch.sends.fx.length); f++) {
+              const slot = 16 + f;
+              const lvl = blk[rOff + slot * 8] | (blk[rOff + slot * 8 + 1] << 8);
+              const on = !!blk[rOff + slot * 8 + 5];
+              ch.sends.fx[f].db = qu16ToDb(lvl);
+              ch.sends.fx[f].on = on;
+            }
+          }
+        }
+      }
+
+      return changed;
+    },
+
     parseNativeTcp(u8, S, G) {
       const out = { changed: false, quUdpPort: 0, firmware: '', events: [] };
       if (!u8 || !u8.length) return out;
@@ -704,11 +959,11 @@ function createQu24Driver() {
 
         // A) Sistem / Yanıt Çerçevesi: 7F <cmd> <len_lo> <len_hi> <payload[len]>
         if (b0 === 0x7F) {
-          if (pos + 4 > buf.length) break; // başlık eksik, sonraki paketi bekle
+          if (pos + 4 > buf.length) break;
           const cmd = buf[pos + 1];
           const plen = buf[pos + 2] | (buf[pos + 3] << 8);
-          if (plen > 40000) { pos++; continue; } // senkron dışıysa bir byte kay
-          if (pos + 4 + plen > buf.length) break; // payload henüz tamamlanmadı
+          if (plen > 40000) { pos++; continue; }
+          if (pos + 4 + plen > buf.length) break;
 
           const pStart = pos + 4;
           if (cmd === 0x00 && plen >= 2) {
@@ -721,65 +976,197 @@ function createQu24Driver() {
               out.firmware = `v${major}.${String(minor).padStart(2, '0')}`;
               out.events.push(`FW=${out.firmware}`);
             }
-          } else if (cmd === 0x16 && plen >= 42 && S && Array.isArray(S.hwSnapshots)) {
-            // 100 Qu-24 Sahne Adı: 2 byte başlık + 40 byte'lık kayıtlar
+          } else if (cmd === 0x06 && plen >= 12000 && S && G) {
+            // 25.8 KB Tam Miks Durumu (açılış & Scene Recall sonrası anında tam senkron!)
+            const blk = buf.subarray(pStart, pStart + plen);
+            if (this.parseNativeStateDump(blk, S, G)) {
+              out.changed = true;
+              out.events.push(`SYNC_06="${(S.qu24 && S.qu24.activeSceneName) || 'OK'}"`);
+            }
+          } else if (cmd === 0x07 && plen >= 24 && S) {
+            // Canlı Library / FX Recall sonrası güncelleme (0x06=FX 76B, 0x05=CH 194B)
+            const subKind = buf[pStart];
+            if (subKind === 0x06 && plen >= 74 && Array.isArray(S.fxRack)) {
+              const fxName = readAscii(buf, pStart + 4, 20);
+              if (fxName && S.fxRack[0]) {
+                S.fxRack[0].quHwName = fxName;
+                S.fxRack[0].name = fxName;
+                out.changed = true;
+                out.events.push(`FX_LOAD="${fxName}"`);
+              }
+            }
+          } else if (cmd === 0x16 && plen >= 42 && S) {
+            // 100 Qu-24 Sahne Adı: 2 byte başlık + 40 byte'lık kayıtlar -> S.hwSnapState.names[0..99]
+            if (!S.hwSnapState) S.hwSnapState = { index: 1, names: Array.from({ length: 100 }, () => '') };
+            if (!Array.isArray(S.hwSnapState.names)) S.hwSnapState.names = Array.from({ length: 100 }, () => '');
+            while (S.hwSnapState.names.length < 100) S.hwSnapState.names.push('');
             let off = pStart + 2;
             const end = pStart + plen;
             let loaded = 0;
             while (off + 40 <= end) {
               const idx = buf[off] | (buf[off + 1] << 8);
               const active = buf[off + 2] | (buf[off + 3] << 8);
-              if (idx >= 0 && idx < S.hwSnapshots.length && active) {
-                let nm = '';
-                for (let k = 8; k < 40; k++) {
-                  const chCode = buf[off + k];
-                  if (chCode === 0) break;
-                  if (chCode >= 32 && chCode < 127) nm += String.fromCharCode(chCode);
-                }
-                if (nm.trim()) {
-                  S.hwSnapshots[idx].name = nm.trim();
-                  loaded++;
-                }
+              if (idx >= 0 && idx < 100) {
+                const nm = active ? readAscii(buf, off + 8, 32) : '';
+                if (nm) { S.hwSnapState.names[idx] = nm; loaded++; }
               }
               off += 40;
             }
-            if (loaded > 0) {
-              out.changed = true;
-              out.events.push(`SCENES=${loaded}`);
+            if (loaded > 0) { out.changed = true; out.events.push(`SCENES=${loaded}`); }
+          } else if (cmd === 0x1A && plen >= 24 && S) {
+            // Qu-24 Fabrika FX Kütüphanesi (2 byte başlık + 22 byte'lık kayıtlar)
+            const list = [];
+            for (let off = pStart + 2; off + 22 <= pStart + plen; off += 22) {
+              const idx = buf[off] | (buf[off + 1] << 8);
+              const eng = buf[off + 2];
+              const name = readAscii(buf, off + 3, 19);
+              if (name) list.push({ idx, eng, name });
+            }
+            if (list.length) {
+              if (!S.qu24) S.qu24 = {};
+              S.qu24.hwFxLib = list;
+              out.events.push(`FX_LIB=${list.length}`);
+            }
+          } else if ((cmd === 0x18 || cmd === 0x1B) && plen >= 22 && S) {
+            // Qu-24 User (0x18) veya Factory (0x1B) Kanal Kütüphanesi (2 byte başlık + 20 byte kayıtlar)
+            const list = [];
+            for (let off = pStart + 2; off + 20 <= pStart + plen; off += 20) {
+              const idx = buf[off] | (buf[off + 1] << 8);
+              const cat = buf[off + 2];
+              const name = readAscii(buf, off + 3, 17);
+              if (name) list.push({ idx, cat, name });
+            }
+            if (list.length) {
+              if (!S.qu24) S.qu24 = {};
+              if (cmd === 0x18) S.qu24.hwUserPresets = list;
+              else S.qu24.hwFactoryLib = list;
+              out.events.push(`${cmd === 0x18 ? 'USER_LIB' : 'FACT_LIB'}=${list.length}`);
             }
           }
           pos += 4 + plen;
           continue;
         }
 
-        // B) Canlı Kontrol Çerçevesi (9 byte): F7 <b1> <b2> <subcmd> 00 <ch> FF <v_lo> <v_hi>
+        // B) Canlı Kontrol Çerçevesi (9 byte): F7 <b1> <b2> <b3> <b4> <ch> <sub> <vLo> <vHi>
         if (b0 === 0xF7) {
           if (pos + 9 > buf.length) break;
-          if (buf[pos + 1] === 0x4B && buf[pos + 2] === 0x4A) {
-            const sub = buf[pos + 3];
-            const ch = buf[pos + 5];
-            const vLo = buf[pos + 7];
-            const vHi = buf[pos + 8];
-            if (sub === 0x06 && S) {
-              // Global AMM ON/OFF
+          const b1 = buf[pos + 1], b2 = buf[pos + 2], b3 = buf[pos + 3];
+          const ch = buf[pos + 5], sub = buf[pos + 6];
+          const vLo = buf[pos + 7], vHi = buf[pos + 8];
+          const u16 = vLo | (vHi << 8);
+
+          if (b1 === 0x4B && b2 === 0x4A) {
+            // 16-CH AMM (Global ON/OFF, CH IN/OUT, Priority ±15 dB)
+            if (b3 === 0x06 && S) {
               const on = !!vLo;
               if (!S.automix) S.automix = { xOn: on, yOn: true, on, bank: 0 };
-              S.automix.xOn = on;
-              S.automix.on = on;
-              out.changed = true;
-              out.events.push(`AMM=${on ? 'ON' : 'OFF'}`);
-            } else if (sub === 0x08 && ch < 16 && S && S.ch && S.ch[ch]) {
-              // Kanal AMM IN/OUT
+              S.automix.xOn = on; S.automix.on = on;
+              out.changed = true; out.events.push(`AMM=${on ? 'ON' : 'OFF'}`);
+            } else if (b3 === 0x08 && ch < 16 && S && S.ch && S.ch[ch]) {
               S.ch[ch].amix = vLo ? 'X' : '';
-              out.changed = true;
-              out.events.push(`AMM CH${ch + 1}=${vLo ? 'IN' : 'OUT'}`);
-            } else if (sub === 0x0C && ch < 16 && S && S.ch && S.ch[ch]) {
-              // Kanal AMM Priority (-15..+15 dB)
-              const raw = vLo | (vHi << 8);
-              const db = clamp(Math.round(((raw - 0x8000) / 164.2) * 2) / 2, -15, 15);
+              out.changed = true; out.events.push(`AMM CH${ch + 1}=${vLo ? 'IN' : 'OUT'}`);
+            } else if (b3 === 0x0C && ch < 16 && S && S.ch && S.ch[ch]) {
+              const db = clamp(Math.round(((u16 - 0x8000) / 164.2) * 2) / 2, -15, 15);
               S.ch[ch].amixW = db;
+              out.changed = true; out.events.push(`AMM CH${ch + 1} PRIO=${db > 0 ? '+' : ''}${db.toFixed(1)}dB`);
+            }
+          } else if (b1 === 0x03 && b2 === 0x04 && S && G) {
+            // Fader (07), Mute (06), Send (0a), DCA Fader (18)
+            const chI = nativeIdToChIdx(ch);
+            if (b3 === 0x07) {
+              const db = qu16ToDb(u16);
+              if (chI >= 0 && S.ch[chI]) { S.ch[chI].db = db; out.changed = true; }
+              else if (ch === QU_NATIVE_LR_ID) { G.mdb = db; out.changed = true; }
+              else {
+                const bi = nativeIdToBusIdx(ch);
+                if (bi >= 0 && G.busDb) { G.busDb[bi] = db; out.changed = true; }
+              }
+            } else if (b3 === 0x06) {
+              const muted = !!vLo;
+              if (chI >= 0 && S.ch[chI]) { S.ch[chI].mute = muted; out.changed = true; }
+              else if (ch === QU_NATIVE_LR_ID) { G.mmute = muted; out.changed = true; }
+              else {
+                const bi = nativeIdToBusIdx(ch);
+                if (bi >= 0 && G.busMute) { G.busMute[bi] = muted; out.changed = true; }
+              }
+            } else if (b3 === 0x0A && chI >= 0 && S.ch[chI] && S.ch[chI].sends) {
+              const db = qu16ToDb(u16);
+              if (sub < 7 && S.ch[chI].sends.bus && S.ch[chI].sends.bus[sub]) {
+                S.ch[chI].sends.bus[sub].db = db; out.changed = true;
+              }
+            } else if (b3 === 0x18 && ch >= 0xCD && ch <= 0xD0 && G.dcaDb) {
+              G.dcaDb[ch - 0xCD] = qu16ToDb(u16); out.changed = true;
+            }
+          } else if (b1 === 0x0D && b2 === 0x0E && S) {
+            // Gerçek 28-Bant Çıkış GEQ (07=IN/OUT, 06=Band 0..27)
+            const bi = nativeIdToBusIdx(ch);
+            const tgt = ch === QU_NATIVE_LR_ID ? S.mainLr : (bi >= 0 && S.buses ? S.buses[bi] : null);
+            if (tgt && NG.ensureGeq28) {
+              const g28 = NG.ensureGeq28(tgt);
+              if (b3 === 0x07) { g28.on = !!vLo; out.changed = true; out.events.push(`GEQ28=${vLo ? 'IN' : 'OUT'}`); }
+              else if (b3 === 0x06 && sub < 28) { g28.bands[sub] = qu16ToGeqDb(u16); out.changed = true; }
+            }
+          } else if (b1 === 0x0C && b2 === 0x06 && S) {
+            // Preamp Gain (08), +48V (0e), Phase (11), Delay IN (14) / ms (15)
+            const chI = nativeIdToChIdx(ch);
+            if (chI >= 0 && S.ch && S.ch[chI]) {
+              if (b3 === 0x08) { S.ch[chI].gain = clamp(+((u16 - 0x8000) / 256).toFixed(1), -15, 60); out.changed = true; }
+              else if (b3 === 0x0E) { S.ch[chI].v48 = !!vLo; out.changed = true; }
+              else if (b3 === 0x11) { S.ch[chI].phase = !!vLo; out.changed = true; }
+              else if (b3 === 0x14) { S.ch[chI].dlyOn = !!vLo; out.changed = true; }
+              else if (b3 === 0x15) { S.ch[chI].dlyMs = clamp(+(u16 / 48).toFixed(1), 0, 85); out.changed = true; }
+            }
+          } else if (b1 === 0x35 && b2 === 0x06 && S) {
+            // Input Source: 06=USB, 07=dSNAKE, 17=Global USB (0=Qu-Drive, 1=USB-B)
+            const chI = nativeIdToChIdx(ch);
+            if (b3 === 0x06 && chI >= 0 && S.ch && S.ch[chI]) {
+              S.ch[chI].quSrc = vLo ? 'usb' : (S.ch[chI].quSrc === 'dsnake' ? 'dsnake' : 'local');
+              S.ch[chI].src = vLo ? 'USB B' : 'LOCAL';
               out.changed = true;
-              out.events.push(`AMM CH${ch + 1} PRIO=${db > 0 ? '+' : ''}${db.toFixed(1)}dB`);
+            } else if (b3 === 0x07 && chI >= 0 && S.ch && S.ch[chI]) {
+              if (S.ch[chI].quSrc !== 'usb') S.ch[chI].quSrc = vLo ? 'dsnake' : 'local';
+              out.changed = true;
+            } else if (b3 === 0x17) {
+              if (!S.qu24) S.qu24 = {};
+              S.qu24.globalUsb = ch ? 'usbb' : 'qudrive';
+              out.changed = true;
+            }
+          } else if (b1 === 0x02 && S) {
+            // HPF ON (06/0d), PEQ ON (05/14), Gate ON (07/06), Comp ON (08/06)
+            const chI = nativeIdToChIdx(ch);
+            if (chI >= 0 && S.ch && S.ch[chI]) {
+              if (b2 === 0x06 && b3 === 0x0D) { S.ch[chI].lc = !!vLo; out.changed = true; }
+              else if (b2 === 0x05 && b3 === 0x14 && S.ch[chI].eq) { S.ch[chI].eq.on = !!vLo; out.changed = true; }
+              else if (b2 === 0x07 && b3 === 0x06 && S.ch[chI].gate) { S.ch[chI].gate.on = !!vLo; out.changed = true; }
+              else if (b2 === 0x08 && b3 === 0x06 && S.ch[chI].comp) { S.ch[chI].comp.on = !!vLo; out.changed = true; }
+            }
+          } else if (b1 === 0x0B && b2 === 0x08 && b3 === 0x07 && S) {
+            // 4-Tip Compressor (0=PEAK, 1=RMS, 2=OPTO, 3=PUNCH)
+            const types = ['PEAK', 'RMS', 'OPTO', 'PUNCH'];
+            const chI = nativeIdToChIdx(ch);
+            if (chI >= 0 && S.ch && S.ch[chI] && S.ch[chI].comp) {
+              S.ch[chI].comp.quType = types[vLo] || 'PEAK';
+              out.changed = true;
+            }
+          } else if (b1 === 0x0C && b2 === 0x47 && b3 === 0x06 && S) {
+            // Ducker IN/OUT
+            const chI = nativeIdToChIdx(ch);
+            if (chI >= 0 && S.ch && S.ch[chI] && S.ch[chI].ducker) {
+              S.ch[chI].ducker.on = !!vLo;
+              out.changed = true;
+              out.events.push(`DUCKER CH${chI + 1}=${vLo ? 'IN' : 'OUT'}`);
+            }
+          } else if (b1 === 0x45 && b2 === 0x44 && S) {
+            // Ducker Trigger (0e) & Mode/Gang (08)
+            const chI = nativeIdToChIdx(ch);
+            if (chI >= 0 && S.ch && S.ch[chI] && S.ch[chI].ducker) {
+              if (b3 === 0x08) { S.ch[chI].ducker.gang = !!vLo; out.changed = true; }
+              else if (b3 === 0x0E) {
+                const tCh = nativeIdToChIdx(vLo);
+                if (tCh >= 0 && tCh < 24) S.ch[chI].ducker.trigger = `CH${tCh + 1}`;
+                else if (tCh >= 24) S.ch[chI].ducker.trigger = `ST${tCh - 23}`;
+                out.changed = true;
+              }
             }
           }
           pos += 9;

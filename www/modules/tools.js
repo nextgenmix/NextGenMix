@@ -344,10 +344,60 @@
     }
   }
 
-  /* ---------------- AFS 6-Bant Notch -> XR18 Main LR / BUS 1–6 EQ Yazımı ---------------- */
+  /* ---------------- Aktif Mikser Meta (Qu-24 / X32 / XR18 dinamik başlık & çıkışlar) ---------------- */
+  function getToolsMixerMeta() {
+    const m = (S && (S.mixer === "qu24" || S.mixer === "x32")) ? S.mixer : "xr18";
+    if (m === "qu24") {
+      return {
+        id: "qu24", lbl: "Qu-24", rtaSrc: "Qu-24 31-Bant RTA", afsDestKind: "28-BANT GEQ", hasHwOsc: false,
+        vscTitle: "🎛 24-CH + ST VIRTUAL SOUNDCHECK (Qu-24)",
+        vscDesc: "Qu-Drive / USB-B çok kanallı kayıttan sahne öncesi soundcheck için tüm 27 girişi tek tıkla çevirin (çift dokunuş güvenlikli):",
+        vscUsbSub: "CH1–24 + ST1–3 → USB", vscAnaSub: "CH1–24 + ST1–3 → LOCAL",
+        afsTargets: [
+          { key: "main", lbl: "MAIN LR" },
+          { key: "bus:0", lbl: "MIX 1" }, { key: "bus:1", lbl: "MIX 2" }, { key: "bus:2", lbl: "MIX 3" },
+          { key: "bus:3", lbl: "MIX 4" }, { key: "bus:4", lbl: "MIX 5-6" }, { key: "bus:5", lbl: "MIX 7-8" }, { key: "bus:6", lbl: "MIX 9-10" }
+        ],
+        dests: ["MAIN LR", "MIX 1", "MIX 2", "MIX 3", "MIX 4", "MIX 5-6", "MIX 7-8", "MIX 9-10"]
+      };
+    }
+    if (m === "x32") {
+      return {
+        id: "x32", lbl: "X32", rtaSrc: "X32 /meters/14 RTA", afsDestKind: "6-BANT PEQ", hasHwOsc: true,
+        vscTitle: "🎛 32-CH VIRTUAL SOUNDCHECK (X32)",
+        vscDesc: "X-USB / X-LIVE kartındaki çok kanallı kayıttan sahne öncesi soundcheck için tüm girişleri tek tıkla çevirin (çift dokunuş güvenlikli):",
+        vscUsbSub: "CH1–32 → CARD / USB", vscAnaSub: "CH1–32 → LOCAL / AES50",
+        afsTargets: [
+          { key: "main", lbl: "MAIN LR" },
+          { key: "bus:0", lbl: "BUS 1" }, { key: "bus:1", lbl: "BUS 2" }, { key: "bus:2", lbl: "BUS 3" },
+          { key: "bus:3", lbl: "BUS 4" }, { key: "bus:4", lbl: "BUS 5" }, { key: "bus:5", lbl: "BUS 6" }
+        ],
+        dests: ["MAIN LR", "BUS 1", "BUS 2", "BUS 3", "BUS 4", "BUS 5", "BUS 6"]
+      };
+    }
+    return {
+      id: "xr18", lbl: "XR18", rtaSrc: "XR18 /meters/4", afsDestKind: "PEQ", hasHwOsc: true,
+      vscTitle: "🎛 18-CH VIRTUAL SOUNDCHECK (XR18)",
+      vscDesc: "XR18 USB-B'ye bağlı bilgisayardaki 18 kanallı kayıttan sahne öncesi soundcheck yapmak için tüm girişleri tek tıkla çevirin (çift dokunuş güvenlikli):",
+      vscUsbSub: "16 CH + AUX IN → USB 1–18", vscAnaSub: "16 CH → XLR · AUX → LINE 17/18",
+      afsTargets: [
+        { key: "main", lbl: "MAIN LR" },
+        { key: "bus:0", lbl: "BUS 1" }, { key: "bus:1", lbl: "BUS 2" }, { key: "bus:2", lbl: "BUS 3" },
+        { key: "bus:3", lbl: "BUS 4" }, { key: "bus:4", lbl: "BUS 5" }, { key: "bus:5", lbl: "BUS 6" }
+      ],
+      dests: ["MAIN LR", "BUS 1", "BUS 2", "BUS 3", "BUS 4", "BUS 5", "BUS 6"]
+    };
+  }
+
+  /* ---------------- AFS 6-Bant Notch -> Main LR / BUS / Qu-24 28-Bant GEQ Yazımı ---------------- */
   function parseAfsTarget() {
+    const tm = getToolsMixerMeta();
     const tgt = T.feedback.target || "main";
-    if (tgt.startsWith("bus:")) return { kind: "bus", idx: clamp(+tgt.slice(4), 0, 5), label: "BUS " + (+tgt.slice(4) + 1) };
+    const found = tm.afsTargets.find(x => x.key === tgt);
+    if (tgt.startsWith("bus:")) {
+      const idx = clamp(+tgt.slice(4), 0, Math.max(5, tm.afsTargets.length - 2));
+      return { kind: "bus", idx, label: found ? found.lbl : ("BUS " + (idx + 1)) };
+    }
     return { kind: "main", idx: 0, label: "MAIN LR" };
   }
 
@@ -355,7 +405,15 @@
     const fb = T.feedback;
     const pt = parseAfsTarget();
     const dstObj = pt.kind === "bus" ? (S.buses && S.buses[pt.idx]) : S.mainLr;
-    if (dstObj && dstObj.eq && Array.isArray(dstObj.eq.bands)) {
+    if (S && S.mixer === "qu24" && dstObj && NG.ensureGeq28) {
+      const g28 = NG.ensureGeq28(dstObj);
+      g28.on = fb.enabled;
+      fb.filters.forEach(f => {
+        if (!f || !f.hz) return;
+        const b = clamp(Math.round(Math.log2(clamp(f.hz, 31.5, 16000) / 31.5) * 3), 0, 27);
+        if (f.active) g28.bands[b] = clamp(f.gain || -6, -12, 0);
+      });
+    } else if (dstObj && dstObj.eq && Array.isArray(dstObj.eq.bands)) {
       dstObj.eq.on = fb.enabled;
       fb.filters.forEach((f, i) => {
         if (dstObj.eq.bands[i] && f.active && f.hz > 0) {
@@ -426,20 +484,17 @@
   function renderRtaAfsView() {
     const rta = T.rta;
     const fb = T.feedback;
+    const tm = getToolsMixerMeta();
     const pt = parseAfsTarget();
     const activeCount = fb.filters.filter(f => f.active).length;
     const selF = fb.filters.find(f => f.id === fb.selectedSlot) || fb.filters[0];
-    const afsTargets = [
-      { key: "main", lbl: "MAIN LR" },
-      { key: "bus:0", lbl: "BUS 1" }, { key: "bus:1", lbl: "BUS 2" }, { key: "bus:2", lbl: "BUS 3" },
-      { key: "bus:3", lbl: "BUS 4" }, { key: "bus:4", lbl: "BUS 5" }, { key: "bus:5", lbl: "BUS 6" }
-    ];
+    const afsTargets = tm.afsTargets;
 
     return `
       <div class="tl-rta-shell">
         <div class="tl-card tl-rta-card">
           <div class="tl-ch">
-            <div class="tl-ctitle">📊 CANLI RTA SPEKTRUM &amp; FEEDBACK AVCISI (XR18 /meters/4)</div>
+            <div class="tl-ctitle">📊 CANLI RTA SPEKTRUM &amp; FEEDBACK AVCISI (${tm.rtaSrc})</div>
             <div class="tl-rta-tools">
               <span class="tl-peak-pill" id="tlRtaPeakPill">PEAK: ${fmtHz(rta.lastPeakHz)} (${rta.lastPeakDb.toFixed(1)} dB)</span>
               <button type="button" class="tl-mini-btn ${rta.speed === "FAST" ? "on" : ""}" data-tlact="rta-speed" data-val="FAST">FAST</button>
@@ -459,7 +514,7 @@
 
         <div class="tl-card tl-afs-card">
           <div class="tl-ch">
-            <div class="tl-ctitle">🎯 6-BANT AFS NOTCH → <b>${pt.label}</b> PEQ</div>
+            <div class="tl-ctitle">🎯 6-BANT AFS NOTCH → <b>${pt.label}</b> ${tm.afsDestKind}</div>
             <div class="tl-afs-right">
               <span class="tl-badge ${fb.enabled ? "am" : ""}">${activeCount}/6 AKTİF</span>
               <button type="button" class="tl-mini-btn on-cy" data-tlact="fb-cut-peak">⚡ ÖTEN FREKANSI KES</button>
@@ -504,11 +559,14 @@
   /* ---------------- 2) SIG GEN (GERÇEK XR18 OSİLATÖR + LOG FREKANS + CANLI DALGA) ---------------- */
   function renderSigGenView() {
     const sg = T.siggen;
+    const tm = getToolsMixerMeta();
+    if (!tm.hasHwOsc && sg.outMode === "XR18") sg.outMode = "LOCAL";
     const freqStr = sg.wave === "PINK" || sg.wave === "WHITE"
       ? `${sg.wave} NOISE`
       : (sg.wave === "SWEEP" ? `SWEEP · ${fmtHz(sg.freqHz)}` : fmtHz(sg.freqHz));
     const logPos = hzToLogPos(sg.freqHz);
-    const dests = ["MAIN LR", "BUS 1", "BUS 2", "BUS 3", "BUS 4", "BUS 5", "BUS 6"];
+    const dests = tm.dests;
+    if (!dests.includes(sg.target)) sg.target = "MAIN LR";
 
     const presets = [
       { name: "LINE CHECK · 1 kHz",   desc: "Sinyal yolu & kazanç doğrulama",       wave: "SINE",  hz: 1000,  db: -18, badge: "1 kHz" },
@@ -522,7 +580,7 @@
       <div class="tl-sg-stage">
         <div class="tl-sg-metal" id="tlSigGenCard">
           <div class="tl-ch">
-            <span class="tl-sg-plate">SG-48 · XR18 OSİLATÖR (/config/osc) &amp; SİNYAL JENERATÖRÜ</span>
+            <span class="tl-sg-plate">SG-48 · ${tm.lbl} OSİLATÖR &amp; SİNYAL JENERATÖRÜ</span>
             <button type="button" class="tl-metal-pwr ${sg.on ? "on" : ""}" data-tlact="sg-toggle"><i></i>${sg.on ? "OUTPUT ACTIVE" : "OUTPUT MUTED"}</button>
           </div>
 
@@ -536,15 +594,15 @@
               <b id="tlSgLvlVal">${sg.levelDbfs} dBFS</b>
             </div>
             <div class="tl-lcd-cell dst">
-              <small>XR18 HEDEFİ</small>
-              <b>${sg.target}</b>
+              <small>${tm.lbl} HEDEFİ</small>
+              <b>${tm.hasHwOsc ? sg.target : "TABLET SESİ"}</b>
             </div>
           </div>
 
           <div class="tl-sg-wave-vis">
             <canvas id="tlSgWaveCanvas"></canvas>
             <div class="tl-sg-outmode">
-              <button type="button" class="${sg.outMode === "XR18" ? "on" : ""}" data-tlact="sg-outmode" data-val="XR18">XR18 OSC</button>
+              <button type="button" class="${sg.outMode === "XR18" ? "on" : ""}" data-tlact="sg-outmode" data-val="XR18">${tm.hasHwOsc ? (tm.lbl + " OSC") : "Qu-24 (YAKINDA)"}</button>
               <button type="button" class="${sg.outMode === "LOCAL" ? "on" : ""}" data-tlact="sg-outmode" data-val="LOCAL">TABLET</button>
               <button type="button" class="${sg.outMode === "BOTH" ? "on" : ""}" data-tlact="sg-outmode" data-val="BOTH">İKİSİ</button>
             </div>
@@ -583,7 +641,7 @@
           </div>
 
           <div class="tl-sg-dest7">
-            <small>XR18 DEST:</small>
+            <small>${tm.lbl} DEST:</small>
             ${dests.map(dst => `
               <button type="button" class="tl-mkey cy ${sg.target === dst ? "on" : ""}" data-tlact="sg-dest" data-val="${dst}">${dst.replace("MAIN ", "")}</button>
             `).join("")}
@@ -727,20 +785,20 @@
 
           <div class="tl-card tl-vsc-panel ${isAllUsb ? "is-usb" : ""}">
             <div class="tl-ch">
-              <div class="tl-ctitle">🎛 18-CH VIRTUAL SOUNDCHECK (XR18)</div>
+              <div class="tl-ctitle">${getToolsMixerMeta().vscTitle}</div>
               <span class="tl-badge ${isAllUsb ? "am" : "ok"}">${anaCount} ANALOG · ${usbCount} USB</span>
             </div>
             <div class="tl-cer-hint">
-              XR18 USB-B'ye bağlı bilgisayardaki 18 kanallı kayıttan sahne öncesi soundcheck yapmak için tüm girişleri tek tıkla çevirin (çift dokunuş güvenlikli):
+              ${getToolsMixerMeta().vscDesc}
             </div>
             <div class="tl-vsc-btns">
               <button type="button" class="tl-vsc-btn usb ${isAllUsb ? "active" : ""} ${vscUsbArmed ? "armed" : ""}" data-tlact="vsc-all" data-val="usb">
                 <b>${vscUsbArmed ? "⚠ TEKRAR BAS: TÜMÜ USB" : "💻 VIRTUAL SOUNDCHECK"}</b>
-                <small>16 CH + AUX IN → USB 1–18</small>
+                <small>${getToolsMixerMeta().vscUsbSub}</small>
               </button>
               <button type="button" class="tl-vsc-btn ana ${!isAllUsb && usbCount === 0 ? "active" : ""} ${vscAnaArmed ? "armed" : ""}" data-tlact="vsc-all" data-val="analog">
                 <b>${vscAnaArmed ? "⚠ TEKRAR BAS: CANLIYA DÖN" : "🎤 CANLI SAHNE (ANALOG)"}</b>
-                <small>16 CH → XLR · AUX → LINE 17/18</small>
+                <small>${getToolsMixerMeta().vscAnaSub}</small>
               </button>
             </div>
           </div>
@@ -774,31 +832,33 @@
     };
     const pins = pinSpecs[cab.type] || pinSpecs["XLR-3 BAL"];
 
+    const tm = getToolsMixerMeta();
+    const chLim = Math.min(S.ch.length, tm.id === "qu24" ? 24 : (tm.id === "x32" ? 32 : 16));
     return `
       <div class="tl-cab-grid">
         <div class="tl-card">
           <div class="tl-ch">
-            <div class="tl-ctitle">🔌 GERÇEK LOOPBACK HAT TESTİ (XR18 OSİLATÖR → GİRİŞ)</div>
+            <div class="tl-ctitle">🔌 GERÇEK LOOPBACK HAT TESTİ (${tm.lbl} OSİLATÖR → GİRİŞ)</div>
             <span class="tl-badge ${detected ? "ok" : (cab.loopActive ? "am" : "cy")}">${detected ? "✓ SİNYAL DOĞRULANDI" : (cab.loopActive ? "TEST AKTİF" : "HAZIR")}</span>
           </div>
 
           <div class="tl-loop-desc">
-            Test etmek istediğiniz kabloyu seçili <b>AUX OUT (BUS)</b> çıkışından seçili <b>GİRİŞ (CH)</b> kanalına bağlayın ve <b>1 kHz TEST BAŞLAT</b> butonuna dokunun.
+            Test etmek istediğiniz kabloyu seçili <b>${tm.id === "qu24" ? "MIX OUT" : "AUX OUT (BUS)"}</b> çıkışından seçili <b>GİRİŞ (CH)</b> kanalına bağlayın ve <b>1 kHz TEST BAŞLAT</b> butonuna dokunun.
           </div>
 
           <div class="tl-loop-row">
             <div class="tl-loop-box">
               <small>1) TEST TONU ÇIKIŞI (1 kHz · −20 dBFS)</small>
               <div class="tl-loop-btns">
-                ${["BUS 1", "BUS 2", "BUS 3", "BUS 4", "BUS 5", "BUS 6", "MAIN LR"].map(d => `
+                ${tm.dests.map(d => `
                   <button type="button" class="${cab.outDest === d ? "on" : ""}" data-tlact="cab-dest" data-val="${d}">${d.replace("MAIN ", "")}</button>
                 `).join("")}
               </div>
             </div>
             <div class="tl-loop-box">
-              <small>2) DÖNÜŞ GİRİŞ KANALI (CH01–CH16)</small>
+              <small>2) DÖNÜŞ GİRİŞ KANALI (CH01–CH${String(chLim).padStart(2, "0")})</small>
               <select class="tl-loop-sel" id="tlCabInCh">
-                ${Array.from({ length: 16 }, (_, i) => `
+                ${Array.from({ length: chLim }, (_, i) => `
                   <option value="${i}" ${cab.inCh === i ? "selected" : ""}>CH${String(i + 1).padStart(2, "0")} · ${esc(S.ch[i] ? S.ch[i].name : "")}</option>
                 `).join("")}
               </select>

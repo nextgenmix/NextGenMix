@@ -244,9 +244,40 @@ function ensureScenesState() {
   if (!S.hwSnapState) {
     S.hwSnapState = {
       index: 1,
-      names: Array.from({ length: 64 }, (_, i) => i < 4 ? defList[i].name.slice(0, 16) : '')
+      names: Array.from({ length: 100 }, (_, i) => i < 4 ? defList[i].name.slice(0, 16) : '')
+    };
+  } else if (Array.isArray(S.hwSnapState.names) && S.hwSnapState.names.length < 100) {
+    while (S.hwSnapState.names.length < 100) S.hwSnapState.names.push('');
+  }
+}
+
+function getActiveHwMeta() {
+  const m = (S && (S.mixer === 'qu24' || S.mixer === 'x32')) ? S.mixer : 'xr18';
+  if (m === 'qu24') {
+    return {
+      id: 'qu24', lbl: 'Qu-24', total: 100, perBank: 20,
+      banks: ['1–20', '21–40', '41–60', '61–80', '81–100'],
+      title: '🎛 QU-24 DAHİLİ SAHNE BELLEĞİ (SCENES · 1–100)',
+      sub: 'Bağlı Allen & Heath Qu-24 mikserin dahili 100 sahne yuvası',
+      placeholder: 'Qu-24 Sahne Adı'
     };
   }
+  if (m === 'x32') {
+    return {
+      id: 'x32', lbl: 'X32', total: 100, perBank: 20,
+      banks: ['1–20', '21–40', '41–60', '61–80', '81–100'],
+      title: '🎛 X32 / M32 DAHİLİ SAHNE BELLEĞİ (1–100)',
+      sub: 'Bağlı Behringer X32/M32 mikserin dahili 100 sahne yuvası',
+      placeholder: 'X32 Sahne Adı'
+    };
+  }
+  return {
+    id: 'xr18', lbl: 'XR18', total: 64, perBank: 16,
+    banks: ['1–16', '17–32', '33–48', '49–64'],
+    title: '🎛 XR18 DAHİLİ BELLEK SNAPSHOT (/-snap · 1–64)',
+    sub: 'Bağlı XR18 mikserin dahili 64 hafıza yuvası',
+    placeholder: 'XR18 Snapshot Adı'
+  };
 }
 
 /* ---------------- Canlı Crossfade & Auto-Follow Motoru ---------------- */
@@ -550,6 +581,7 @@ NG.renderScenes = function() {
   else if (st.tab === 'presets') bodyHtml = buildPresetsHtml(st);
   else bodyHtml = buildShowStorageHtml(st);
 
+  const hwMeta = getActiveHwMeta();
   root.innerHTML = `
     <aside class="sc-left-rail">
       <div class="sc-rail-title">SCENES &amp; CUE</div>
@@ -557,7 +589,7 @@ NG.renderScenes = function() {
       <button type="button" class="sc-nav-btn ${st.tab === 'scenes' ? 'on' : ''}" data-sctab="scenes">🎬 Scenes</button>
       <button type="button" class="sc-nav-btn ${st.tab === 'filter' ? 'on' : ''}" data-sctab="filter">🛡 Recall Safe</button>
       <button type="button" class="sc-nav-btn ${st.tab === 'presets' ? 'on' : ''}" data-sctab="presets">💾 Benim<br>Presetlerim</button>
-      <button type="button" class="sc-nav-btn ${st.tab === 'show' ? 'on' : ''}" data-sctab="show">💾 Show / XR18</button>
+      <button type="button" class="sc-nav-btn ${st.tab === 'show' ? 'on' : ''}" data-sctab="show">💾 Show / ${hwMeta.lbl}</button>
       <div class="grow"></div>
       <button type="button" class="rb cyan o2" id="scBackProc">◀ PROC.<br>DÖN</button>
     </aside>
@@ -1166,21 +1198,26 @@ function buildPresetsHtml(st) {
     </div>`;
 }
 
-/* ---------------- 5) SHOW YEDEKLEME (JSON IMPORT/EXPORT) & XR18 64-SNAPSHOT ---------------- */
+/* ---------------- 5) SHOW YEDEKLEME (JSON IMPORT/EXPORT) & MİKSER DAHİLİ SAHNE BANKASI ---------------- */
 function buildShowStorageHtml(st) {
-  const hwSlot = clamp(st.hwSnapSlot || 1, 1, 64);
-  const hwBank = clamp(st.hwSnapBank || 0, 0, 3);
-  const hwNames = (S.hwSnapState && S.hwSnapState.names) || Array.from({ length: 64 }, () => '');
+  const meta = getActiveHwMeta();
+  const hwSlot = clamp(st.hwSnapSlot || 1, 1, meta.total);
+  const hwBank = clamp(st.hwSnapBank || 0, 0, meta.banks.length - 1);
+  if (S.hwSnapState && Array.isArray(S.hwSnapState.names)) {
+    while (S.hwSnapState.names.length < meta.total) S.hwSnapState.names.push('');
+  }
+  const hwNames = (S.hwSnapState && S.hwSnapState.names) || Array.from({ length: meta.total }, () => '');
   const hwActive = (S.hwSnapState && S.hwSnapState.index) || 1;
   const curSlotName = st.hwSnapName || hwNames[hwSlot - 1] || ('Sahne_' + String(hwSlot).padStart(2, '0'));
-  const start = hwBank * 16;
+  const start = hwBank * meta.perBank;
+  const gridCols = meta.perBank === 20 ? 'repeat(5, minmax(0, 1fr))' : '';
 
   return `
     <div class="rf-shell show-shell">
       <div class="show-top-cards">
         <div class="show-card">
           <div class="show-card-h">
-            <b>💾 SHOW DOSYASI &amp; OTOMATİK YEDEKLEME</b>
+            <b>💾 SHOW DOSYASI &amp; OTOMATİK YEDEKLEME (${meta.lbl})</b>
             <span>${st.list.length} Sahne · ${st.cues.length} Cue · ${st.presets.length} Preset (Otomatik Kayıt Aktif)</span>
           </div>
           <div class="show-acts">
@@ -1195,19 +1232,19 @@ function buildShowStorageHtml(st) {
       <div class="hw-snap-panel">
         <div class="hw-snap-head">
           <div>
-            <b>🎛 XR18 DAHİLİ BELLEK SNAPSHOT (/-snap · 1–64)</b>
-            <span>Bağlı XR18 mikserin dahili 64 hafıza yuvası (Aktif Mikser Slotu: #${String(hwActive).padStart(2, '0')})</span>
+            <b>${meta.title}</b>
+            <span>${meta.sub} (Aktif Mikser Slotu: #${String(hwActive).padStart(2, '0')})</span>
           </div>
           <div class="hw-bank-tabs">
-            ${['1–16', '17–32', '33–48', '49–64'].map((lbl, bi) => `
+            ${meta.banks.map((lbl, bi) => `
               <button type="button" class="hw-btab ${hwBank === bi ? 'on' : ''}" data-hwbank="${bi}">${lbl}</button>
             `).join('')}
             <button type="button" class="sc-cbtn cyan" id="hwSnapSync" style="height:26px;padding:0 9px">🔄 TARA</button>
           </div>
         </div>
 
-        <div class="hw-snap-grid">
-          ${Array.from({ length: 16 }, (_, k) => {
+        <div class="hw-snap-grid"${gridCols ? ` style="grid-template-columns:${gridCols}"` : ''}>
+          ${Array.from({ length: meta.perBank }, (_, k) => {
             const slotNum = start + k + 1;
             const nm = hwNames[slotNum - 1] || '';
             return `
@@ -1220,7 +1257,7 @@ function buildShowStorageHtml(st) {
 
         <div class="hw-snap-foot">
           <div class="sc-num-badge">SLOT ${String(hwSlot).padStart(2, '0')}</div>
-          <input class="sc-name-in" id="hwSnapName" value="${esc(curSlotName)}" maxlength="16" placeholder="XR18 Snapshot Adı">
+          <input class="sc-name-in" id="hwSnapName" value="${esc(curSlotName)}" maxlength="16" placeholder="${meta.placeholder}">
           <button type="button" class="sc-go-btn" id="hwSnapLoad" style="height:34px;padding:0 14px">▶ MİKSERDEN YÜKLE</button>
           <button type="button" class="sc-cbtn cyan" id="hwSnapSave" style="height:34px;padding:0 14px">💾 MİKSERE KAYDET</button>
         </div>
@@ -1735,11 +1772,11 @@ function wireScenesEvents(root, st) {
     $('#shSaveLocal', root).textContent = '✓ KAYDEDİLDİ';
   };
   $('#shExportJson', root).onclick = () => {
-    const rawDrv = (NG.MixerBridge && NG.MixerBridge.driverId) ? String(NG.MixerBridge.driverId).toLowerCase() : 'xr18';
-    const fam = rawDrv === 'demo' ? 'xr18' : rawDrv;
+    const meta = getActiveHwMeta();
+    const fam = meta.id;
     const userLibrary = (NG.ChannelLibrary && NG.ChannelLibrary.getUserPresets) ? NG.ChannelLibrary.getUserPresets() : [];
     const userFxLibrary = (NG.FxLibrary && NG.FxLibrary.getUserPresets) ? NG.FxLibrary.getUserPresets() : [];
-    const blob = new Blob([JSON.stringify({ v: 2, driverId: fam, channelCount: Array.isArray(S.ch) ? S.ch.length : 17, list: st.list, cues: st.cues, rf: st.rf, presets: st.presets, userLibrary, userFxLibrary }, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ v: 2, driverId: fam, channelCount: Array.isArray(S.ch) ? S.ch.length : 17, list: st.list, cues: st.cues, rf: st.rf, presets: st.presets, userLibrary, userFxLibrary, hwSnapNames: (S.hwSnapState && S.hwSnapState.names) || [] }, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `nextgen_mix_${fam}_scenes.json`;
@@ -1755,16 +1792,15 @@ function wireScenesEvents(root, st) {
       rd.onload = () => {
         try {
           const data = JSON.parse(String(rd.result || '{}'));
-          const rawActive = (NG.MixerBridge && NG.MixerBridge.driverId) ? String(NG.MixerBridge.driverId).toLowerCase() : 'xr18';
-          const activeFam = rawActive === 'demo' ? 'xr18' : rawActive;
+          const activeFam = getActiveHwMeta().id;
           const rawFile = data.driverId ? String(data.driverId).toLowerCase() : '';
           const fileFam = rawFile === 'demo' ? 'xr18' : rawFile;
-          if (fileFam && fileFam !== activeFam) {
+          if (fileFam && fileFam !== 'universal' && fileFam !== activeFam) {
             impBtn.textContent = `⛔ UYUMSUZ (${fileFam.toUpperCase()} ≠ ${activeFam.toUpperCase()})`;
             if (typeof NG.showToast === 'function') NG.showToast(`⛔ Mikser uyumsuzluğu! Bu sahne dosyası ${fileFam.toUpperCase()} için.`);
             return;
           }
-          if (!Array.isArray(data.list) && !Array.isArray(data.scenes) && !Array.isArray(data.cues) && !Array.isArray(data.presets)) {
+          if (!Array.isArray(data.list) && !Array.isArray(data.scenes) && !Array.isArray(data.cues) && !Array.isArray(data.presets) && !Array.isArray(data.userLibrary)) {
             impBtn.textContent = '✕ GEÇERSİZ FORMAT';
             return;
           }
@@ -1773,6 +1809,9 @@ function wireScenesEvents(root, st) {
           if (Array.isArray(data.cues) && data.cues.length) st.cues = data.cues;
           if (data.rf) st.rf = data.rf;
           if (Array.isArray(data.presets) && data.presets.length) st.presets = data.presets;
+          if (Array.isArray(data.hwSnapNames) && S.hwSnapState) {
+            S.hwSnapState.names = Array.from({ length: 100 }, (_, i) => data.hwSnapNames[i] || '');
+          }
           if (Array.isArray(data.userLibrary) && NG.ChannelLibrary && NG.ChannelLibrary.replaceUserPresets) {
             NG.ChannelLibrary.replaceUserPresets(data.userLibrary);
           }
@@ -1789,6 +1828,7 @@ function wireScenesEvents(root, st) {
     };
   }
 
+  const hwMax = getActiveHwMeta().total;
   $$('[data-hwbank]', root).forEach(b => b.onclick = () => { st.hwSnapBank = +b.dataset.hwbank; NG.renderScenes(); });
   $$('[data-hwslot]', root).forEach(b => b.onclick = () => {
     st.hwSnapSlot = +b.dataset.hwslot;
@@ -1802,7 +1842,7 @@ function wireScenesEvents(root, st) {
     $('#hwSnapSync', root).textContent = '✓ TARANDI';
   };
   if ($('#hwSnapLoad', root)) $('#hwSnapLoad', root).onclick = () => {
-    const slot = clamp(st.hwSnapSlot || 1, 1, 64);
+    const slot = clamp(st.hwSnapSlot || 1, 1, hwMax);
     if (S.hwSnapState) S.hwSnapState.index = slot;
     if (NG.MixerBridge) {
       NG.MixerBridge.loadHardwareSnapshot(slot);
@@ -1811,7 +1851,7 @@ function wireScenesEvents(root, st) {
     NG.renderScenes();
   };
   if ($('#hwSnapSave', root)) $('#hwSnapSave', root).onclick = () => {
-    const slot = clamp(st.hwSnapSlot || 1, 1, 64);
+    const slot = clamp(st.hwSnapSlot || 1, 1, hwMax);
     const name = ($('#hwSnapName', root).value || '').trim() || ('Sahne_' + String(slot).padStart(2, '0'));
     st.hwSnapName = name;
     if (S.hwSnapState) { S.hwSnapState.names[slot - 1] = name; S.hwSnapState.index = slot; }

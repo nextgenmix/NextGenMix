@@ -1205,7 +1205,7 @@ NG.MixerBridge = {
   setPad(chIdx0, on)            { const d = this.getDriver(); if (d && d.cmdPad) this._execCmd(d.cmdPad(chIdx0, on)); },
   setDirectOut(chIdx0, db)      { const d = this.getDriver(); if (d && d.cmdDirectOut) this._execCmd(d.cmdDirectOut(chIdx0, db), { throttleKey: `dirout:${chIdx0}` }); },
   setDirectOutTap(chIdx0, tap)  { const d = this.getDriver(); if (d && d.cmdDirectOutTap) this._execCmd(d.cmdDirectOutTap(chIdx0, tap)); },
-  setDelay(kind, idx0, on, ms)  { const d = this.getDriver(); if (d && d.cmdDelay) this._execCmd(d.cmdDelay(kind, idx0, on, ms), ms !== undefined ? { throttleKey: `dly:${kind}:${idx0}` } : {}); },
+  setDelay(kind, idx0, on, ms)  { const d = this.getDriver(); if (d && d.cmdDelay) this._execCmd(d.cmdDelay(kind, idx0, on, ms), (on === undefined && ms !== undefined) ? { throttleKey: `dly:${kind}:${idx0}` } : {}); },
   setPhase(chIdx0, inv)         { const d = this.getDriver(); if (d) this._execCmd(d.cmdPhase(chIdx0, inv)); },
   setHpfOn(chIdx0, on)          { const d = this.getDriver(); if (d) this._execCmd(d.cmdHpfOn(chIdx0, on)); },
   setHpfFreq(chIdx0, hz)        { const d = this.getDriver(); if (d) this._execCmd(d.cmdHpfFreq(chIdx0, hz), { throttleKey: `hpf:${chIdx0}` }); },
@@ -1221,7 +1221,7 @@ NG.MixerBridge = {
     if (!d) return;
     const cmds = d.cmdEqBand(kind, chIdx0, bIdx0, p);
     for (let i = 0; i < cmds.length; i++) {
-      this.send(cmds[i].address, cmds[i].args, immediate ? {} : { throttleKey: `eq:${cmds[i].address}` });
+      this._execCmd(cmds[i], immediate ? {} : { throttleKey: `eq:${cmds[i].address}` });
     }
   },
   setGate(chIdx0, p, immediate) {
@@ -1229,7 +1229,7 @@ NG.MixerBridge = {
     if (!d) return;
     const cmds = d.cmdGate(chIdx0, p);
     for (let i = 0; i < cmds.length; i++) {
-      this.send(cmds[i].address, cmds[i].args, immediate ? {} : { throttleKey: `gate:${cmds[i].address}` });
+      this._execCmd(cmds[i], immediate ? {} : { throttleKey: `gate:${cmds[i].address}` });
     }
   },
   setComp(chIdx0, p, immediate, kind = 'ch') {
@@ -1237,7 +1237,7 @@ NG.MixerBridge = {
     if (!d) return;
     const cmds = d.cmdComp(kind, chIdx0, p);
     for (let i = 0; i < cmds.length; i++) {
-      this.send(cmds[i].address, cmds[i].args, immediate ? {} : { throttleKey: `comp:${cmds[i].address}` });
+      this._execCmd(cmds[i], immediate ? {} : { throttleKey: `comp:${cmds[i].address}` });
     }
   },
   setSendLevel(chIdx0, num, db, kind = 'ch') { const d = this.getDriver(); if (d) this._execCmd(d.cmdSendLevel(kind, chIdx0, num, db), { throttleKey: `snd:${kind}:${chIdx0}:${num}` }); },
@@ -1313,7 +1313,9 @@ NG.MixerBridge = {
     if (!drv || typeof drv.cmdDucker !== 'function') return;
     const cmds = drv.cmdDucker(kind, chIdx0, params);
     if (!Array.isArray(cmds) || !cmds.length) return;
-    this._execCmd(cmds, immediate ? {} : { throttleKey: `dk:${kind}:${chIdx0}` });
+    for (let i = 0; i < cmds.length; i++) {
+      this._execCmd(cmds[i], immediate ? {} : { throttleKey: `dk:${cmds[i].address}` });
+    }
   },
 
   /** Bir kanalın tüm işleme ayarlarını (Copy/Paste, Preset veya Reset CH sonrası) XR18'e toplu gönderir */
@@ -1367,8 +1369,15 @@ NG.MixerBridge = {
   setQuOutGeqBand(kind, idx0, b, db){ const d = this.getDriver(); if (d && d.cmdOutGeqBand) this._execCmd(d.cmdOutGeqBand(kind, idx0, b, db), { throttleKey: `qugeq:${kind}:${idx0}:${b}` }); },
   setFxParam(slotIdx0, parIdx, norm){ const d = this.getDriver(); if (d && d.cmdFxParam) this._execCmd(d.cmdFxParam(slotIdx0, parIdx, norm), { throttleKey: `fxp:${slotIdx0}:${parIdx}` }); },
   setAllChannelsInputSource(isUsb)  {
-    for (let i = 0; i < 16; i++) this.setInputSource(i, isUsb);
-    this.setInputSource(16, isUsb);
+    const total = (NG.S && Array.isArray(NG.S.ch)) ? NG.S.ch.length : 17;
+    const d = this.getDriver();
+    for (let i = 0; i < total; i++) {
+      if (d && d.id === 'qu24' && typeof d.cmdChInputSource === 'function') {
+        this._execCmd(d.cmdChInputSource(i, isUsb ? 'usb' : 'local'));
+      } else {
+        this.setInputSource(i, isUsb);
+      }
+    }
   },
   setUsbSendTap(usbCh1To18, tapIdx) { const d = this.getDriver(); if (d && d.cmdUsbSendTap) this._execCmd(d.cmdUsbSendTap(usbCh1To18, tapIdx)); },
   setAuxOutTap(aux1To6, tapName)    { const d = this.getDriver(); if (d && d.cmdAuxOutTap) this._execCmd(d.cmdAuxOutTap(aux1To6, tapName)); },
@@ -1377,9 +1386,14 @@ NG.MixerBridge = {
   loadHardwareSnapshot(slot1To64)   { const d = this.getDriver(); if (d && d.cmdSnapshotLoad) this._execCmd(d.cmdSnapshotLoad(slot1To64)); },
   saveHardwareSnapshot(slot, name)  { const d = this.getDriver(); if (d && d.cmdSnapshotSave) this._execCmd(d.cmdSnapshotSave(slot, name)); },
   async queryHardwareSnapshots() {
-    if (!this.connected || this.mode !== 'udp') return;
+    if (!this.connected) return;
     const d = this.getDriver();
-    if (!d || !d.cmdSnapshotNameQueries) return;
+    if (d && d.id === 'qu24' && this._tcp && this._tcp.isAuxConnected && this._tcp.isAuxConnected()) {
+      // Qu-24 100 Sahne listesini Native 51326 üzerinden anında yeniden çek (7f0402000600)
+      this._tcp.sendAux(new Uint8Array([0x7F, 0x04, 0x02, 0x00, 0x06, 0x00]));
+      return;
+    }
+    if (this.mode !== 'udp' || !d || !d.cmdSnapshotNameQueries) return;
     const list = d.cmdSnapshotNameQueries();
     for (let i = 0; i < list.length; i++) {
       this._sendRaw(list[i], []);
