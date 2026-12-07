@@ -960,70 +960,6 @@ function buildStatic() {
 
   const syncChMg = () => { if (NG.MixerBridge) NG.MixerBridge.setChMuteGroups(S.sel, cur().mg); };
 
-  const dca = $('#dcaCircs'); if (dca) for (let k = 0; k < 4; k++) { const b = document.createElement('button'); b.className = 'circ dca'; b.textContent = k + 1; b.onclick = e => { e.stopPropagation(); cur().dca[k] ^= 1; NG.renderAll(); }; dca.appendChild(b); }
-  const mg = $('#mgSqs'); if (mg) for (let k = 0; k < 4; k++) { const b = document.createElement('button'); b.className = 'sqb'; b.textContent = k + 1; b.onclick = e => { e.stopPropagation(); cur().mg[k] ^= 1; syncChMg(); NG.renderAll(); }; mg.appendChild(b); }
-  const cl = $('#clAssign');
-  if (cl) {
-    ['c1', 'c2', 'c3'].forEach((ck, k) => {
-      const b = document.createElement('button');
-      b.className = 'sqb cl';
-      b.textContent = 'C' + (k + 1);
-      b.title = `Custom ${k + 1} katmanına ekle/çıkar`;
-      b.onclick = e => {
-        e.stopPropagation();
-        const fid = 'ch:' + S.sel;
-        const arr = S.custom[ck];
-        const pos = arr.indexOf(fid);
-        if (pos !== -1) arr.splice(pos, 1);
-        else arr.push(fid);
-        if (NG.saveCustomLayers) NG.saveCustomLayers();
-        if (S.layer === ck) NG.buildStrips();
-        NG.renderAll();
-      };
-      cl.appendChild(b);
-    });
-  }
-  const bb = $('#busBars');
-  if (bb) for (let k = 0; k < 10; k++) {
-    const isBus = k < 6;
-    const sendIdx = isBus ? k : (k - 6);
-    const sendNum = k + 1;
-    const r = document.createElement('div');
-    r.className = 'bb';
-    r.innerHTML = `<span title="Sends on Fader hedefi seç">${isBus ? 'B' + (k + 1) : 'F' + (k - 5)}</span><i><u></u><b class="bb-thumb"></b></i><em></em>`;
-    const getSd = () => isBus ? cur().sends.bus[sendIdx] : cur().sends.fx[sendIdx];
-    $('span', r).onclick = e => {
-      e.stopPropagation();
-      const targetId = isBus ? ('bus' + sendIdx) : ('fx' + sendIdx);
-      if (G.mTarget === targetId) { G.mTarget = 'main'; G.sendsFdr = false; }
-      else { G.mTarget = targetId; G.lastSendTarget = targetId; G.sendsFdr = true; }
-      NG.renderAll();
-    };
-    const bar = $('i', r);
-    let bdr = false;
-    const updBar = e => {
-      const rect = bar.getBoundingClientRect();
-      const t = clamp((e.clientX - rect.left) / rect.width, 0, 1);
-      const rounded = tToSendDb(t);
-      const s = getSd();
-      s.db = rounded;
-      s.on = rounded > -99;
-      syncSendPartner(S.sel, isBus ? 'bus' : 'fx', sendIdx, { db: rounded, on: s.on });
-      if (NG.MixerBridge) {
-        NG.MixerBridge.setSendLevel(S.sel, sendNum, rounded);
-        NG.MixerBridge.setSendOn(S.sel, sendNum, s.on);
-      }
-      renderSends();
-      if (G.mTarget !== 'main') renderStrips();
-    };
-    bar.addEventListener('pointerdown', e => { e.stopPropagation(); bdr = true; bar.setPointerCapture(e.pointerId); updBar(e); });
-    bar.addEventListener('pointermove', e => { if (bdr) updBar(e); });
-    const endBar = () => { if (bdr) { bdr = false; NG.renderAll(); } };
-    bar.addEventListener('pointerup', endBar);
-    bar.addEventListener('pointercancel', endBar);
-    bb.appendChild(r);
-  }
-
   const pm = $('#preMeter'); if (pm) for (let k = 0; k < 18; k++) pm.appendChild(document.createElement('i'));
 
   // İkon seçici popup (klasik ses mikseri ikonları)
@@ -1133,15 +1069,6 @@ function buildStatic() {
     const cObj = cur();
     if (cObj && cObj.insSlot >= 0) S.fxSel = cObj.insSlot;
     NG.setScreen('fx');
-  };
-
-  const maBtn = $('#mainAssign');
-  if (maBtn) maBtn.onclick = e => {
-    e.stopPropagation();
-    const t = getSelTarget();
-    cur().lrAssign = cur().lrAssign === false ? true : false;
-    if (NG.MixerBridge) NG.MixerBridge.setMainAssign(t.idx, cur().lrAssign, t.kind);
-    NG.renderAll();
   };
 
   const gateModesEl = $('#gateModes');
@@ -1716,16 +1643,6 @@ function initDropdownsAndCompPages() {
     e.stopPropagation();
     openScPickModal(cfg);
   });
-  const compPrev = $('#compPrev'), compNext = $('#compNext');
-  if (compPrev && compNext) {
-    const setCompPage = idx => {
-      S.page.comp = (idx + 2) % 2;
-      $$('.cpage').forEach(p => p.classList.toggle('on', +p.dataset.cpage === S.page.comp));
-      const lbl = $('#compPageLbl'); if (lbl) lbl.textContent = (S.page.comp + 1) + ' / 2';
-    };
-    compPrev.onclick = () => setCompPage(S.page.comp - 1);
-    compNext.onclick = () => setCompPage(S.page.comp + 1);
-  }
 }
 
 function wireControls() {
@@ -1758,28 +1675,6 @@ function wireControls() {
     el.addEventListener('pointermove', e => { if (dr) up(e); });
     const end = () => { dr = false; el.classList.remove('drag'); };
     el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
-  });
-  // CH VIEW dikey mini kontrolleri (Preamp Gain, Gate THR, Low Cut Freq, Comp THR)
-  $$('[data-vctl]').forEach(el => {
-    let dr = false;
-    const up = e => {
-      const b = el.getBoundingClientRect();
-      const t = clamp(1 - (e.clientY - b.top) / b.height, 0, 1);
-      const mn = +el.dataset.min, mx = +el.dataset.max, log = el.dataset.log === '1';
-      let v = fromT(t, mn, mx, log);
-      const st = parseFloat(el.dataset.step);
-      v = st ? Math.round(v / st) * st : (v >= 100 ? Math.round(v) : Math.round(v * 10) / 10);
-      const val = clamp(v, mn, mx);
-      setP(el.dataset.vctl, val);
-      const tgt = getSelTarget();
-      if (NG.MixerBridge) NG.MixerBridge.syncControlPath(tgt.idx, el.dataset.vctl, val, tgt.kind);
-      NG.renderAll();
-    };
-    el.addEventListener('pointerdown', e => { e.stopPropagation(); dr = true; el.classList.add('drag'); el.setPointerCapture(e.pointerId); up(e); });
-    el.addEventListener('pointermove', e => { if (dr) up(e); });
-    const end = () => { dr = false; el.classList.remove('drag'); };
-    el.addEventListener('pointerup', end);
-    el.addEventListener('pointercancel', end);
   });
   document.addEventListener('click', e => {
     const tg = e.target.closest('[data-tog]');
@@ -1822,11 +1717,6 @@ function wireControls() {
       if (p && p.startsWith('ducker.')) syncQuDuckerGang(cur());
       if (NG.MixerBridge) NG.MixerBridge.syncControlPath(tgt.idx, p, nextVal, tgt.kind);
       NG.renderAll();
-    }
-    const go = e.target.closest('[data-go]'); if (go && !e.target.closest('button,.panbox,.pantrack,.vctl,.bb')) {
-      const caps = NG.getTargetCaps(getSelTarget());
-      const v = go.dataset.go;
-      if (caps[v] !== false) setView(v);
     }
   });
   const preTog = $('#prePageToggle');
@@ -2345,7 +2235,7 @@ NG.renderControls = function() {
     }
   }
   const _hpfMaxPre = _isQuPre ? 2000 : 400;
-  $$('[data-ctl="lcFreq"], [data-vctl="lcFreq"]').forEach(el => { el.dataset.max = String(_hpfMaxPre); });
+  $$('[data-ctl="lcFreq"]').forEach(el => { el.dataset.max = String(_hpfMaxPre); });
   const _isQuOutDly = _isQuPre && (_tgtPre.kind === 'main' || _tgtPre.kind === 'bus');
   const _preDlyHsl = $('#preDlyHsl');
   if (_preDlyHsl) _preDlyHsl.dataset.max = _isQuOutDly ? '170' : '85';
@@ -2370,25 +2260,6 @@ NG.renderControls = function() {
     } else {
       if (u) u.style.width = (t * 100) + '%';
       if (th) th.style.left = clamp(t * 100, 3, 97) + '%';
-    }
-    const nd = $('#panNeedle');
-    if (el.classList.contains('pantrack') && nd) {
-      nd.style.left = clamp(t * 100, 4, 96) + '%';
-      const pf = $('#panFill');
-      if (pf) {
-        if (Math.round(v) === 0) {
-          pf.style.left = '50%';
-          pf.style.width = '0%';
-        } else if (v < 0) {
-          const w = Math.abs(v) / 2;
-          pf.style.left = (50 - w) + '%';
-          pf.style.width = w + '%';
-        } else {
-          const w = v / 2;
-          pf.style.left = '50%';
-          pf.style.width = w + '%';
-        }
-      }
     }
   });
   $$('[data-tog]').forEach(el => {
@@ -2522,11 +2393,6 @@ NG.renderControls = function() {
   });
 
   // CH VIEW bloklarını hedef yeteneklerine göre vurgula / kilitle
-  $('.blk.b-in')?.classList.toggle('na', !!caps.isOutput);
-  $('.blk.b-gate')?.classList.toggle('na', !caps.gate);
-  $('.blk.b-eq')?.classList.toggle('na', !caps.peq);
-  $('.blk.b-comp')?.classList.toggle('na', !caps.comp);
-  $('.blk.b-sends')?.classList.toggle('na', !caps.sends);
   if ($('#curIconGlyph')) $('#curIconGlyph').textContent = c.icon || '＋';
   $$('#iconPop .icon-opt').forEach(b => b.classList.toggle('on', (b.dataset.ic || '') === (c.icon || '')));
   if ($('#preLinkPair')) {
@@ -2538,9 +2404,6 @@ NG.renderControls = function() {
       $('#preLinkPair').textContent = `${chCode(oddIdx)}–${chCode(oddIdx + 1)}`;
     }
   }
-  $$('#dcaCircs .circ').forEach((e, k) => e.classList.toggle('on', !!c.dca[k]));
-  $$('#mgSqs .sqb').forEach((e, k) => e.classList.toggle('on', !!c.mg[k]));
-  $$('#clAssign .sqb').forEach((e, k) => e.classList.toggle('on', S.custom['c' + (k + 1)].includes('ch:' + S.sel)));
   $$('#dcaAssign .circ').forEach((e, k) => e.classList.toggle('on', !!c.dca[k]));
   $$('#mgAssign .sqb').forEach((e, k) => e.classList.toggle('on', !!c.mg[k]));
   $$('#preClAssign .sqb').forEach((e, k) => e.classList.toggle('on', S.custom['c' + (k + 1)].includes('ch:' + S.sel)));
@@ -2747,31 +2610,11 @@ NG.renderControls = function() {
     }
   }
   if ($('#compKeyListen')) $('#compKeyListen').classList.toggle('on', !!G.scListen);
-  $('#dlyDist').textContent = (c.dlyMs * 0.343).toFixed(2) + ' m  /  ' + (c.dlyMs * 0.343 * 3.281).toFixed(1) + ' ft';
-  const gainT = clamp(toT(c.gain, -12, 60), 0, 1);
-  $('#gainFill').style.height = (gainT * 96) + '%';
-  if ($('#gainThumb')) $('#gainThumb').style.top = ((1 - gainT) * 86 + 7) + '%';
-
-  const lcMaxF = getHpfMaxFreq();
-  $$('[data-ctl="lcFreq"], [data-vctl="lcFreq"]').forEach(el => { el.dataset.max = String(lcMaxF); });
-  const lcT = clamp(toT(c.lcFreq, 20, lcMaxF, true), 0, 1);
-  $('#lcFill').style.height = (lcT * 96) + '%';
-  if ($('#lcThumb')) $('#lcThumb').style.top = ((1 - lcT) * 86 + 7) + '%';
-  if ($('#lcFreqVal')) $('#lcFreqVal').textContent = hz(c.lcFreq);
-
-  const gThrT = clamp(toT(c.gate.thr, -80, 0), 0, 1);
-  $('#gateThrKnob').style.top = ((1 - gThrT) * 86 + 7) + '%';
-  if ($('#gateThrFill')) $('#gateThrFill').style.height = (gThrT * 96) + '%';
-
-  const cThrT = clamp(toT(c.comp.thr, -60, 0), 0, 1);
-  $('#compThrKnob').style.top = ((1 - cThrT) * 86 + 7) + '%';
-  if ($('#compThrFill')) $('#compThrFill').style.height = (cThrT * 96) + '%';
-  $('#gKey').textContent = getKeySourceLabel(normGateKey) + ' ▾';
-  $('#gFlt').textContent = (c.gate.fltType || 'HPF') + ' ▾';
-  $('#scTypeLbl').textContent = (c.comp.scType || 'HPF') + ' ▾';
-  $('#scKeyLbl').textContent = getKeySourceLabel(c.comp.key || 'SELF') + ' ▾';
-  $('#mainAssign').classList.toggle('on', c.lrAssign !== false);
-  $('#mainAssign').textContent = c.lrAssign !== false ? 'LR · MAIN' : 'LR · OFF';
+  if ($('#dlyDist')) $('#dlyDist').textContent = (c.dlyMs * 0.343).toFixed(2) + ' m  /  ' + (c.dlyMs * 0.343 * 3.281).toFixed(1) + ' ft';
+  if ($('#gKey')) $('#gKey').textContent = getKeySourceLabel(normGateKey) + ' ▾';
+  if ($('#gFlt')) $('#gFlt').textContent = (c.gate.fltType || 'HPF') + ' ▾';
+  if ($('#scTypeLbl')) $('#scTypeLbl').textContent = (c.comp.scType || 'HPF') + ' ▾';
+  if ($('#scKeyLbl')) $('#scKeyLbl').textContent = getKeySourceLabel(c.comp.key || 'SELF') + ' ▾';
 };
 
 function renderSends() {
@@ -3083,8 +2926,6 @@ function setView(v) {
   const centerEl = $('#center');
   if (v !== 'peq' && centerEl && centerEl.classList.contains('nobank')) {
     centerEl.classList.remove('nobank');
-    const expBtn = $('#peqExpandBtn');
-    if (expBtn) { expBtn.classList.remove('on'); expBtn.textContent = '⤢ GENİŞ'; }
   }
   $$('#panel .view').forEach(el => el.classList.toggle('on', !isMixerView && el.id === 'v-' + v));
   $$('#railTop .rb').forEach(b => b.classList.toggle('on', b.dataset.view === v));
@@ -3683,18 +3524,19 @@ function renderQuGeq28() {
   }
 }
 
+let _quGeqCv = null, _quGeqGrad = null, _quGeqGradKey = '';
 function drawQuGeq28Rta(t) {
-  const cv = $('#quGeqRtaCanvas');
+  if (!_quGeqCv || !_quGeqCv.isConnected) _quGeqCv = $('#quGeqRtaCanvas');
+  const cv = _quGeqCv;
   if (!cv) return;
-  const r = cv.getBoundingClientRect();
-  if (!r.width || !r.height) return;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (W < 10 || H < 10) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const pw = Math.round(r.width * dpr);
-  const ph = Math.round(r.height * dpr);
-  if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
+  const pw = Math.round(W * dpr);
+  const ph = Math.round(H * dpr);
+  if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; _quGeqGradKey = ''; }
   const ctx = cv.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const W = r.width, H = r.height;
   ctx.clearRect(0, 0, W, H);
 
   const g28 = NG.ensureGeq28 ? NG.ensureGeq28(cur()) : null;
@@ -3703,13 +3545,17 @@ function drawQuGeq28Rta(t) {
   const bw = (W - 12) / 28;
   const bottomY = H - 18;
   const maxH = Math.max(24, H - 28);
-
-  const grad = ctx.createLinearGradient(0, bottomY, 0, bottomY - maxH);
-  grad.addColorStop(0.00, 'rgba(30, 200, 255, 0.28)');
-  grad.addColorStop(0.55, 'rgba(46, 230, 115, 0.30)');
-  grad.addColorStop(0.76, 'rgba(255, 208, 38, 0.34)');
-  grad.addColorStop(0.90, 'rgba(255, 159, 28, 0.38)');
-  grad.addColorStop(1.00, 'rgba(255, 59, 71, 0.44)');
+  const gKey = `${bottomY}:${maxH}`;
+  if (!_quGeqGrad || _quGeqGradKey !== gKey) {
+    _quGeqGrad = ctx.createLinearGradient(0, bottomY, 0, bottomY - maxH);
+    _quGeqGrad.addColorStop(0.00, 'rgba(30, 200, 255, 0.28)');
+    _quGeqGrad.addColorStop(0.55, 'rgba(46, 230, 115, 0.30)');
+    _quGeqGrad.addColorStop(0.76, 'rgba(255, 208, 38, 0.34)');
+    _quGeqGrad.addColorStop(0.90, 'rgba(255, 159, 28, 0.38)');
+    _quGeqGrad.addColorStop(1.00, 'rgba(255, 59, 71, 0.44)');
+    _quGeqGradKey = gKey;
+  }
+  const grad = _quGeqGrad;
 
   // Dalga akışı YOK: her bant kendi yerinde dikey inip çıkar
   const kickPulse = Math.pow(Math.max(0, Math.sin(t * 6.4)), 6) * 0.36;
@@ -4206,9 +4052,6 @@ function drawPeq() {
       hud.textContent = `${getBandShort(selBand, bands.length)} · ${shpName} · ${hz(sb.f)} · ${(sb.g > 0 ? '+' : '') + sb.g.toFixed(1)} dB · ${wTxt}`;
     }
   }
-  const mp = [];
-  for (let i = 0; i <= 60; i++) { const f = 20 * Math.pow(1000, i / 60); mp.push([i / 60 * 100, 25 - clamp(c.eq.on ? eqResp(f) : 0, -15, 15) * (22 / 15)]); }
-  $('#mgEq path').setAttribute('d', mkPath(mp));
 }
 
 /* ---------------- Mikser Seçim Penceresi ---------------- */
@@ -4474,6 +4317,32 @@ function resolveKeyDb(c, keyCode) {
 function getGateKeyDb(c) { return resolveKeyDb(c, c.gate && c.gate.keySrc); }
 function getCompKeyDb(c) { return resolveKeyDb(c, c.comp && c.comp.key); }
 
+let _tickDom = null;
+function getTickDom() {
+  if (!_tickDom) {
+    _tickDom = {
+      strips: $('#strips'),
+      mmL: $('#mmL'), mmR: $('#mmR'),
+      pkL: $('#mmPeakL'), pkR: $('#mmPeakR'),
+      clip: $('#mmClip'),
+      mfSig: $('#mfSig'), mfSigR: $('#mfSigR'),
+      mGr: $('#mGr'),
+      preSegs: null,
+      preMeterDb: $('#preMeterDb'),
+      gateGrBig: $('#gateGrBig'), gateGrVal: $('#gateGrVal'),
+      gateStat: $('#gateStat'), gsT: $('#gsT'),
+      compGrBig: $('#compGrBig'), compGrVal: $('#compGrVal'),
+      grNow: $('#grNow'), grHistPath: $('#grHistPath'),
+      duckGrBig: $('#duckGrBig'), duckGrVal: $('#duckGrVal'),
+      duckStat: $('#duckStat'), dkStatT: $('#dkStatT')
+    };
+  }
+  if (!_tickDom.preSegs || !_tickDom.preSegs.length) {
+    _tickDom.preSegs = $$('#preMeter i');
+  }
+  return _tickDom;
+}
+
 function tick(now) {
   requestAnimationFrame(tick);
   // Automix havuz barı ve zıplayan top fiziği 60fps akıcılıkta çalışır
@@ -4569,8 +4438,9 @@ function tick(now) {
   }
   }
 
+  const td = getTickDom();
   if (S.screen === 'processing') {
-  const stripWrap = $('#strips');
+  const stripWrap = td.strips;
   const sl = stripWrap ? stripWrap.scrollLeft : 0;
   const sw = stripWrap ? stripWrap.clientWidth : 9999;
   const firstEl = cachedStripMeters.length ? cachedStripMeters[0].el : null;
@@ -4672,10 +4542,10 @@ function tick(now) {
   else if (nowMs > pk.tr) pk.r = Math.max(lrR, pk.r - 0.014);
   if (lrL >= 0.94 || lrR >= 0.94) pk.clipUntil = nowMs + 1400;
 
-  const mmLEl = $('#mmL'), mmREl = $('#mmR');
+  const mmLEl = td.mmL, mmREl = td.mmR;
   if (mmLEl) mmLEl.style.setProperty('--inv', clamp(1 - lrL, 0, 1).toFixed(3));
   if (mmREl) mmREl.style.setProperty('--inv', clamp(1 - lrR, 0, 1).toFixed(3));
-  const pkLEl = $('#mmPeakL'), pkREl = $('#mmPeakR');
+  const pkLEl = td.pkL, pkREl = td.pkR;
   if (pkLEl) {
     pkLEl.style.opacity = pk.l > 0.03 ? '1' : '0';
     pkLEl.style.bottom = clamp(pk.l * 98, 0, 98).toFixed(1) + '%';
@@ -4686,33 +4556,30 @@ function tick(now) {
     pkREl.style.bottom = clamp(pk.r * 98, 0, 98).toFixed(1) + '%';
     pkREl.classList.toggle('hot', pk.r >= 0.86);
   }
-  const clipEl = $('#mmClip');
-  if (clipEl) clipEl.classList.toggle('on', nowMs < pk.clipUntil);
+  if (td.clip) td.clip.classList.toggle('on', nowMs < pk.clipUntil);
 
-  const mfSigEl = $('#mfSig');
-  const mfSigREl = $('#mfSigR');
   if (mp.type === 'main') {
-    if (mfSigEl) mfSigEl.style.setProperty('--inv', clamp(1 - lrL * 0.96, 0, 1).toFixed(3));
-    if (mfSigREl) mfSigREl.style.setProperty('--inv', clamp(1 - lrR * 0.96, 0, 1).toFixed(3));
+    if (td.mfSig) td.mfSig.style.setProperty('--inv', clamp(1 - lrL * 0.96, 0, 1).toFixed(3));
+    if (td.mfSigR) td.mfSigR.style.setProperty('--inv', clamp(1 - lrR * 0.96, 0, 1).toFixed(3));
   } else {
-    if (mfSigEl) mfSigEl.style.setProperty('--inv', clamp(1 - mfLv * 0.96, 0, 1).toFixed(3));
-    if (mfSigREl) mfSigREl.style.setProperty('--inv', '1');
+    if (td.mfSig) td.mfSig.style.setProperty('--inv', clamp(1 - mfLv * 0.96, 0, 1).toFixed(3));
+    if (td.mfSigR) td.mfSigR.style.setProperty('--inv', '1');
   }
-  const mGrEl = $('#mGr');
-  if (mGrEl) mGrEl.style.height = (mGrRatio * 100) + '%';
+  if (td.mGr) td.mGr.style.height = (mGrRatio * 100) + '%';
 
   const gmin = c.gate.on ? (1 - c._open) * c.gate.range : 0;
   if (S.screen !== 'processing') return;
 
   if (S.view === 'preamp') {
     const lv = clamp(c._lv || 0, 0, 1);
-    const segs = $$('#preMeter i'), n = Math.round(lv * 18);
-    segs.forEach((s, k) => s.style.background = k < n ? (k > 14 ? '#ff3b47' : k > 11 ? '#ffb81c' : '#2ee673') : '#0d1722');
-    const dbEl = $('#preMeterDb');
-    if (dbEl) {
+    const segs = td.preSegs, n = Math.round(lv * 18);
+    for (let k = 0; k < segs.length; k++) {
+      segs[k].style.background = k < n ? (k > 14 ? '#ff3b47' : k > 11 ? '#ffb81c' : '#2ee673') : '#0d1722';
+    }
+    if (td.preMeterDb) {
       const sigDb = lv > 0.01 ? (c._in ?? -60) : -90;
-      dbEl.textContent = sigDb <= -65 ? '-∞' : (Math.round(sigDb) + '');
-      dbEl.classList.toggle('hot', sigDb > -6);
+      td.preMeterDb.textContent = sigDb <= -65 ? '-∞' : (Math.round(sigDb) + '');
+      td.preMeterDb.classList.toggle('hot', sigDb > -6);
     }
   }
   if (S.view === 'gate') {
@@ -4721,24 +4588,27 @@ function tick(now) {
     const isDuck = !isQu && c.gate.mode === 'DUCK';
     const gx = (keyDb + 80) / 80 * 300, gy = 300 - (gateOut(keyDb, c.gate) + 80) / 80 * 300;
     const lvC = $('#gLive');
-    lvC.setAttribute('cx', clamp(gx, 0, 300));
-    lvC.setAttribute('cy', clamp(gy, 0, 300));
-    lvC.setAttribute('fill', isDuck ? '#ff9f1c' : '#2ee673');
-    $('#gateGrBig').style.height = clamp(gmin / 40, 0, 1) * 96 + '%';
-    $('#gateGrVal').textContent = gmin >= 0.5 ? ('-' + Math.round(gmin)) : '0';
-    const st = $('#gateStat');
-    st.classList.remove('closed', 'ducking', 'bypass');
-    if (!c.gate.on) {
-      st.classList.add('bypass');
-      $('#gsT').textContent = 'BYPASS · GATE KAPALI';
-    } else if (isDuck) {
-      const ducking = keyDb > c.gate.thr;
-      st.classList.toggle('ducking', ducking);
-      $('#gsT').textContent = ducking ? `DUCKING AKTİF · -${Math.round(gmin)} dB` : 'DUCKER HAZIR · SİNYAL GEÇİYOR';
-    } else {
-      const open = keyDb >= c.gate.thr;
-      st.classList.toggle('closed', !open);
-      $('#gsT').textContent = open ? 'GATE OPEN · SİNYAL GEÇİYOR' : 'GATE CLOSED · SİNYAL KESİLDİ';
+    if (lvC) {
+      lvC.setAttribute('cx', clamp(gx, 0, 300));
+      lvC.setAttribute('cy', clamp(gy, 0, 300));
+      lvC.setAttribute('fill', isDuck ? '#ff9f1c' : '#2ee673');
+    }
+    if (td.gateGrBig) td.gateGrBig.style.height = clamp(gmin / 40, 0, 1) * 96 + '%';
+    if (td.gateGrVal) td.gateGrVal.textContent = gmin >= 0.5 ? ('-' + Math.round(gmin)) : '0';
+    if (td.gateStat) {
+      td.gateStat.classList.remove('closed', 'ducking', 'bypass');
+      if (!c.gate.on) {
+        td.gateStat.classList.add('bypass');
+        if (td.gsT) td.gsT.textContent = 'BYPASS · GATE KAPALI';
+      } else if (isDuck) {
+        const ducking = keyDb > c.gate.thr;
+        td.gateStat.classList.toggle('ducking', ducking);
+        if (td.gsT) td.gsT.textContent = ducking ? `DUCKING AKTİF · -${Math.round(gmin)} dB` : 'DUCKER HAZIR · SİNYAL GEÇİYOR';
+      } else {
+        const open = keyDb >= c.gate.thr;
+        td.gateStat.classList.toggle('closed', !open);
+        if (td.gsT) td.gsT.textContent = open ? 'GATE OPEN · SİNYAL GEÇİYOR' : 'GATE CLOSED · SİNYAL KESİLDİ';
+      }
     }
   }
   if (S.view === 'comp') {
@@ -4746,14 +4616,16 @@ function tick(now) {
     const p = c.comp, cKey = clamp(isQu ? c._in : getCompKeyDb(c), -60, 0);
     const cx = (cKey + 60) / 60 * 300, cy = 300 - (compOut(cKey, p) + 60) / 60 * 300;
     const cLv = $('#cLive');
-    cLv.setAttribute('cx', clamp(cx, 0, 300)); cLv.setAttribute('cy', clamp(cy, 0, 300));
-    cLv.setAttribute('fill', (!isQu && p.mode === 'LIMITER') ? '#ff9f1c' : '#2ee673');
-    $('#compGrBig').style.height = clamp(c._gr / 18, 0, 1) * 96 + '%';
-    $('#compGrVal').textContent = c._gr >= 0.05 ? ('-' + c._gr.toFixed(1)) : '0.0';
-    $('#grNow').textContent = c._gr >= 0.05 ? ('-' + c._gr.toFixed(1) + ' dB') : '0.0 dB';
+    if (cLv) {
+      cLv.setAttribute('cx', clamp(cx, 0, 300)); cLv.setAttribute('cy', clamp(cy, 0, 300));
+      cLv.setAttribute('fill', (!isQu && p.mode === 'LIMITER') ? '#ff9f1c' : '#2ee673');
+    }
+    if (td.compGrBig) td.compGrBig.style.height = clamp(c._gr / 18, 0, 1) * 96 + '%';
+    if (td.compGrVal) td.compGrVal.textContent = c._gr >= 0.05 ? ('-' + c._gr.toFixed(1)) : '0.0';
+    if (td.grNow) td.grNow.textContent = c._gr >= 0.05 ? ('-' + c._gr.toFixed(1) + ' dB') : '0.0 dB';
     hist.push(c._gr); hist.shift();
     const hp = hist.map((v, k) => [k * 2, clamp(v / 18, 0, 1) * 20 + 2]);
-    $('#grHist').innerHTML = `<path d="${mkPath(hp)}" fill="none" stroke="#ff9f1c" stroke-width="1.8" vector-effect="non-scaling-stroke"/>`;
+    if (td.grHistPath) td.grHistPath.setAttribute('d', mkPath(hp));
   }
   if (S.view === 'ducker') {
     if (!c.ducker && NG.mkDucker) c.ducker = NG.mkDucker();
@@ -4772,19 +4644,18 @@ function tick(now) {
       dLv.setAttribute('cy', dy);
       dLv.setAttribute('fill', ducking ? '#ff3b47' : '#ffae2b');
     }
-    if ($('#duckGrBig')) $('#duckGrBig').style.height = clamp((c._duckGr || 0) / 60, 0, 1) * 96 + '%';
-    if ($('#duckGrVal')) $('#duckGrVal').textContent = (c._duckGr || 0) >= 0.5 ? ('-' + Math.round(c._duckGr)) : '0';
-    const dSt = $('#duckStat');
-    if (dSt) {
-      dSt.classList.remove('closed', 'ducking', 'bypass');
+    if (td.duckGrBig) td.duckGrBig.style.height = clamp((c._duckGr || 0) / 60, 0, 1) * 96 + '%';
+    if (td.duckGrVal) td.duckGrVal.textContent = (c._duckGr || 0) >= 0.5 ? ('-' + Math.round(c._duckGr)) : '0';
+    if (td.duckStat) {
+      td.duckStat.classList.remove('closed', 'ducking', 'bypass');
       if (!dk.on) {
-        dSt.classList.add('bypass');
-        if ($('#dkStatT')) $('#dkStatT').textContent = 'BYPASS · QU-24 DUCKER KAPALI';
+        td.duckStat.classList.add('bypass');
+        if (td.dkStatT) td.dkStatT.textContent = 'BYPASS · QU-24 DUCKER KAPALI';
       } else if (ducking) {
-        dSt.classList.add('ducking');
-        if ($('#dkStatT')) $('#dkStatT').textContent = `DUCKING AKTİF · -${Math.round(c._duckGr || dk.depth)} dB (${getDuckerTriggerLabel(dk.trigger)})`;
+        td.duckStat.classList.add('ducking');
+        if (td.dkStatT) td.dkStatT.textContent = `DUCKING AKTİF · -${Math.round(c._duckGr || dk.depth)} dB (${getDuckerTriggerLabel(dk.trigger)})`;
       } else {
-        if ($('#dkStatT')) $('#dkStatT').textContent = `DUCKER HAZIR · TETİK: ${getDuckerTriggerLabel(dk.trigger)}`;
+        if (td.dkStatT) td.dkStatT.textContent = `DUCKER HAZIR · TETİK: ${getDuckerTriggerLabel(dk.trigger)}`;
       }
     }
   }
@@ -5241,8 +5112,6 @@ runBootStep('buildStatic', () => buildStatic());
 runBootStep('buildStrips', () => NG.buildStrips());
 runBootStep('wireControls', () => wireControls());
 runBootStep('wireNav', () => wireNav());
-const ammBtn = $('#btnAutomix');
-if (ammBtn) ammBtn.onclick = () => setView(S.view === 'automix' ? 'mixer' : 'automix');
 const libRailBtn = $('#btnRailLib');
 if (libRailBtn) {
   libRailBtn.onclick = () => {

@@ -367,26 +367,6 @@
    4) YALNIZCA TELEFONDA AKTİF 2 SAYFALI DSP BÖLMELERİ
    ========================================================= */
 
-/* --- 4A) CH VIEW (#v-overview): P1 = INPUT · GATE · PEQ | P2 = COMP · MAIN · BUS --- */
-#app.is-phone[data-phone-page="1"] #v-overview .b-dyn,
-#app.is-phone[data-phone-page="1"] #v-overview .b-main,
-#app.is-phone[data-phone-page="1"] #v-overview .b-bus {
-  display: none !important;
-}
-#app.is-phone[data-phone-page="2"] #v-overview .b-in,
-#app.is-phone[data-phone-page="2"] #v-overview .b-gate,
-#app.is-phone[data-phone-page="2"] #v-overview .b-eq {
-  display: none !important;
-}
-#app.is-phone #v-overview .blocks {
-  height: 100% !important;
-  gap: 6px !important;
-}
-#app.is-phone #v-overview .blk {
-  flex: 1 1 0 !important;
-  padding: 6px 8px !important;
-}
-
 /* --- 4B) PREAMP (#v-preamp): P1 = METER · SWITCH · SLIDERS | P2 = DELAY · LABEL/COLOR/GRP · INSERT --- */
 #app.is-phone[data-phone-page="1"] #v-preamp .pre-dly-col,
 #app.is-phone[data-phone-page="1"] #v-preamp .ident,

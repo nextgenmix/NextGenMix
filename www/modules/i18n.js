@@ -557,6 +557,7 @@
   }
 
   let _applying = false;
+  let _everTranslated = (currentLang !== 'tr');
 
   function translateNode(node, lang) {
     if (!node) return;
@@ -642,9 +643,14 @@
 
   function startObserver() {
     if (!document.body) return;
-    apply(document.body);
+    if (currentLang !== 'tr') {
+      _everTranslated = true;
+      apply(document.body);
+    } else {
+      document.documentElement.lang = 'tr';
+    }
     const mo = new MutationObserver((muts) => {
-      if (_applying) return;
+      if (_applying || (currentLang === 'tr' && !_everTranslated)) return;
       for (let i = 0; i < muts.length; i++) {
         const m = muts[i];
         if (m.type === 'childList' && m.addedNodes.length) {
@@ -658,6 +664,7 @@
   function setLang(code) {
     if (!LANGS.some(l => l.code === code)) return;
     currentLang = code;
+    if (code !== 'tr') _everTranslated = true;
     try { localStorage.setItem(STORAGE_KEY, code); } catch (_) {}
     apply(document.body);
     // Aktif ekranın kendi renderını da tazele (ör. Setup buton vurgulama)

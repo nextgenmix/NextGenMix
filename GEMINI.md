@@ -30,8 +30,8 @@ Bu dosya, **NextGen Mix** projesinde farklı bir bilgisayar veya yeni bir oturum
   - `www/modules/tools.js` & `tools.css`: 64 bant sabit dB ölçekli RTA + 6 bant gerçek XR18 AFS (LR / BUS 1–6), Sig Gen (XR18 OSC / Tablet / İkisi + Sweep), Tören / Kafe Safe Player (yerel dosya + ağ URL + çoklu kanal oto-susturma + çift dokunma korumalı 18-CH Virtual Soundcheck `USB ↔ Analog`), 1 kHz Loopback Hat Testi & Kablo Pin Rehberi.
   - `www/modules/settings.js` & `settings.css`: `SYSTEM SETUP` (**5 dilli `LANGUAGE: EN | TR | DE | ES | FR`**, onaylı mikser seçici, `48 / 44.1 kHz`, tablet ergonomisi, `EKRAN DÜZENİ: OTO | TABLET | TELEFON`, çift onaylı Factory Init), `NETWORK & OSC` (canlı UDP tarama + canlı TX/RX OSC monitörü), `SHOW & BACKUP` (gerçek yerel yedek + tam JSON), `USER ACCESS` (Admin/Senior/Junior + Kafe Kiosk politikası) ve `LİSANS` (Cihaz Kodu + çevrimdışı ECDSA aktivasyon).
   - `www/modules/mobile.js` & `mobile.css`: Cep telefonu yatay düzeni (`#app.is-phone`, `667×375` iPhone SE dahil `≤540px` yükseklik / `≤940px` genişlik otomatik veya manuel), Tam Boy Fader ↔ Tam Boy DSP geçişi (`#phonePaneBtn`), telefona özel akıllı 2 sayfalı DSP ok geçişi (`#phonePageBtn`) + hızlı `PEQ/GATE/COMP IN` tuşu (`#phoneDspInBtn`), tam boy Master Fader (kanal içi stereo `L | R` metre + alt `PAFL/SOF`), katlanabilir 2 sütunlu sağ `MIX ▾` çekmecesi (`#phoneMixBtn`), kompakt mikser modalı & `Scenes` butonları, FX altta 4 yatay slot + solda `FX DÜZENLE / EFEKTİ KANALA UYGULA (1–8 / 9–16)` rayı + kaydırılabilir Front Panel.
-  - `www/sw.js`: Service Worker önbellek sürümü (güncel: `ngmix-shell-v99`, `cache: 'no-cache'` ağ öncelikli).
-  - `tools/perf-audit.js`: Geliştirici statik sağlık & performans denetçisi (`node tools/perf-audit.js` — modül boyutları, RAF/setInterval döngüleri, ölü `#id` sorguları ve ağır CSS taraması).
+  - `www/sw.js`: Service Worker önbellek sürümü (güncel: `ngmix-shell-v101`, `cache: 'no-cache'` ağ öncelikli).
+  - `tools/perf-audit.js` & `tools/perf-audit.py`: Geliştirici 7 maddelik ölü kod & sistem yükü takip denetçisi (`node tools/perf-audit.js` veya `python tools/perf-audit.py` — modül boyutları, RAF/setInterval döngüleri, JS→HTML ölü `#id` sorguları, HTML→JS/CSS sahipsiz `#id` blokları, kaldırılan özellik/marka izleri, `tick()` içi hot-path ve Android `sw.js` eşitleme kontrolü).
   - `android/app/src/main/java/com/nextgenmix/controller/MainActivity.java`: Android `NativeUdp` (`rebindSocket` + `WifiLock` `LOW_LATENCY`/`HIGH_PERF` + `onResume`) + `NativeTcp` (Qu-24 port `51325` MIDI/SysEx akışı) + `NativeLicense` (`ANDROID_ID` → `NGM-XXXX-XXXX`, Java `SHA256withECDSA` + `raw64ToDer`, `SharedPreferences`) eklentileri.
   - `android/app/src/main/AndroidManifest.xml`: `sensorLandscape` yatay ekran kilidi + `usesCleartextTraffic="true"` yerel HTTP izni.
   - `android/gradle.properties`: Windows Türkçe yol karakterleri (`Masaüstü`) için `android.overridePathCheck=true` ayarı.
@@ -52,9 +52,11 @@ Bu dosya, **NextGen Mix** projesinde farklı bir bilgisayar veya yeni bir oturum
    - **Encoder / Buton Tasarımı**: Tavuk-kafa (chicken-head) knob kullanılmaz; fırçalanmış metal LED halkalı encoder tercih edilir.
    - **Dokunmatik Ergonomi (Sıfır Native `<select>`)**: Dokunmatik tablet/telefon arayüzlerinde mouse tipi native `<select>` açılır kutusu kullanılmaz; bunun yerine dokunmatik açılır-kapanır alanlar (akordiyon) veya yüzer seçici pencereler (floating picker popup) kullanılır.
    - **Kırılmaz Admin Kilidi**: Ana Admin (`u-foh`, Master PIN `1985`) asla silinemez/düşürülemez; `USER ACCESS` düzenleme listesinde kullanıcıya tıklamak Admin oturumunu düşürmez.
-5. **Doğrulama & Eşitleme Disiplini**:
+5. **Doğrulama, Temizlik & Eşitleme Disiplini (Ölü Kod Takip Kuralı)**:
+   - Bir bileşen, ekran veya buton yenilendiğinde ya da kaldırıldığında **yalnızca yeni kodu eklemekle yetinme**; eski HTML, JS olay dinleyicileri, `renderControls()` / `tick()` güncellemeleri ve artık kullanılmayan `#id` sorgularını da aynı adımda temizle.
+   - Her düzenleme sonrası **mutlaka** `node tools/perf-audit.js` (Node yoksa `python tools/perf-audit.py`) çalıştırıp **0 ölü `#id`**, **0 kaldırılan özellik izi** ve **0 `tick()` hot-path** (`innerHTML` / `$$()`) doğrula.
    - JS sözdizimi kontrolü: `node --check www/modules/<dosya>.js`
-   - Android varlık eşitleme: `node node_modules/@capacitor/cli/bin/capacitor sync android` + `www/sw.js` `CACHE` sürümü artırılır.
+   - Android varlık eşitleme: `node node_modules/@capacitor/cli/bin/capacitor sync android` (Node yoksa `Copy-Item www\* android\app\src\main\assets\public\ -Recurse -Force`) + `www/sw.js` `CACHE` sürümü artırılır.
    - Görsel değişiklikler `http://localhost:4173` (`1280x800`) üzerinde canlı tarayıcı ve ekran görüntüsü ile doğrulanır.
 
 ---

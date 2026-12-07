@@ -1072,6 +1072,7 @@ NG.renderFx = function() {
   `;
 
   wireFxEvents(root, idx);
+  refreshFxAnimDom();
   startFxAnimLoop();
 };
 
@@ -1571,7 +1572,29 @@ function wireFxEvents(root, idx) {
   }
 }
 
-/* ---------------- 60fps Canlı Animasyon Motoru (Yalnızca FX Sekmesi Açıkken Çalışır, Çıkınca Durur) ---------------- */
+/* ---------------- 30fps Canlı Animasyon Motoru (Yalnızca FX Sekmesi Açıkken Çalışır, Çıkınca Durur) ---------------- */
+let fxAnimDom = { root: null, meters: [], animCv: null, geqRtaCv: null };
+let fxLastTs = 0;
+
+function refreshFxAnimDom() {
+  const root = $('#fxScreen');
+  if (!root) {
+    fxAnimDom = { root: null, meters: [], animCv: null, geqRtaCv: null };
+    return;
+  }
+  const cnt = (S.fxRack && S.fxRack.length) ? S.fxRack.length : 4;
+  const meters = [];
+  for (let k = 0; k < cnt; k++) {
+    meters.push([$(`[data-fxm="L${k}"]`, root), $(`[data-fxm="R${k}"]`, root)]);
+  }
+  fxAnimDom = {
+    root,
+    meters,
+    animCv: $('#fxAnimCanvas', root),
+    geqRtaCv: $('#fxGeqRtaCanvas', root)
+  };
+}
+
 function stopFxAnimLoop() {
   if (fxAnimRaf) {
     cancelAnimationFrame(fxAnimRaf);
@@ -1588,46 +1611,49 @@ function startFxAnimLoop() {
       return;
     }
     fxAnimRaf = requestAnimationFrame(step);
+    if (now - fxLastTs < 33) return;
+    fxLastTs = now;
     const t = now * 0.001;
     const maxFx = Math.max(3, (S.fxRack ? S.fxRack.length - 1 : 3));
     const idx = clamp(S.fxSel || 0, 0, maxFx);
     const fx = S.fxRack[idx];
     if (!fx) return;
 
-    // 1) Sol raydaki 4 slotun canlı stereo metreleri
-    const root = $('#fxScreen');
-    if (root) {
-      S.fxRack.forEach((sl, k) => {
-        const live = sl.active && !sl.mute && !S.safeMute;
-        const lvL = live ? clamp(36 + 34 * Math.sin(t * (2.3 + k * 0.5) + k) + 16 * Math.sin(t * 5.7 + k * 2), 8, 94) : 0;
-        const lvR = live ? clamp(34 + 32 * Math.sin(t * (2.4 + k * 0.5) + k + 0.6) + 15 * Math.cos(t * 5.3 + k), 8, 92) : 0;
-        const elL = $(`[data-fxm="L${k}"]`, root);
-        const elR = $(`[data-fxm="R${k}"]`, root);
-        if (elL) elL.style.width = lvL.toFixed(0) + '%';
-        if (elR) elR.style.width = lvR.toFixed(0) + '%';
-      });
+    if (!fxAnimDom.root || !fxAnimDom.root.isConnected || (fxAnimDom.animCv && !fxAnimDom.animCv.isConnected)) {
+      refreshFxAnimDom();
+    }
+
+    // 1) Sol raydaki slotların canlı stereo metreleri (önbellekli DOM — 0 querySelector!)
+    const meters = fxAnimDom.meters;
+    for (let k = 0; k < S.fxRack.length; k++) {
+      const sl = S.fxRack[k];
+      const pair = meters[k];
+      if (!pair) continue;
+      const live = sl.active && !sl.mute && !S.safeMute;
+      const lvL = live ? clamp(36 + 34 * Math.sin(t * (2.3 + k * 0.5) + k) + 16 * Math.sin(t * 5.7 + k * 2), 8, 94) : 0;
+      const lvR = live ? clamp(34 + 32 * Math.sin(t * (2.4 + k * 0.5) + k + 0.6) + 15 * Math.cos(t * 5.3 + k), 8, 92) : 0;
+      if (pair[0]) pair[0].style.width = lvL.toFixed(0) + '%';
+      if (pair[1]) pair[1].style.width = lvR.toFixed(0) + '%';
     }
 
     // 2) Quick View canlı Canvas animasyonu
-    const cv = $('#fxAnimCanvas');
-    if (cv) drawFxVisual(cv, fx, idx, t);
+    if (fxAnimDom.animCv) drawFxVisual(fxAnimDom.animCv, fx, idx, t);
 
     // 3) 31-Bant GEQ arka plan RTA animasyonu
-    const rtaCv = $('#fxGeqRtaCanvas');
-    if (rtaCv) drawGeqRta(rtaCv, fx, t);
+    if (fxAnimDom.geqRtaCv) drawGeqRta(fxAnimDom.geqRtaCv, fx, t);
   };
   fxAnimRaf = requestAnimationFrame(step);
 }
 
 function prepCanvas(cv) {
-  const r = cv.getBoundingClientRect();
-  if (r.width < 10 || r.height < 10) return null;
+  const cw = cv.clientWidth, ch = cv.clientHeight;
+  if (cw < 10 || ch < 10) return null;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
+  const w = Math.round(cw * dpr), h = Math.round(ch * dpr);
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
   const ctx = cv.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  return { ctx, W: r.width, H: r.height };
+  return { ctx, W: cw, H: ch };
 }
 
 function drawFxVisual(cv, fx, idx, t) {

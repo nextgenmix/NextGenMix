@@ -1201,21 +1201,24 @@
     }
   }
 
-  /* ---------------- 60fps Canlı RTA, SigGen Dalga & Loopback Animasyon Motoru ---------------- */
+  /* ---------------- 30fps Canlı RTA, SigGen Dalga & Loopback Animasyon Motoru ---------------- */
   let animRaf = 0;
+  let tlLastTs = 0;
+  let rtaBarGrad = null, rtaBarGradH = 0, rtaBarGradCtx = null;
+  let lastFreezeSig = "";
   const RTA_N = 64;
   const rtaCur = new Float32Array(RTA_N).fill(0.05);
   const rtaPeak = new Float32Array(RTA_N).fill(0.05);
 
   function prepCanvas(cv) {
-    const r = cv.getBoundingClientRect();
-    if (r.width < 10 || r.height < 10) return null;
+    const cw = cv.clientWidth, ch = cv.clientHeight;
+    if (cw < 10 || ch < 10) return null;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
+    const w = Math.round(cw * dpr), h = Math.round(ch * dpr);
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
     const ctx = cv.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    return { ctx, W: r.width, H: r.height };
+    return { ctx, W: cw, H: ch };
   }
 
   function stopToolsAnimLoop() {
@@ -1229,6 +1232,7 @@
   function startToolsAnimLoop() {
     const appEl = $("app");
     if (animRaf || !appEl || appEl.dataset.screen !== "tools") return;
+    lastFreezeSig = "";
     const step = (now) => {
       const app = $("app");
       if (!app || app.dataset.screen !== "tools") {
@@ -1236,6 +1240,8 @@
         return;
       }
       animRaf = requestAnimationFrame(step);
+      if (now - tlLastTs < 33) return;
+      tlLastTs = now;
       const t = now * 0.001;
 
       const rtaCv = $("tlRtaCanvas");
@@ -1252,6 +1258,14 @@
     if (!g) return;
     const { ctx, W, H } = g;
     const rta = T.rta, fb = T.feedback;
+
+    if (rta.freeze) {
+      const fSig = `${W}x${H}|${rta.peakHold}|${fb.enabled}|${fb.filters.map(f => f.active ? f.hz + '/' + f.gain : '').join(',')}`;
+      if (fSig === lastFreezeSig) return;
+      lastFreezeSig = fSig;
+    } else {
+      lastFreezeSig = "";
+    }
 
     ctx.clearRect(0, 0, W, H);
     // Yatay dB ızgarası
@@ -1303,12 +1317,17 @@
     }
 
     const bw = W / RTA_N;
-    const barGrad = ctx.createLinearGradient(0, H, 0, 14);
-    barGrad.addColorStop(0.00, "rgba(30, 200, 255, 0.82)");
-    barGrad.addColorStop(0.56, "rgba(46, 230, 115, 0.86)");
-    barGrad.addColorStop(0.76, "rgba(255, 208, 38, 0.90)");
-    barGrad.addColorStop(0.88, "rgba(255, 159, 28, 0.94)");
-    barGrad.addColorStop(0.96, "rgba(255, 59, 71, 0.98)");
+    if (!rtaBarGrad || rtaBarGradH !== H || rtaBarGradCtx !== ctx) {
+      rtaBarGrad = ctx.createLinearGradient(0, H, 0, 14);
+      rtaBarGrad.addColorStop(0.00, "rgba(30, 200, 255, 0.82)");
+      rtaBarGrad.addColorStop(0.56, "rgba(46, 230, 115, 0.86)");
+      rtaBarGrad.addColorStop(0.76, "rgba(255, 208, 38, 0.90)");
+      rtaBarGrad.addColorStop(0.88, "rgba(255, 159, 28, 0.94)");
+      rtaBarGrad.addColorStop(0.96, "rgba(255, 59, 71, 0.98)");
+      rtaBarGradH = H;
+      rtaBarGradCtx = ctx;
+    }
+    const barGrad = rtaBarGrad;
     for (let i = 0; i < RTA_N; i++) {
       const v = rtaCur[i];
       const bh = v * (H - 14);

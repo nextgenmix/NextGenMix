@@ -136,7 +136,6 @@ svg{display:block}
 .rb.red.o2{background:#230c10;color:#e06870;border-color:#5e222a}
 .rb.red.o2.on{background:linear-gradient(#ff5460,#b81d28);color:#fff;border-color:#ff99a0;box-shadow:0 0 10px rgba(255,59,71,.35)}
 .slotinfo{display:none}
-#bankToggle{display:block;margin-top:auto;flex:0 0 38px;font-size:9.5px}
 
 /* ---------- 3) Orta Alan ---------- */
 #center{left:98px;top:58px;right:128px;bottom:8px;display:flex;flex-direction:column;gap:5px}
@@ -294,10 +293,6 @@ svg{display:block}
 .b-in .mini{background:#170c0f;border-color:#4c2228;color:#a8555c}
 .b-in .mini.on{background:linear-gradient(180deg,#0c311b,#072112);border-color:#2ee673;color:#3cf283;box-shadow:0 0 6px rgba(46,230,115,.2)}
 .b-in .mini.red.on{background:linear-gradient(#ff5460,#b81d28);color:#fff;border-color:#ff99a0;box-shadow:0 0 7px rgba(255,59,71,.35)}
-.mini-graph{width:100%;height:58px;border:1px solid var(--line2);border-radius:5px;background:#04080c;flex:none}
-.mini-graph path{fill:none;stroke:var(--cy);stroke-width:2.2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
-#mgGate path{stroke:var(--gr)} #mgComp path{stroke:var(--am)}
-#mgEq path{stroke:var(--am)} #mgEq line{stroke:#1c2c3d;vector-effect:non-scaling-stroke}
 .duo{display:flex;gap:8px;justify-content:center;align-items:stretch;flex:1;min-height:0;max-height:102px;width:100%;margin:auto 0}
 .duo>div{display:flex;flex-direction:column;align-items:center;gap:3px;flex:1;min-height:0}
 .duo>.gr-col-mini{flex:0 0 34px}

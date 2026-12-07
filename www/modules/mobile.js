@@ -21,7 +21,6 @@ let lastDspView = '';
 
 // Her DSP ekranının telefonda 1. ve 2. sayfa isimleri
 const PAGE_META = {
-  overview: { p1: 'GİRİŞ · EQ',  p2: 'DYN · BUS' },
   preamp:   { p1: 'GAIN · HPF',  p2: 'İSİM · DLY' },
   peq:      { p1: 'EĞRİ · RTA',  p2: 'BANT · Q' },
   gate:     { p1: 'EĞRİ · AYAR', p2: 'MOD · KEY' },

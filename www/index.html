@@ -103,107 +103,6 @@
         </div>
       </div>
 
-      <!-- ===== CH VIEW (özet) ===== -->
-      <div class="view on" id="v-overview">
-        <div class="blocks">
-          <div class="blk b-in" data-go="preamp">
-            <h4>CHANNEL INPUT</h4>
-            <div class="r2"><button class="mini" data-tog="link">LINK</button><button class="mini red" data-tog="v48">+48V</button></div>
-            <div class="r2"><button class="mini" data-tog="phase" data-on="Ø 180°" data-off="Ø 0°">Ø 0°</button><button class="mini" data-tog="dlyOn" data-on="DLY ON" data-off="DLY OFF">DLY OFF</button></div>
-            <div class="ov-dock">
-              <div class="ov-col">
-                <span class="capt gain-c"><small>GAIN</small> <em data-bind="gain" data-fmt="gain"></em></span>
-                <div class="ov-fwrap">
-                  <div class="vtrack vctl" data-vctl="gain" data-min="-12" data-max="60" data-step="0.5"><u id="gainFill"></u><span class="knob" id="gainThumb"></span></div>
-                  <div class="vscale"><span>+60</span><span>+36</span><span>+18</span><span>0</span><span>-12</span></div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="blk b-gate green" data-go="gate">
-            <h4>NOISE GATE</h4>
-            <button class="pillbtn green" data-tog="gate.on" data-on="GATE · IN" data-off="GATE · OFF"></button>
-            <svg class="mini-graph" id="mgGate" viewBox="0 0 100 60" preserveAspectRatio="none"><path d=""/><circle id="mgGateDot" r="3" fill="#2ee673"/></svg>
-            <div class="ov-dock duo-dock">
-              <div class="ov-col">
-                <span class="capt" data-bind="gate.thr" data-fmt="thr"></span>
-                <div class="ov-fwrap">
-                  <div class="vtrack s vctl green-c" data-vctl="gate.thr" data-min="-80" data-max="0" data-step="0.5"><u id="gateThrFill"></u><span class="knob" id="gateThrKnob"></span></div>
-                  <div class="vscale"><span>0</span><span>-20</span><span>-40</span><span>-60</span><span>-80</span></div>
-                </div>
-              </div>
-              <div class="ov-col gr-col-mini">
-                <span class="capt">GR</span>
-                <div class="ov-fwrap"><div class="vtrack s gr-mini"><u class="red" id="gateGrMini"></u></div></div>
-              </div>
-            </div>
-          </div>
-
-          <div class="blk b-eq cyan" data-go="peq">
-            <h4>EQUALIZER</h4>
-            <button class="pillbtn cyan" data-tog="eq.on" data-on="PEQ · IN" data-off="PEQ · OFF"></button>
-            <svg class="mini-graph" id="mgEq" viewBox="0 0 100 50" preserveAspectRatio="none"><line x1="0" y1="25" x2="100" y2="25"/><path d=""/></svg>
-            <button class="pillbtn cyan" id="lcBtn" data-tog="lc" data-on="HPF · IN" data-off="HPF · OFF"></button>
-            <div class="ov-dock">
-              <div class="ov-col">
-                <span class="capt cy-c"><small>HPF</small> <em id="lcFreqVal">100 Hz</em></span>
-                <div class="ov-fwrap">
-                  <div class="vtrack s vctl" data-vctl="lcFreq" data-min="20" data-max="400" data-log="1"><u id="lcFill"></u><span class="knob" id="lcThumb"></span></div>
-                  <div class="vscale"><span>400</span><span>200</span><span>100</span><span>50</span><span>20</span></div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="blk b-dyn amber" data-go="comp">
-            <h4>DYNAMICS</h4>
-            <button class="pillbtn amber" data-tog="comp.on" data-on="COMP · IN" data-off="COMP · OFF"></button>
-            <svg class="mini-graph" id="mgComp" viewBox="0 0 100 60" preserveAspectRatio="none"><path d=""/><circle id="mgCompDot" r="3" fill="#ff9f1c"/></svg>
-            <div class="ov-dock duo-dock">
-              <div class="ov-col">
-                <span class="capt" data-bind="comp.thr" data-fmt="thr"></span>
-                <div class="ov-fwrap">
-                  <div class="vtrack s vctl amber-c" data-vctl="comp.thr" data-min="-60" data-max="0" data-step="0.5"><u id="compThrFill"></u><span class="knob" id="compThrKnob"></span></div>
-                  <div class="vscale"><span>0</span><span>-15</span><span>-30</span><span>-45</span><span>-60</span></div>
-                </div>
-              </div>
-              <div class="ov-col gr-col-mini">
-                <span class="capt red" id="compGrTxt">GR -0.0</span>
-                <div class="ov-fwrap"><div class="vtrack s gr-mini"><u class="red" id="compGrMini"></u></div></div>
-              </div>
-            </div>
-          </div>
-
-          <div class="blk b-main" data-go="sends">
-            <h4>MAIN &amp; ASSIGN</h4>
-            <button class="pillbtn amber" id="mainAssign">LR · MAIN</button>
-            <div class="panbox">
-              <span class="pan-lbl">PAN</span>
-              <div class="panrow">
-                <span class="pan-end">L</span>
-                <div class="pantrack" id="ovPanTrack" data-ctl="pan" data-min="-100" data-max="100" data-fmt="pan0" data-step="1" title="Çift tıkla: 0">
-                  <s class="pan-mid"></s>
-                  <u id="panFill"></u>
-                  <i id="panNeedle"></i>
-                </div>
-                <span class="pan-end">R</span>
-              </div>
-              <b class="pan-val" data-bind="pan" data-fmt="pan0">0</b>
-            </div>
-            <div class="grp"><span>AUTO MIX</span><div class="circs"><button class="circ" data-opt="amix" data-val="X">X</button><button class="circ" data-opt="amix" data-val="Y">Y</button></div></div>
-            <div class="grp"><span>DCA GROUPS</span><div class="circs" id="dcaCircs"></div></div>
-            <div class="grp"><span>MUTE GROUPS</span><div class="sqs" id="mgSqs"></div></div>
-            <div class="grp"><span>CUSTOM LAYERS</span><div class="sqs" id="clAssign"></div></div>
-          </div>
-
-          <div class="blk b-bus" data-go="sends">
-            <h4>BUS / FX SENDS</h4>
-            <div class="busbars" id="busBars"></div>
-          </div>
-        </div>
-      </div>
-
       <!-- ===== PREAMP ===== -->
       <div class="view" id="v-preamp">
         <div class="pre-shell">
@@ -701,7 +600,7 @@
               <div class="sq-box"><svg id="compBig" viewBox="0 0 300 300"></svg></div>
               <div class="gr-strip">
                 <span>GR</span>
-                <svg id="grHist" viewBox="0 0 220 24" preserveAspectRatio="none"></svg>
+                <svg id="grHist" viewBox="0 0 220 24" preserveAspectRatio="none"><path id="grHistPath" fill="none" stroke="#ff9f1c" stroke-width="1.8" vector-effect="non-scaling-stroke"/></svg>
                 <b id="grNow">-0.0 dB</b>
               </div>
             </div>
