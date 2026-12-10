@@ -10,11 +10,21 @@ jobs:
       - name: Kodu Cek
         uses: actions/checkout@v4
 
+      - name: Node.js Kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
       - name: Java 17 Kur
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
+
+      - name: Bagimliliklari Yukle ve Capacitor Senkronize Et
+        run: |
+          npm install
+          npx cap sync android
 
       - name: APK Derle
         run: |
