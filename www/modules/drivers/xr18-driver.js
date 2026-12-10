@@ -231,20 +231,34 @@ const xr18Driver = {
   handshakeCmd() { return { address: '/xinfo', args: [] }; },
   /** Keep-alive paketi (2.5 sn'de bir) */
   keepAliveCmd() { return { address: '/xremote', args: [] }; },
-  /** Canlı metre abonelik paketleri (4.5 sn'de bir) */
+  /** Canlı metre abonelik paketleri (4.5 sn'de bir) — /meters/4 = RTA100 */
   meterSubscribeCmds() {
     return [
       { address: '/meters', args: [{ type: 's', value: '/meters/1' }] },
-      { address: '/meters', args: [{ type: 's', value: '/meters/2' }] },
+      { address: '/meters', args: [{ type: 's', value: '/meters/4' }] },
       { address: '/meters', args: [{ type: 's', value: '/meters/6' }] },
       { address: '/meters', args: [{ type: 's', value: '/meters/7' }] }
     ];
   },
 
+  /** Seçili kanal/bus/LR'ye göre XR18 RTA kaynağını yönlendirir */
+  cmdRtaSource(kind, idx0) {
+    let src = 28; // Main LR
+    if (kind === 'ch') {
+      const i = idx0 | 0;
+      src = i >= 16 ? 16 : Math.max(0, Math.min(15, i));
+    } else if (kind === 'bus') {
+      src = 22 + Math.max(0, Math.min(5, idx0 | 0));
+    } else if (kind === 'fx' || kind === 'fxrtn') {
+      src = 18 + Math.max(0, Math.min(3, idx0 | 0));
+    }
+    return { address: '/-stat/rta/source', args: [{ type: 'i', value: src }] };
+  },
+
   /** 2 Dalgalı tam senkronizasyon sorgu listesi (Python _full_sync_sequence ile birebir) */
   buildSyncQueries() {
     const wave1 = [
-      '/lr/mix/fader', '/lr/mix/on',
+      '/lr/mix/fader', '/lr/mix/on', '/-stat/rta/source',
       '/rtn/aux/mix/fader', '/rtn/aux/mix/on', '/rtn/aux/config/name', '/rtn/aux/config/color',
       '/config/mute/1', '/config/mute/2', '/config/mute/3', '/config/mute/4'
     ];
@@ -267,7 +281,7 @@ const xr18Driver = {
       const p = `/ch/${chPad(ch)}`;
       wave2.push(
         `${p}/mix/pan`, `${p}/eq/on`, `${p}/dyn/on`, `${p}/gate/on`,
-        `${p}/preamp/hpon`, `${p}/preamp/hpf`, `${p}/preamp/invert`, `${p}/preamp/rtntrim`,
+        `${p}/preamp/hpon`, `${p}/preamp/hpf`, `${p}/preamp/invert`, `${p}/preamp/rtnsw`, `${p}/preamp/rtntrim`,
         `${p}/config/insrc`,
         `/headamp/${chPad(ch)}/gain`, `/headamp/${chPad(ch)}/phantom`,
         `${p}/insert/on`, `${p}/insert/sel`,
@@ -293,7 +307,7 @@ const xr18Driver = {
     }
     wave2.push(
       '/rtn/aux/mix/01/pan', '/rtn/aux/mix/03/pan', '/rtn/aux/mix/05/pan',
-      '/rtn/aux/mix/pan', '/rtn/aux/mix/lr', '/rtn/aux/config/rtnsw', '/rtn/aux/grp/mute',
+      '/rtn/aux/mix/pan', '/rtn/aux/mix/lr', '/rtn/aux/preamp/rtnsw', '/rtn/aux/config/rtnsrc', '/rtn/aux/config/rtnsw', '/rtn/aux/grp/mute',
       '/rtn/aux/preamp/rtntrim', '/rtn/aux/preamp/invert', '/rtn/aux/eq/on'
     );
     for (let b = 1; b <= 4; b++) {
@@ -369,8 +383,8 @@ const xr18Driver = {
     return { address: `/ch/${chPad(chIdx0 + 1)}/preamp/hpf`, args: [{ type: 'f', value: conv.hpfToFloat(hz) }] };
   },
   cmdInputSource(chIdx0, isUsb) {
-    if (chIdx0 >= 16) return { address: '/rtn/aux/config/rtnsw', args: [{ type: 'i', value: isUsb ? 1 : 0 }] };
-    return { address: `/ch/${chPad(chIdx0 + 1)}/config/insrc`, args: [{ type: 'i', value: isUsb ? 1 : 0 }] };
+    if (chIdx0 >= 16) return { address: '/rtn/aux/preamp/rtnsw', args: [{ type: 'i', value: isUsb ? 1 : 0 }] };
+    return { address: `/ch/${chPad(chIdx0 + 1)}/preamp/rtnsw`, args: [{ type: 'i', value: isUsb ? 1 : 0 }] };
   },
   cmdChannelName(kind, idx0, name) {
     return { address: `${stripPrefix(kind, idx0)}/config/name`, args: [{ type: 's', value: String(name || '').slice(0, 12) }] };
@@ -661,7 +675,7 @@ const xr18Driver = {
       return true;
     }
 
-    if (address === '/meters/2' || vals.length >= 100) {
+    if (address === '/meters/4' || (address !== '/meters/1' && address !== '/meters/6' && address !== '/meters/7' && vals.length >= 100)) {
       const len = Math.min(100, vals.length);
       for (let i = 0; i < len; i++) meters.rta[i] = vals[i];
       meters.live = true;
@@ -799,8 +813,11 @@ const xr18Driver = {
       if (address === '/rtn/aux/config/color') {
         cA.color = conv.xrColorToHex(val); return true;
       }
-      if (address === '/rtn/aux/config/rtnsw') {
+      if (address === '/rtn/aux/preamp/rtnsw' || address === '/rtn/aux/config/rtnsw') {
         cA.src = val ? 'USB B' : 'LOCAL XLR'; return true;
+      }
+      if (address === '/rtn/aux/config/rtnsrc') {
+        cA.rtnSrc = val | 0; return true;
       }
       if (address === '/rtn/aux/grp/mute') {
         const mask = val | 0;
@@ -1029,7 +1046,8 @@ const xr18Driver = {
         c.name = val.trim() || ('CH ' + chPad(ci + 1)); return true;
       }
       if (sub === 'config/color') { c.color = conv.xrColorToHex(val); return true; }
-      if (sub === 'config/insrc') { c.src = val ? 'USB B' : 'LOCAL XLR'; return true; }
+      if (sub === 'preamp/rtnsw')  { c.src = val ? 'USB B' : 'LOCAL XLR'; return true; }
+      if (sub === 'config/insrc')  { c.inSrc = val | 0; return true; }
       if (sub === 'grp/mute') {
         const mask = val | 0;
         for (let k = 0; k < 4; k++) c.mg[k] = (mask & (1 << k)) ? 1 : 0;

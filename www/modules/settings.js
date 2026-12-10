@@ -174,6 +174,8 @@
       sampleRate: sys.sampleRate,
       keepAwake: sys.keepAwake,
       fineFader: sys.fineFader,
+      faderTouch: sys.faderTouch === "absolute" ? "absolute" : "relative",
+      faderSens: Number(sys.faderSens) || 0.85,
       dblTapZero: sys.dblTapZero,
       layoutMode: sys.layoutMode || "auto",
       procStartView: sys.procStartView || "mixer",
@@ -185,6 +187,9 @@
     if (!user) return false;
     const clean = String(input || "").trim();
     if (!clean) return false;
+    if (NG.DevTest && typeof NG.DevTest.tryPinUnlock === "function" && NG.DevTest.tryPinUnlock(clean)) {
+      return true;
+    }
     if (user.id === "u-foh" || user.level === "ADMIN") {
       return clean === MASTER_ADMIN_PIN || clean === String(user.pin || MASTER_ADMIN_PIN);
     }
@@ -219,6 +224,8 @@
       sampleRate: savedSys.sampleRate === "44.1 kHz" ? "44.1 kHz" : "48 kHz",
       keepAwake: savedSys.keepAwake !== false,
       fineFader: Boolean(savedSys.fineFader),
+      faderTouch: savedSys.faderTouch === "absolute" ? "absolute" : "relative",
+      faderSens: [0.45, 0.7, 0.85, 1].includes(Number(savedSys.faderSens)) ? Number(savedSys.faderSens) : 0.85,
       dblTapZero: savedSys.dblTapZero !== false,
       layoutMode: ["auto", "tablet", "phone"].includes(savedSys.layoutMode) ? savedSys.layoutMode : "auto",
       procStartView: (savedSys.procStartView === "overview") ? "overview" : ((savedSys.procStartView === "mixer" || savedSys.procStartView === "fader" || savedSys.procStartView === "fader-mini") ? "mixer" : "mixer"),
@@ -283,6 +290,7 @@
     return ST.access.users.find((u) => u.id === ST.access.activeUserId) || ST.access.users[0];
   }
   function isAdmin() {
+    if (NG.DevTest && typeof NG.DevTest.isBypassActive === "function" && NG.DevTest.isBypassActive()) return true;
     const u = getActiveUser();
     return Boolean(!u || u.id === "u-foh" || u.level === "ADMIN");
   }
@@ -730,8 +738,20 @@
                 <button class="${sys.keepAwake ? "on" : ""}" data-stact="sys-awake">${sys.keepAwake ? "✓ AÇIK" : "KAPALI"}</button>
               </div>
               <div class="st-sys-row">
-                <span>HASSAS FADER MODU (İNCE DOKUNUŞ HASSASİYETİ)</span>
-                <button class="${sys.fineFader ? "on" : ""}" data-stact="sys-fine">${sys.fineFader ? "✓ HASSAS" : "NORMAL"}</button>
+                <span>FADER DOKUNMA TEPKİSİ (X-AIR / GÖRECELİ)</span>
+                <div style="display:flex;gap:3px;flex-shrink:0;">
+                  ${[["relative", "GÖRECELİ"], ["absolute", "MUTLAK"]].map(([k, lbl]) => `
+                    <button class="${(sys.faderTouch || "relative") === k ? "on" : ""}" style="min-width:68px;padding:0 6px;" data-stact="sys-fadertouch" data-val="${k}">${lbl}</button>
+                  `).join("")}
+                </div>
+              </div>
+              <div class="st-sys-row">
+                <span>FADER HASSASİYETİ (DOKUNUŞ ÇARPANI)</span>
+                <div style="display:flex;gap:3px;flex-shrink:0;">
+                  ${[[0.45, "0.45x"], [0.7, "0.70x"], [0.85, "0.85x"], [1, "1.0x"]].map(([k, lbl]) => `
+                    <button class="${(sys.fineFader ? 0.45 : (Number(sys.faderSens) || 0.85)) === k ? "on" : ""}" style="min-width:44px;padding:0 5px;" data-stact="sys-fadersens" data-val="${k}">${lbl}</button>
+                  `).join("")}
+                </div>
               </div>
               <div class="st-sys-row">
                 <span>ÇİFT TIKLA FADER → 0 dB SIFIRLAMA</span>
@@ -1297,6 +1317,7 @@
           <div class="lic-act-row">
             <button class="st-big-act ok" data-stact="lic-activate">✓ LİSANSI DOĞRULA &amp; AKTİVE ET</button>
             <button class="st-big-act cy" data-stact="lic-paste">📋 PANODAN YAPIŞTIR</button>
+            ${NG.DevTest && typeof NG.DevTest.renderLicenseButtonHtml === "function" ? NG.DevTest.renderLicenseButtonHtml() : ""}
           </div>
 
           ${ST.licFeedback ? `<div class="lic-fb ${ST.licFeedbackOk ? "ok" : "err"}">${esc(ST.licFeedback)}</div>` : ""}
@@ -1756,9 +1777,25 @@
 
       case "sys-fine":
         sys.fineFader = !sys.fineFader;
+        sys.faderSens = sys.fineFader ? 0.45 : 0.85;
         saveSysPrefs(sys);
-        toast(sys.fineFader ? "Hassas Fader Modu AÇIK" : "Normal Fader Modu");
+        toast(sys.fineFader ? "Hassas Fader Modu AÇIK (0.45x)" : "Dengeli Fader Modu (0.85x)");
         break;
+
+      case "sys-fadertouch":
+        sys.faderTouch = val === "absolute" ? "absolute" : "relative";
+        saveSysPrefs(sys);
+        toast(sys.faderTouch === "relative" ? "Göreceli Fader (Sıçramasız X-Air Hissi)" : "Mutlak Fader (Dokunulan Yere Atlar)");
+        break;
+
+      case "sys-fadersens": {
+        const sVal = Number(val) || 0.85;
+        sys.faderSens = sVal;
+        sys.fineFader = sVal <= 0.46;
+        saveSysPrefs(sys);
+        toast(`Fader Hassasiyeti: ${sVal.toFixed(2)}x`);
+        break;
+      }
 
       case "sys-dblzero":
         sys.dblTapZero = !sys.dblTapZero;
@@ -2098,6 +2135,14 @@
         const ta = $("stLicInput");
         const raw = ta ? ta.value.trim() : (ST.licDraft || "");
         ST.licDraft = raw;
+        if (NG.DevTest && typeof NG.DevTest.tryLicenseInput === "function" && NG.DevTest.tryLicenseInput(raw)) {
+          ST.licDraft = "";
+          ST.licFeedbackOk = true;
+          ST.licFeedback = "🧪 TEST ADMIN (2027) AKTİF · Lisans kontrolü test modunda devredışı!";
+          toast("🧪 Test Admin (2027) açıldı!");
+          renderSettingsScreen();
+          return;
+        }
         if (NG.License) {
           NG.License.activate(raw).then((res) => {
             ST.licFeedbackOk = Boolean(res.ok);
@@ -2113,6 +2158,10 @@
         }
         return;
       }
+
+      case "devtest-open":
+        if (NG.DevTest && typeof NG.DevTest.open === "function") NG.DevTest.open();
+        return;
 
       case "lic-clear":
         if (isAdmin() && NG.License) {

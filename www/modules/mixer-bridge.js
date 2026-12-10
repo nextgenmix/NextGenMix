@@ -187,6 +187,7 @@ NG.MixerBridge = {
             }
             this._lastRxTs = performance.now();
             drv.handleQuUdpPacket(u8, this.meters);
+            if (this._rxTap) { try { this._rxTap({ transport: 'qu-udp', cmd: u8[1], raw: u8, handled: true }); } catch (_) {} }
           }
           return;
         }
@@ -216,6 +217,7 @@ NG.MixerBridge = {
         if (res.events && res.events.length) {
           this._logTraffic('RX', '/qu24/native', [res.events.join(' · ')]);
         }
+        if (this._rxTap) { try { this._rxTap({ transport: 'qu-native', events: res.events || [], raw: u8, handled: !!res.changed || !!(res.events && res.events.length) }); } catch (_) {} }
         if (res.changed) {
           this._scheduleUiRender();
         }
@@ -263,6 +265,7 @@ NG.MixerBridge = {
           if (res.events && res.events.length) {
             this._logTraffic('RX', '/qu24/midi', [res.events.join(' · ')]);
           }
+          if (this._rxTap) { try { this._rxTap({ transport: 'qu-midi', events: res.events || [], raw: u8, handled: !!res.changed || !!(res.events && res.events.length) }); } catch (_) {} }
           if (res.changed) this._scheduleUiRender();
         }
       } catch (e) {
@@ -957,9 +960,13 @@ NG.MixerBridge = {
     }
 
     // 4. Parametreyi NG.S / NG.G içine işle ve tek rAF içinde arayüzü tazele
+    let changed = false;
     if (drv && drv.applyParameter && NG.S && NG.G) {
-      const changed = drv.applyParameter(msg.address, msg.args, NG.S, NG.G);
+      changed = !!drv.applyParameter(msg.address, msg.args, NG.S, NG.G);
       if (changed) this._scheduleUiRender();
+    }
+    if (this._rxTap) {
+      try { this._rxTap({ transport: 'osc', address: msg.address, tags: msg.tags || '', args: msg.args || [], handled: changed }); } catch (_) {}
     }
     this._emit('message', msg);
   },
@@ -1013,7 +1020,7 @@ NG.MixerBridge = {
     if (isAuxIn) {
       if (Array.isArray(user.allowedChannels) && !user.allowedChannels.includes(17)) return false;
       if ((address.includes('/eq/') || address.includes('/dyn/')) && (perms.dspEdit === false || perms.eqDyn === false)) return false;
-      if (address.includes('/config/rtnsw') && screens.routing === false) return false;
+      if ((address.includes('/config/rtnsw') || address.includes('/preamp/rtnsw')) && screens.routing === false) return false;
       return true;
     }
 
@@ -1026,7 +1033,7 @@ NG.MixerBridge = {
     if (address.startsWith('/fx/') || address.startsWith('/rtn/') || address.startsWith('/fxsend/')) {
       if (screens.fx === false && perms.mixRail === false && perms.layers === false) return false;
     }
-    if (address.startsWith('/routing/') || address.includes('/config/insrc')) {
+    if (address.startsWith('/routing/') || address.includes('/config/insrc') || address.includes('/preamp/rtnsw')) {
       if (screens.routing === false && screens.tools === false) return false;
     }
     if (address.startsWith('/-snap/')) {
@@ -1592,6 +1599,7 @@ NG.MixerBridge = {
     return { ok: true, done: total, total, demo: this.mode === 'demo' };
   },
 
+  setRtaSource(kind, idx0)          { const d = this.getDriver(); if (d && d.cmdRtaSource) this._execCmd(d.cmdRtaSource(kind, idx0)); },
   setSampleRate(srStr)              { const d = this.getDriver(); if (d && d.cmdSampleRate) this._execCmd(d.cmdSampleRate(srStr)); }
 };
 

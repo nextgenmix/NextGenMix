@@ -72,7 +72,12 @@ function selectTarget(kind, idx) {
     return;
   }
   NG.renderAll();
-  if (S.view === 'peq') layoutPeq(false);
+  if (S.view === 'peq') {
+    layoutPeq(false);
+    if (NG.MixerBridge && typeof NG.MixerBridge.setRtaSource === 'function') {
+      NG.MixerBridge.setRtaSource(kind, idx || 0);
+    }
+  }
 }
 
 /* ---------------- Hızlı MG / DCA Düzenleme Paneli (Üst DSP Alanında) ---------------- */
@@ -573,7 +578,7 @@ function bindFader(track, getDb, setDb, onDown, onEnd, capEl) {
   };
   const applyDb = rawDb => {
     let db = rawDb;
-    if (Math.abs(db) < 0.9) db = 0;
+    if (Math.abs(db) < 0.15) db = 0;
     if (db < -80) db = -100;
     if (NG.Access && typeof NG.Access.clampFaderDb === 'function') {
       db = NG.Access.clampFaderDb(db);
@@ -586,15 +591,18 @@ function bindFader(track, getDb, setDb, onDown, onEnd, capEl) {
   };
   const upd = (e, isDown) => {
     const s = S.scale || 1;
-    const fine = !!(S.settings && S.settings.system && S.settings.system.fineFader);
+    const sys = (S.settings && S.settings.system) || {};
+    const absJump = sys.faderTouch === 'absolute';
+    const sens = sys.fineFader ? 0.45 : (Number(sys.faderSens) > 0 ? Number(sys.faderSens) : 0.85);
     let t;
-    if (fine && !isDown) {
+    if (!absJump) {
+      if (isDown) {
+        startY = e.clientY;
+        startT = dbToT(getDb());
+        return;
+      }
       const dy = (e.clientY - startY) / s;
-      t = clamp(startT + (dy / (rectH - 28)) * 0.45, 0, 1);
-    } else if (fine && isDown) {
-      startY = e.clientY;
-      startT = dbToT(getDb());
-      return;
+      t = clamp(startT + (dy / (rectH - 28)) * sens, 0, 1);
     } else {
       const y = (e.clientY - rectTop) / s;
       t = clamp((y - 14) / (rectH - 28), 0, 1);
@@ -2992,7 +3000,13 @@ function setView(v) {
     NG.Access.renderKioskPanel();
   }
   NG.renderAll({ skipStrips: !isMixerView, skipMaster: true });
-  if (v === 'peq') layoutPeq(false);
+  if (v === 'peq') {
+    layoutPeq(false);
+    const t = getSelTarget();
+    if (NG.MixerBridge && typeof NG.MixerBridge.setRtaSource === 'function') {
+      NG.MixerBridge.setRtaSource(t.kind, t.idx);
+    }
+  }
 }
 NG.setView = setView;
 

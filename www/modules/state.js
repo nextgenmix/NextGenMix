@@ -800,7 +800,8 @@ NG.FMT = {
 NG.toT = (v, a, b, log) => log ? Math.log(v / a) / Math.log(b / a) : (v - a) / (b - a);
 NG.fromT = (t, a, b, log) => log ? a * Math.pow(b / a, t) : a + t * (b - a);
 
-const FM = [[10, 0], [5, .13], [0, .26], [-5, .36], [-10, .46], [-20, .62], [-40, .82], [-100, 1]];
+// Resmi Behringer XR18 / X32 4-segment fader eğrisi: +10=0, 0=0.25, -10=0.50, -30=0.75, -60=0.9375, -∞=1.0
+const FM = [[10, 0], [0, .25], [-10, .50], [-30, .75], [-60, .9375], [-100, 1]];
 NG.dbToT = function(db) { for (let i = 0; i < FM.length - 1; i++) { const [d0, t0] = FM[i], [d1, t1] = FM[i + 1]; if (db <= d0 && db >= d1) return t0 + (t1 - t0) * (d0 - db) / (d0 - d1); } return db > 10 ? 0 : 1; };
 NG.tToDb = function(t) { for (let i = 0; i < FM.length - 1; i++) { const [d0, t0] = FM[i], [d1, t1] = FM[i + 1]; if (t >= t0 && t <= t1) return d0 + (d1 - d0) * (t - t0) / (t1 - t0); } return -100; };
 NG.topCss = t => `calc(14px + (100% - 28px) * ${t})`;

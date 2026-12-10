@@ -303,6 +303,7 @@ NG.License = {
 
   isValidFor(driverId) {
     if (!driverId || driverId === 'demo') return true;
+    if (NG.DevTest && typeof NG.DevTest.isBypassActive === 'function' && NG.DevTest.isBypassActive()) return true;
     if (this.status !== 'VALID' || !this.info) return false;
     const tier = this.info.tier;
     if (tier === 'PRO' || tier === 'ALL') return true;
