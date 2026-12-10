@@ -1,9 +1,0 @@
-node_modules/
-.git/
-build/
-dist/
-android/
-.gradle/
-*.apk
-*.aab
-*.log
