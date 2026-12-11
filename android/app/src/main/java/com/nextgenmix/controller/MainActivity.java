@@ -3,9 +3,12 @@ package com.nextgenmix.controller;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.media.MediaScannerConnection;
+import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.provider.Settings;
 import android.util.Base64;
 import android.util.Log;
@@ -14,11 +17,14 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
+import androidx.core.content.FileProvider;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.DatagramPacket;
@@ -98,6 +104,7 @@ public class MainActivity extends BridgeActivity {
         webView.addJavascriptInterface(new UdpBridge(), "NativeUdp");
         webView.addJavascriptInterface(new TcpBridge(), "NativeTcp");
         webView.addJavascriptInterface(new LicenseBridge(), "NativeLicense");
+        webView.addJavascriptInterface(new FileBridge(), "NativeFile");
         startListener(webView);
     }
 
@@ -659,6 +666,94 @@ public class MainActivity extends BridgeActivity {
         final String safeMsg = msg == null ? "" : msg.replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ");
         final String js = "window.onNativeTcpAuxState && window.onNativeTcpAuxState('" + state + "','" + safeMsg + "');";
         runOnUiThread(() -> wv.evaluateJavascript(js, null));
+    }
+
+    /**
+     * NativeFileBridge — JavaScript'ten gelen .txt ve .json dosyalarını
+     * Android Downloads/NextGenMix klasörüne kaydeder (API 29+ MediaStore, izin gerektirmez).
+     * Geri dönüş: kaydedilen dosyanın tam yolu veya hata mesajı.
+     */
+    public class FileBridge {
+        private static final String SUBDIR = "NextGenMix";
+
+        private String saveToDownloads(String filename, String mimeType, String content) {
+            try {
+                android.content.ContentValues values = new android.content.ContentValues();
+                values.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, filename);
+                values.put(android.provider.MediaStore.Downloads.MIME_TYPE, mimeType);
+                values.put(android.provider.MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + SUBDIR);
+
+                android.content.ContentResolver resolver = getApplicationContext().getContentResolver();
+                android.net.Uri uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) return "MediaStore insert failed";
+
+                try (java.io.OutputStream out = resolver.openOutputStream(uri)) {
+                    if (out == null) return "openOutputStream failed";
+                    out.write(content.getBytes(StandardCharsets.UTF_8));
+                    out.flush();
+                }
+
+                // Dosya yolunu bul (MediaScanner gerekli değil Downloads için)
+                String[] projection = { android.provider.MediaStore.Downloads.DATA };
+                try (android.database.Cursor cursor = resolver.query(uri, projection, null, null, null)) {
+                    if (cursor != null && cursor.moveToFirst()) {
+                        int idx = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Downloads.DATA);
+                        return cursor.getString(idx);
+                    }
+                }
+                return uri.toString();
+            } catch (Exception e) {
+                Log.e(TAG, "FileBridge save failed: " + e.getMessage());
+                return "ERROR: " + e.getMessage();
+            }
+        }
+
+        @JavascriptInterface
+        public String saveText(String filename, String content) {
+            return saveToDownloads(filename, "text/plain", content);
+        }
+
+        @JavascriptInterface
+        public String saveJson(String filename, String content) {
+            return saveToDownloads(filename, "application/json", content);
+        }
+
+        /**
+         * Tek çağrıda hem .txt hem .json kaydet.
+         * JSON array [txtResult, jsonResult] olarak döner.
+         */
+        @JavascriptInterface
+        public String saveBoth(
+            String txtFilename, String txtContent,
+            String jsonFilename, String jsonContent) {
+            String txtResult = saveToDownloads(txtFilename, "text/plain", txtContent);
+            String jsonResult = saveToDownloads(jsonFilename, "application/json", jsonContent);
+            return "[" + escapeJson(txtResult) + "," + escapeJson(jsonResult) + "]";
+        }
+
+        private String escapeJson(String s) {
+            if (s == null) return "null";
+            StringBuilder sb = new StringBuilder("\"");
+            for (int i = 0; i < s.length(); i++) {
+                char c = s.charAt(i);
+                switch (c) {
+                    case '\\': sb.append("\\\\"); break;
+                    case '"': sb.append("\\\""); break;
+                    case '\n': sb.append("\\n"); break;
+                    case '\r': sb.append("\\r"); break;
+                    case '\t': sb.append("\\t"); break;
+                    default:
+                        if (c < 0x20) sb.append(String.format("\\u%04x", (int) c));
+                        else sb.append(c);
+                }
+            }
+            return sb.append("\"").toString();
+        }
+
+        @JavascriptInterface
+        public boolean isAvailable() {
+            return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q;
+        }
     }
 
     @Override

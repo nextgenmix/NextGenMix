@@ -69,10 +69,10 @@
       state.scrapeMap[mixerId] = {
         mixerId,
         capturedAt: new Date().toISOString(),
-        entries: new Map(), // key -> { count, lastVal, handled, firstStep }
+        entries: new Map(), // key -> { count, lastVal, lastRawArgs, handled, transport }
         unhandled: new Map(), // key -> sampleVal
-        stepLogs: [], // { stepTitle, ts, deltaCount, sampleLines }
-        faderSamples: [] // { src, rawFloat, dbEstimate, ts }
+        stepLogs: [], // { stepTitle, ts, deltaCount, lines }
+        faderSamples: [] // { ts, floatVal, dbEst }
       };
     }
     return state.scrapeMap[mixerId];
@@ -164,6 +164,15 @@
   /* ---------------- Canlı Paket Dinleyici (_rxTap) ---------------- */
   let probeCollector = null;
 
+  function serializeArgsForJson(args) {
+    if (!Array.isArray(args)) return [];
+    return args.map(a => {
+      if (a instanceof Uint8Array) return { type: 'blob', bytes: a.length, hexPreview: hexStr(a, 24) };
+      if (typeof a === 'number') return Number.isInteger(a) ? a : Number(a.toFixed(6));
+      return a;
+    });
+  }
+
   function onBridgeRxPacket(pkt) {
     if (!pkt) return;
     const mId = activeMixerId();
@@ -172,16 +181,17 @@
 
     let key = '';
     let valDesc = '';
+    let rawArgs = null;
 
     if (pkt.transport === 'osc') {
       key = pkt.address;
       valDesc = fmtOscArgs(pkt.args);
+      rawArgs = serializeArgsForJson(pkt.args);
       if (probeCollector) {
-        probeCollector.set(pkt.address, { val: valDesc, handled: pkt.handled, ts: performance.now() });
+        probeCollector.set(pkt.address, { val: valDesc, rawArgs, handled: pkt.handled, ts: performance.now() });
       }
       if (/^\/ch\/01\/mix\/fader$/.test(pkt.address) && Array.isArray(pkt.args) && typeof pkt.args[0] === 'number') {
         const drv = NG.MixerBridge && NG.MixerBridge.getDriver ? NG.MixerBridge.getDriver() : null;
-        // XR18/X32 sürücüleri `conv` nesnesi sunar; Qu-24 dönüştürücüleri doğrudan drv üzerindedir.
         const conv = drv && (drv.conv || drv);
         const dbEst = conv && typeof conv.floatToFaderDb === 'function' ? conv.floatToFaderDb(pkt.args[0]) : null;
         bucket.faderSamples.push({ ts: nowIso, floatVal: Number(pkt.args[0].toFixed(5)), dbEst });
@@ -190,18 +200,23 @@
     } else if (pkt.transport === 'qu-udp') {
       key = `QU_UDP:0x${Number(pkt.cmd || 0).toString(16).padStart(2, '0')}`;
       valDesc = hexStr(pkt.raw, 20);
+      rawArgs = valDesc;
     } else if (pkt.transport === 'qu-native') {
       key = `QU_51326:${(pkt.events && pkt.events[0]) || 'frame'}`;
       valDesc = (pkt.events && pkt.events.join(' | ')) || hexStr(pkt.raw, 28);
+      rawArgs = pkt.events || valDesc;
     } else if (pkt.transport === 'qu-midi') {
       key = `QU_MIDI:${(pkt.events && pkt.events[0]) || 'raw'}`;
       valDesc = (pkt.events && pkt.events.join(' | ')) || hexStr(pkt.raw, 20);
+      rawArgs = pkt.events || valDesc;
     }
 
     if (key) {
-      const prev = bucket.entries.get(key) || { count: 0, lastVal: '', handled: pkt.handled };
+      const prev = bucket.entries.get(key) || { count: 0, lastVal: '', lastRawArgs: null, handled: pkt.handled, transport: pkt.transport };
       prev.count += 1;
       prev.lastVal = valDesc;
+      prev.lastRawArgs = rawArgs;
+      prev.transport = pkt.transport;
       if (pkt.handled !== null) prev.handled = pkt.handled;
       bucket.entries.set(key, prev);
 
@@ -258,7 +273,6 @@
     probeCollector = new Map();
 
     if (connected && drv && drv.transport !== 'tcp') {
-      // İlk önce metre aboneliklerini yenile
       if (typeof drv.meterSubscribeCmds === 'function') {
         const subs = drv.meterSubscribeCmds();
         subs.forEach(s => br._sendRaw(s.address, s.args || []));
@@ -277,6 +291,7 @@
           addr,
           ok: !!hit,
           val: hit ? hit.val : 'CEVAP YOK',
+          rawArgs: hit ? hit.rawArgs : null,
           handled: hit ? hit.handled : null
         });
       });
@@ -289,7 +304,6 @@
     state.probing = false;
     state.probeProgress = '';
 
-    // Metre / RTA analizi
     const rtaArr = meters.rta || [];
     let rtaActiveBins = 0;
     let rtaMax = -90;
@@ -310,7 +324,7 @@
       metersLive: !!meters.live,
       rtaBinsTotal: rtaArr.length,
       rtaActiveBins,
-      rtaMaxDb: rtaMax.toFixed(1),
+      rtaMaxDb: Number(rtaMax.toFixed(1)),
       amixLive: !!meters.amixLive,
       auxUiSrc: auxObj ? auxObj.src : '-',
       probeRes,
@@ -322,7 +336,7 @@
     renderModal();
   }
 
-  /* ---------------- Rapor & Full-Map Metni Oluşturma ---------------- */
+  /* ---------------- Rapor & Full-Map Metni + JSON Oluşturma ---------------- */
   function buildFullMapText() {
     const mId = activeMixerId();
     const bucket = getScrapeBucket(mId);
@@ -367,6 +381,68 @@
       lines.push(`${k} (x${info.count}${info.handled === false ? ', UNHANDLED' : ''}) = ${info.lastVal}`);
     });
     return lines.join('\n');
+  }
+
+  function buildFullMapJson() {
+    const mId = activeMixerId();
+    const br = NG.MixerBridge;
+    const bucket = getScrapeBucket(mId);
+    const rep = state.probeReport;
+
+    const entriesObj = {};
+    bucket.entries.forEach((info, k) => {
+      entriesObj[k] = {
+        transport: info.transport || 'osc',
+        count: info.count,
+        handledByDriver: info.handled,
+        lastValueFormatted: info.lastVal,
+        lastRawArgs: info.lastRawArgs
+      };
+    });
+
+    const unhandledObj = {};
+    bucket.unhandled.forEach((v, k) => {
+      unhandledObj[k] = v;
+    });
+
+    return {
+      schema: 'nextgen_mix_full_map_v1',
+      exportedAt: new Date().toISOString(),
+      mixer: {
+        id: mId,
+        mode: br ? br.mode : 'demo',
+        connected: !!(br && br.connected),
+        health: br ? br.health : 'unknown',
+        healthMsg: br ? br.healthMsg : '',
+        info: (br && br.mixerInfo) || null
+      },
+      summary: {
+        uniqueAddressCount: bucket.entries.size,
+        unhandledAddressCount: bucket.unhandled.size,
+        faderSampleCount: bucket.faderSamples.length,
+        recordedStepCount: bucket.stepLogs.length
+      },
+      auditReport: rep ? {
+        timestamp: rep.ts,
+        metersLive: rep.metersLive,
+        rta: {
+          totalBins: rep.rtaBinsTotal,
+          activeBins: rep.rtaActiveBins,
+          maxDb: rep.rtaMaxDb
+        },
+        amixLive: rep.amixLive,
+        auxUiSrc: rep.auxUiSrc,
+        probeStats: {
+          ok: rep.okCount,
+          missed: rep.missCount
+        },
+        probes: rep.probeRes
+      } : null,
+      unhandledAddresses: unhandledObj,
+      faderCalibrationSamples: bucket.faderSamples,
+      guidedStepLogs: bucket.stepLogs,
+      capturedMap: entriesObj
+    };
   }
 
   /* ---------------- UI / Modal Oluşturma & Render ---------------- */
@@ -423,8 +499,8 @@
               <button type="button" class="dt-btn gr" id="dtRunAuditBtn" ${state.probing ? 'disabled' : ''}>
                 ${state.probing ? '⏳ TARANIYOR...' : '▶ CANLI TESTİ BAŞLAT'}
               </button>
-              <button type="button" class="dt-btn cy" id="dtCopyRepBtn">📋 RAPORU KOPYALA</button>
-              <button type="button" class="dt-btn am" id="dtDlRepBtn">⬇ .TXT İNDİR</button>
+              <button type="button" class="dt-btn cy" id="dtCopyJsonBtn">📋 JSON KOPYALA</button>
+              <button type="button" class="dt-btn am" id="dtDlRepBtn">⬇ .TXT + .JSON İNDİR</button>
             </div>
           </div>
           ${state.probeProgress ? `<div class="dt-badge warn">${state.probeProgress}</div>` : ''}
@@ -457,8 +533,8 @@
       if (pre) pre.textContent = buildFullMapText();
       const runBtn = document.getElementById('dtRunAuditBtn');
       if (runBtn) runBtn.onclick = () => runAutoAudit();
-      const cpBtn = document.getElementById('dtCopyRepBtn');
-      if (cpBtn) cpBtn.onclick = () => copyReport();
+      const cpBtn = document.getElementById('dtCopyJsonBtn');
+      if (cpBtn) cpBtn.onclick = () => copyReportJson();
       const dlBtn = document.getElementById('dtDlRepBtn');
       if (dlBtn) dlBtn.onclick = () => downloadReport();
       return;
@@ -477,8 +553,8 @@
             </button>
             <button type="button" class="dt-btn" id="dtPrevStepBtn" ${state.scrapeStepIdx <= 0 ? 'disabled' : ''}>◀ ÖNCEKİ</button>
             <button type="button" class="dt-btn am" id="dtNextStepBtn" ${state.scrapeStepIdx >= steps.length - 1 ? 'disabled' : ''}>SONRAKİ ADIM ▸</button>
-            <button type="button" class="dt-btn cy" id="dtCopyRepBtn2">📋 HARİTAYI KOPYALA</button>
-            <button type="button" class="dt-btn" id="dtDlRepBtn2">⬇ .TXT İNDİR</button>
+            <button type="button" class="dt-btn cy" id="dtCopyJsonBtn2">📋 JSON KOPYALA</button>
+            <button type="button" class="dt-btn" id="dtDlRepBtn2">⬇ .TXT + .JSON İNDİR</button>
           </div>
         </div>
         <div class="dt-grid">
@@ -517,8 +593,8 @@
       if (prevB) prevB.onclick = () => { stopStepIfActive(); state.scrapeStepIdx = Math.max(0, state.scrapeStepIdx - 1); renderModalBodyOnly(); };
       const nextB = document.getElementById('dtNextStepBtn');
       if (nextB) nextB.onclick = () => { stopStepIfActive(); state.scrapeStepIdx = Math.min(steps.length - 1, state.scrapeStepIdx + 1); renderModalBodyOnly(); };
-      const cp2 = document.getElementById('dtCopyRepBtn2');
-      if (cp2) cp2.onclick = () => copyReport();
+      const cp2 = document.getElementById('dtCopyJsonBtn2');
+      if (cp2) cp2.onclick = () => copyReportJson();
       const dl2 = document.getElementById('dtDlRepBtn2');
       if (dl2) dl2.onclick = () => downloadReport();
       return;
@@ -577,26 +653,87 @@
     renderModalBodyOnly();
   }
 
-  function copyReport() {
-    const txt = buildFullMapText();
+  function copyTextSafe(text, toastMsg) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(txt).then(
-        () => NG.showToast && NG.showToast('📋 Full Map & Test Raporu kopyalandı'),
-        () => {}
+      navigator.clipboard.writeText(text).then(
+        () => NG.showToast && NG.showToast(toastMsg),
+        () => fallbackCopy(text, toastMsg)
       );
+    } else {
+      fallbackCopy(text, toastMsg);
     }
   }
 
-  function downloadReport() {
-    const txt = buildFullMapText();
-    const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
+  function fallbackCopy(text, toastMsg) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      NG.showToast && NG.showToast(toastMsg);
+    } catch (_) {
+      NG.showToast && NG.showToast('Kopyalama başarısız oldu');
+    }
+  }
+
+  function copyReportJson() {
+    const jsonStr = JSON.stringify(buildFullMapJson(), null, 2);
+    copyTextSafe(jsonStr, '📋 Full Map JSON panoya kopyalandı');
+  }
+
+  function triggerBlobDownload(filename, content, mimeType) {
+    const blob = new Blob([content], { type: mimeType });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `nextgen_full_map_${activeMixerId()}.txt`;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
     a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1200);
-    NG.showToast && NG.showToast('⬇ Full Map (.txt) indirildi');
+    setTimeout(() => {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 1500);
+  }
+
+  function downloadReport() {
+    stopStepIfActive(); // Kayıt açıksa önce son adımı tamamla
+    const txt = buildFullMapText();
+    const jsonStr = JSON.stringify(buildFullMapJson(), null, 2);
+    const mId = activeMixerId();
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const txtFilename = `nextgen_full_map_${mId}_${timestamp}.txt`;
+    const jsonFilename = `nextgen_full_map_${mId}_${timestamp}.json`;
+
+    // 1. Android MainActivity.FileBridge (NativeFile.saveBoth -> JSON array [txtPath, jsonPath] döner)
+    if (window.NativeFile && typeof window.NativeFile.saveBoth === 'function') {
+      try {
+        const rawRes = window.NativeFile.saveBoth(txtFilename, txt, jsonFilename, jsonStr);
+        const parsed = JSON.parse(rawRes);
+        if (Array.isArray(parsed) && parsed.length === 2) {
+          const txtOk = parsed[0] && !String(parsed[0]).startsWith('ERROR') && !String(parsed[0]).includes('failed');
+          const jsonOk = parsed[1] && !String(parsed[1]).startsWith('ERROR') && !String(parsed[1]).includes('failed');
+          if (txtOk && jsonOk) {
+            NG.showToast && NG.showToast('✓ İndirilenler/NextGenMix/ klasörüne TXT + JSON kaydedildi');
+            return;
+          }
+          console.warn('[DevTest] NativeFile.saveBoth kısmi/hatalı yanıt:', parsed);
+        }
+      } catch (err) {
+        console.error('[DevTest] NativeFile.saveBoth hatası:', err);
+      }
+    }
+
+    // 2. Masaüstü / Web Tarayıcı Yedeği (Hem TXT hem JSON indirir)
+    triggerBlobDownload(txtFilename, txt, 'text/plain;charset=utf-8');
+    setTimeout(() => {
+      triggerBlobDownload(jsonFilename, jsonStr, 'application/json;charset=utf-8');
+    }, 350);
+    NG.showToast && NG.showToast('⬇ Full Map (.txt ve .json) indirildi');
   }
 
   function renderModal() {
