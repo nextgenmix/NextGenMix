@@ -217,7 +217,17 @@ NG.MixerBridge = {
         if (res.events && res.events.length) {
           this._logTraffic('RX', '/qu24/native', [res.events.join(' · ')]);
         }
-        if (this._rxTap) { try { this._rxTap({ transport: 'qu-native', events: res.events || [], raw: u8, handled: !!res.changed || !!(res.events && res.events.length) }); } catch (_) {} }
+        if (this._rxTap) {
+          try {
+            this._rxTap({
+              transport: 'qu-native',
+              events: res.events || [],
+              frames: res.frames || [],
+              raw: u8,
+              handled: !!res.changed || !!(res.events && res.events.length)
+            });
+          } catch (_) {}
+        }
         if (res.changed) {
           this._scheduleUiRender();
         }
@@ -265,7 +275,17 @@ NG.MixerBridge = {
           if (res.events && res.events.length) {
             this._logTraffic('RX', '/qu24/midi', [res.events.join(' · ')]);
           }
-          if (this._rxTap) { try { this._rxTap({ transport: 'qu-midi', events: res.events || [], raw: u8, handled: !!res.changed || !!(res.events && res.events.length) }); } catch (_) {} }
+          if (this._rxTap) {
+            try {
+              this._rxTap({
+                transport: 'qu-midi',
+                events: res.events || [],
+                frames: res.frames || [],
+                raw: u8,
+                handled: !!res.changed || !!(res.events && res.events.length)
+              });
+            } catch (_) {}
+          }
           if (res.changed) this._scheduleUiRender();
         }
       } catch (e) {
@@ -850,9 +870,28 @@ NG.MixerBridge = {
 
   /* ---------------- 2 Dalgalı Tam Senkronizasyon & Delta Sync ---------------- */
   async requestFullSync() {
-    if (!this.connected || this.mode !== 'udp') return;
+    if (!this.connected) return;
     const drv = this.getDriver();
-    if (!drv || !drv.buildSyncQueries) return;
+    if (!drv) return;
+
+    if (drv.transport === 'tcp') {
+      if (typeof drv.buildFullRefreshCmds === 'function') {
+        const localPort = (this._udp && this._udp.getLocalPort) ? this._udp.getLocalPort() : 0;
+        const pack = drv.buildFullRefreshCmds(localPort || 49152);
+        const list = [];
+        if (Array.isArray(pack.native51326)) list.push(...pack.native51326);
+        if (Array.isArray(pack.midi51325)) list.push(...pack.midi51325);
+        for (let i = 0; i < list.length; i++) {
+          if (!this.connected) return;
+          const c = list[i];
+          this._sendRaw(c.address, c.args, c.rawBytes, c.native51326 ? { native51326: true } : null);
+          await new Promise(r => setTimeout(r, 32));
+        }
+      }
+      return;
+    }
+
+    if (this.mode !== 'udp' || !drv.buildSyncQueries) return;
 
     const myGen = this._syncGen;
     const { wave1, wave2 } = drv.buildSyncQueries();
@@ -945,8 +984,15 @@ NG.MixerBridge = {
 
     // 2. Metre paketleri (/meters/1, /meters/2, /meters/6) — UI re-render gerektirmez, rAF tick okur
     if (msg.address.startsWith('/meters')) {
+      let meterOk = false;
       if (drv && drv.handleMeterPacket) {
-        drv.handleMeterPacket(msg.address, msg.args, this.meters);
+        meterOk = !!drv.handleMeterPacket(msg.address, msg.args, this.meters);
+      }
+      if (this._rxTap) {
+        try {
+          const blobLen = (msg.args && msg.args[0] && msg.args[0].length) || 0;
+          this._rxTap({ transport: 'osc-meter', address: msg.address, bytes: blobLen, handled: meterOk });
+        } catch (_) {}
       }
       return;
     }

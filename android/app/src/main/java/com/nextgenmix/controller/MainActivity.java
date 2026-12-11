@@ -693,15 +693,18 @@ public class MainActivity extends BridgeActivity {
                     out.flush();
                 }
 
-                // Dosya yolunu bul (MediaScanner gerekli değil Downloads için)
+                // Dosya yolunu bul (Android 10+ MediaStore.Downloads.DATA null dönebilir -> uri/relative path dön)
                 String[] projection = { android.provider.MediaStore.Downloads.DATA };
                 try (android.database.Cursor cursor = resolver.query(uri, projection, null, null, null)) {
                     if (cursor != null && cursor.moveToFirst()) {
-                        int idx = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Downloads.DATA);
-                        return cursor.getString(idx);
+                        int idx = cursor.getColumnIndex(android.provider.MediaStore.Downloads.DATA);
+                        if (idx >= 0) {
+                            String p = cursor.getString(idx);
+                            if (p != null && !p.trim().isEmpty()) return p;
+                        }
                     }
                 }
-                return uri.toString();
+                return "SAVED:Downloads/" + SUBDIR + "/" + filename + " (" + uri.toString() + ")";
             } catch (Exception e) {
                 Log.e(TAG, "FileBridge save failed: " + e.getMessage());
                 return "ERROR: " + e.getMessage();

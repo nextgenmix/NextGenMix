@@ -5,10 +5,10 @@
 
 #devTestLaunchBtn {
   position: fixed;
-  right: 10px;
-  bottom: 10px;
+  right: 12px;
+  top: 9px;
   z-index: 9920;
-  height: 30px;
+  height: 28px;
   padding: 0 11px;
   border-radius: 999px;
   border: 1.5px solid #ff9f1c;
@@ -21,13 +21,23 @@
   gap: 6px;
   cursor: pointer;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
-  touch-action: manipulation;
+  touch-action: none;
+  user-select: none;
 }
 #devTestLaunchBtn.hidden { display: none !important; }
 #devTestLaunchBtn.rec {
   border-color: #ff3b47;
   background: rgba(48, 8, 12, 0.96);
   color: #ff9ea5;
+}
+@media (max-height: 540px), (max-width: 940px) {
+  #devTestLaunchBtn {
+    top: 44px;
+    right: 6px;
+    height: 24px;
+    padding: 0 8px;
+    font-size: 9px;
+  }
 }
 
 #devTestModal {
@@ -44,8 +54,8 @@
 #devTestModal.hidden { display: none !important; }
 
 .dt-win {
-  width: min(1040px, 98vw);
-  height: min(680px, 94vh);
+  width: min(1080px, 98vw);
+  height: min(700px, 94vh);
   background: #0b1118;
   border: 1px solid #2c4156;
   border-radius: 12px;
@@ -72,6 +82,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+  flex-wrap: wrap;
 }
 .dt-title b {
   font-size: 12px;
@@ -110,6 +121,7 @@
   font: 800 10.5px/1 var(--sans, system-ui, sans-serif);
   cursor: pointer;
   white-space: nowrap;
+  touch-action: manipulation;
 }
 .dt-tab.on {
   border-color: #ff9f1c;
@@ -174,9 +186,36 @@
 .dt-btn.rd { border-color: #ff3b47; background: #361015; color: #ff9ca3; }
 .dt-btn:disabled { opacity: 0.45; cursor: default; }
 
+.dt-prog {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: #0a1118;
+  border: 1px solid #223548;
+  border-radius: 7px;
+  padding: 6px 8px;
+}
+.dt-prog.hidden { display: none; }
+.dt-prog-bar {
+  height: 7px;
+  background: #152230;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.dt-prog-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #1ec8ff, #2ee673);
+  transition: width 0.12s linear;
+}
+.dt-prog-txt {
+  font: 700 10px/1.2 var(--mono, monospace);
+  color: #8ad8ff;
+  word-break: break-all;
+}
+
 .dt-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
   gap: 7px;
 }
 .dt-kpi {
@@ -204,7 +243,7 @@
   padding: 8px 10px;
   font: 500 10.5px/1.42 var(--mono, monospace);
   color: #b7cde0;
-  max-height: 220px;
+  max-height: 260px;
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;

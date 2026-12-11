@@ -494,6 +494,11 @@ const x32Driver = {
   },
 
   /* ---------- Binary Metre / RTA Çözücü (/meters/0, /meters/1, /meters/14) ---------- */
+  handleMeterPacket(address, args, meters) {
+    if (!args || !(args[0] instanceof Uint8Array)) return false;
+    return this.decodeMeters(address, args[0], meters);
+  },
+
   decodeMeters(address, blob, meters) {
     if (!(blob instanceof Uint8Array) || blob.length < 8) return false;
     const dv = new DataView(blob.buffer, blob.byteOffset, blob.byteLength);
@@ -536,6 +541,10 @@ const x32Driver = {
   },
 
   /* ---------- Gelen OSC Mesajlarını NG.S / NG.G'ye Uygula ---------- */
+  applyParameter(address, args, S, G) {
+    return this.parseMessage({ address, args: args || [] }, S, G);
+  },
+
   parseMessage(msg, S, G) {
     const addr = msg.address;
     const val = msg.args[0];
