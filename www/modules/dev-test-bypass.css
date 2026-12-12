@@ -185,6 +185,20 @@
 .dt-btn.am { border-color: #ff9f1c; background: #312008; color: #ffd080; }
 .dt-btn.rd { border-color: #ff3b47; background: #361015; color: #ff9ca3; }
 .dt-btn:disabled { opacity: 0.45; cursor: default; }
+.dt-btn.dt-cta {
+  height: auto;
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 12.5px;
+  letter-spacing: 0.4px;
+  border-width: 1.8px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+@media (max-width: 760px) {
+  .dt-btn.dt-cta {
+    flex: 1 1 auto;
+  }
+}
 
 .dt-prog {
   display: flex;

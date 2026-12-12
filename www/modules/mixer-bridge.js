@@ -1088,16 +1088,22 @@ NG.MixerBridge = {
     if (address.startsWith('/config/audio/')) {
       if (screens.setup === false) return false;
     }
-    if (address.startsWith('/lr/')) {
+    if (address.startsWith('/lr/') || address.startsWith('/main/st/') || address.startsWith('/qu24/lr/')) {
       if (perms.masterFader === false) return false;
     }
     if (address.startsWith('/bus/')) {
       if (perms.mixRail === false && perms.layers === false) return false;
     }
-    const chM = address.match(/^\/ch\/(\d{2})\//);
+    const monoN = NG.getMixerCaps ? NG.getMixerCaps().monoCh : 16;
+    const chM = address.match(/^\/(?:qu24\/)?ch\/(\d{1,2})\//);
     if (chM) {
       const chNum = +chM[1];
       if (Array.isArray(user.allowedChannels) && !user.allowedChannels.includes(chNum)) return false;
+    }
+    const auxM = address.match(/^\/(?:auxin|qu24\/st)\/(\d{1,2})\//);
+    if (auxM) {
+      const auxChNum = monoN + (+auxM[1]);
+      if (Array.isArray(user.allowedChannels) && !user.allowedChannels.includes(auxChNum)) return false;
     }
     return true;
   },
@@ -1160,23 +1166,25 @@ NG.MixerBridge = {
     if (!drv) return;
     this._execCmd(drv.cmdMute(kind, idx0, muted));
   },
-  /** Güvenli Konser Bitişi Makrosu: Yalnızca sahne kanallarını (CH01..16 + FX RET) MUTE eder, AUX IN'i açık bırakır */
+  /** Güvenli Konser Bitişi Makrosu: Yalnızca sahne mono kanallarını + FX RET'i MUTE eder, AUX/ST kanallarını açık bırakır */
   runSafeStageEndMute() {
     const canRun = !NG.Access || NG.Access.isAdmin() || (NG.Access.getUser()?.perms?.stageEndMacro !== false);
     if (!canRun) return false;
     const drv = this.getDriver();
+    const monoN = NG.getMixerCaps ? NG.getMixerCaps().monoCh : 16;
     if (NG.S && Array.isArray(NG.S.ch)) {
-      for (let i = 0; i < Math.min(16, NG.S.ch.length); i++) {
+      const cut = Math.min(monoN, NG.S.ch.length);
+      for (let i = 0; i < cut; i++) {
         NG.S.ch[i].mute = true;
         if (drv) this._execCmd(drv.cmdMute('ch', i, true), { bypassKiosk: true });
       }
-      if (NG.S.ch[16]) {
-        NG.S.ch[16].mute = false;
-        if (drv) this._execCmd(drv.cmdMute('ch', 16, false), { bypassKiosk: true });
+      for (let i = cut; i < NG.S.ch.length; i++) {
+        NG.S.ch[i].mute = false;
+        if (drv) this._execCmd(drv.cmdMute('ch', i, false), { bypassKiosk: true });
       }
     }
     if (NG.G && Array.isArray(NG.G.fxMute)) {
-      for (let f = 0; f < 4; f++) {
+      for (let f = 0; f < NG.G.fxMute.length; f++) {
         NG.G.fxMute[f] = true;
         if (drv) this._execCmd(drv.cmdMute('fx', f, true), { bypassKiosk: true });
       }
@@ -1207,6 +1215,11 @@ NG.MixerBridge = {
     const drv = this.getDriver();
     if (!drv || !drv.cmdChMuteGroupMask) return;
     this._execCmd(drv.cmdChMuteGroupMask(chIdx0, mgArr));
+  },
+  setSolo(kind, idx0, on) {
+    const drv = this.getDriver();
+    if (!drv || !drv.cmdSolo) return;
+    this._execCmd(drv.cmdSolo(kind, idx0, !!on));
   },
   clearSolo() {
     const drv = this.getDriver();
@@ -1503,12 +1516,13 @@ NG.MixerBridge = {
       }
     };
 
-    // 1) Giriş Kanalları (CH01..16 + AUX IN)
+    // 1) Giriş Kanalları (Mono CH + AUX/ST)
+    const monoN = NG.getMixerCaps ? NG.getMixerCaps().monoCh : 16;
     const chArr = Array.isArray(S.ch) ? S.ch : [];
     for (let i = 0; i < chArr.length; i++) {
       const c = chArr[i];
       if (!c) continue;
-      const isAux = i >= 16;
+      const isAux = i >= monoN;
       addCmd(drv.cmdChannelName && drv.cmdChannelName('ch', i, c.name || ''));
       if (c.color) addCmd(drv.cmdChannelColor && drv.cmdChannelColor('ch', i, c.color));
       addCmd(drv.cmdFader && drv.cmdFader('ch', i, c.db));

@@ -1255,13 +1255,15 @@
           <div class="dt-card-h">
             <b>🕷️ ${mId.toUpperCase()} TAM HARİTA KAZIYICI &amp; OTOMATİK DENETİM</b>
             <div class="dt-row">
-              ${state.probing
-                ? `<button type="button" class="dt-btn rd" id="dtCancelAuditBtn">■ KAZIMAYI DURDUR</button>`
-                : `<button type="button" class="dt-btn gr" id="dtRunFullBtn">🕷️ ${isQu ? 'QU-24 TAM DUMP ÇEK' : 'TAM HARİTA KAZIMA (A-Z)'}</button>
-                   ${!isQu ? `<button type="button" class="dt-btn" id="dtRunQuickBtn">⚡ HIZLI DENETİM</button>` : ''}`
-              }
               ${exportActionRowHtml('1')}
             </div>
+          </div>
+          <div class="dt-row" style="gap:8px;">
+            ${state.probing
+              ? `<button type="button" class="dt-btn dt-cta rd" id="dtCancelAuditBtn">■ KAZIMAYI DURDUR</button>`
+              : `<button type="button" class="dt-btn dt-cta gr" id="dtRunFullBtn">🕷️ ${isQu ? 'QU-24 TAM DUMP ÇEK' : 'TAM HARİTA KAZIMA (A-Z)'}</button>
+                 ${!isQu ? `<button type="button" class="dt-btn dt-cta" id="dtRunQuickBtn">⚡ HIZLI DENETİM</button>` : ''}`
+            }
           </div>
           <div class="dt-prog ${state.probing || state.probePhase ? '' : 'hidden'}" id="dtProgWrap">
             <div class="dt-prog-bar"><div class="dt-prog-fill" id="dtProgFill" style="width:${pct}%"></div></div>
@@ -1311,12 +1313,14 @@
         <div class="dt-step-box">
           <h4>${curStep.title} (${state.scrapeStepIdx + 1}/${steps.length})</h4>
           <p>${curStep.hint}</p>
-          <div class="dt-row" style="margin-top:4px;">
-            <button type="button" class="dt-btn ${state.scraping ? 'rd' : 'gr'}" id="dtStepToggleBtn">
+          <div class="dt-row" style="margin-top:4px;gap:8px;">
+            <button type="button" class="dt-btn dt-cta ${state.scraping ? 'rd' : 'gr'}" id="dtStepToggleBtn">
               ${state.scraping ? '⏹ BU ADIMI BİTİR & KAYDET' : '● BU ADIMDA KAYDA BAŞLA'}
             </button>
-            <button type="button" class="dt-btn" id="dtPrevStepBtn" ${state.scrapeStepIdx <= 0 ? 'disabled' : ''}>◀ ÖNCEKİ</button>
-            <button type="button" class="dt-btn am" id="dtNextStepBtn" ${state.scrapeStepIdx >= steps.length - 1 ? 'disabled' : ''}>SONRAKİ ADIM ▸</button>
+            <button type="button" class="dt-btn dt-cta" id="dtPrevStepBtn" ${state.scrapeStepIdx <= 0 ? 'disabled' : ''}>◀ ÖNCEKİ</button>
+            <button type="button" class="dt-btn dt-cta am" id="dtNextStepBtn" ${state.scrapeStepIdx >= steps.length - 1 ? 'disabled' : ''}>SONRAKİ ADIM ▸</button>
+          </div>
+          <div class="dt-row" style="margin-top:4px;">
             ${exportActionRowHtml('2')}
           </div>
         </div>

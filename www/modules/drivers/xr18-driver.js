@@ -357,6 +357,14 @@ const xr18Driver = {
     for (let k = 0; k < 4; k++) if (mgArr[k]) mask |= (1 << k);
     return { address: `${stripPrefix('ch', chIdx0)}/grp/mute`, args: [{ type: 'i', value: mask }] };
   },
+  cmdSolo(kind, idx0, on) {
+    let sw = 32; // Main LR
+    if (kind === 'ch') sw = idx0 >= 16 ? 17 : Math.max(1, Math.min(16, (idx0 | 0) + 1));
+    else if (kind === 'fx' || kind === 'fxrtn') sw = 18 + Math.max(0, Math.min(3, idx0 | 0));
+    else if (kind === 'bus') sw = 22 + Math.max(0, Math.min(5, idx0 | 0));
+    else if (kind === 'fxsend') sw = 28 + Math.max(0, Math.min(3, idx0 | 0));
+    return { address: `/-stat/solosw/${chPad(sw)}`, args: [{ type: 'i', value: on ? 1 : 0 }] };
+  },
   cmdClearSolo() {
     return { address: '/-action/clearsolo', args: [{ type: 'i', value: 1 }] };
   },

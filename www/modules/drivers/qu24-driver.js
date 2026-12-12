@@ -707,10 +707,21 @@ function createQu24Driver() {
       return wrap(`ch/${chIdx0 + 1}/mg/${mgIdx0 + 1}`, buildNrpn(id, 0x5C, on ? 1 : 0, QU_CH.mgBase + clamp(mgIdx0 | 0, 0, 3)), on ? 'ASSIGN' : 'OFF');
     },
 
-    /* ---- Qu-24 100 Sahne Recall (Gerçek Native 51326: f7 0f 0f 0d + MIDI PC yedeği) ---- */
+    /* ---- Qu-24 100 Sahne Recall & Store (Gerçek Native 51326: f7 0f 0f 0d / 0e) ---- */
     cmdSnapshotLoad(idx1) {
       const s = clamp((idx1 | 0) - 1, 0, 99);
       return wrap(`scene/recall/${s + 1}`, buildQuF7(0x0F, 0x0F, 0x0D, 0x00, 0x00, 0x00, s), `SCENE ${s + 1}`, { native51326: true });
+    },
+    cmdSnapshotSave(slot1, name) {
+      const s = clamp((slot1 | 0) - 1, 0, 99);
+      return wrap(`scene/save/${s + 1}`, buildQuF7(0x0F, 0x0F, 0x0E, 0x00, 0x00, 0x00, s), `SAVE SCENE ${s + 1}${name ? ' ' + String(name).slice(0, 16) : ''}`, { native51326: true });
+    },
+    cmdSolo(kind, idx0, on) {
+      const stId = outToNativeId(kind, idx0);
+      return wrap(`pafl/${kind}/${(idx0 | 0) + 1}`, buildQuF7(0x03, 0x04, 0x08, 0x04, stId, 0x00, on ? 1 : 0), on ? 'PAFL ON' : 'PAFL OFF', { native51326: true });
+    },
+    cmdClearSolo() {
+      return wrap('pafl/clear', buildQuF7(0x03, 0x04, 0x08, 0x00, 0xFF, 0x00, 0), 'PAFL CLEAR', { native51326: true });
     },
 
     /* ---- Qu-24 Gerçek Çıkış 28-Bant GEQ (Native 51326: f7 0d 0e 07 IN/OUT · f7 0d 0e 06 Bant 0..27) ---- */
@@ -744,7 +755,12 @@ function createQu24Driver() {
       return cmds;
     },
 
-    /* ---- Qu-24 Gerçek FX 1-4 Parametre & Mix/Insert Yönlendirme (Native 51326) ---- */
+    /* ---- Qu-24 Gerçek FX 1-4 Tip, Parametre & Mix/Insert Yönlendirme (Native 51326) ---- */
+    cmdFxType(slotIdx0, typeId) {
+      const slot = clamp(slotIdx0 | 0, 0, 3);
+      const tid = clamp(typeId | 0, 0, 127);
+      return wrap(`fx/${slot + 1}/type`, buildQuF7(0x1B, 0x1A, 0x07, 0x00, slot, tid, 0), `FX${slot + 1} TYPE ${tid}`, { native51326: true });
+    },
     cmdFxParam(slotIdx0, parIdx, norm) {
       const slot = clamp(slotIdx0 | 0, 0, 3);
       const pId = clamp(parIdx | 0, 0, 23);
@@ -758,6 +774,10 @@ function createQu24Driver() {
       const mode = isIns ? 0x02 : 0x01;
       const dest = typeof targetId === 'number' ? (targetId & 0xFF) : (isIns ? QU_NATIVE_LR_ID : slot);
       return wrap(`fx/${slot + 1}/route`, buildQuF7(0x20, 0x1A, 0x08, 0x00, slot, mode, dest), isIns ? 'INSERT' : 'MIX->RET', { native51326: true });
+    },
+    cmdChannelInsert(kind, idx0, on, slotIdx0, sideIdx0) {
+      if (slotIdx0 === undefined || slotIdx0 === null || slotIdx0 < 0) return null;
+      return this.cmdFxInsertMode(slotIdx0, !!on, outToNativeId(kind, idx0));
     },
 
     /* ---- Qu-Drive 18-Kanallı Multitrack / Stereo Kayıt & Oynatma (MMC) ---- */

@@ -1273,7 +1273,7 @@ function isChannelDspDefault(c) {
   const hasGate = !!(c.gate && c.gate.on);
   const hasComp = !!(c.comp && c.comp.on);
   const hasPhase = !!c.phase;
-  const hasCustomHpf = !!(c.lc && Math.abs((c.lcFreq || 80) - 80) >= 5);
+  const hasCustomHpf = !!(c.lc && Math.abs((c.lcFreq || 100) - 100) >= 5);
   const hasFxSend = !!(c.sends && Array.isArray(c.sends.fx) && c.sends.fx.some(s => s && s.on && typeof s.db === 'number' && s.db > -90));
   return !(hasEqMove || hasGate || hasComp || hasPhase || hasCustomHpf || hasFxSend);
 }
@@ -1357,7 +1357,7 @@ function exportLibraryJson(selectedIds) {
 
 function sanitizeChannelPayload(obj) {
   if (!obj || typeof obj !== 'object') return;
-  if ('lcFreq' in obj) obj.lcFreq = clamp(Number(obj.lcFreq) || 80, 20, 400);
+  if ('lcFreq' in obj) obj.lcFreq = clamp(Number(obj.lcFreq) || 100, 20, 2000);
   if ('gain' in obj) obj.gain = clamp(Number(obj.gain) || 0, -12, 60);
   if (obj.eq && Array.isArray(obj.eq.bands)) {
     obj.eq.bands = obj.eq.bands.slice(0, 6).map(b => ({

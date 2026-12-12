@@ -288,7 +288,8 @@ function getInsertTargetObj(key) {
     const nm = S.buses[idx].name || ('BUS ' + (idx + 1));
     return { kind: 'bus', idx, obj: S.buses[idx], label: `BUS ${idx + 1}` + (nm !== ('BUS ' + (idx + 1)) ? ` · ${nm}` : '') };
   }
-  if (k === 'ch' && S.ch[idx] && idx < 16) {
+  const monoN = NG.getMixerCaps ? NG.getMixerCaps().monoCh : 16;
+  if (k === 'ch' && S.ch[idx] && idx < monoN) {
     const code = 'CH' + String(idx + 1).padStart(2, '0');
     return { kind: 'ch', idx, obj: S.ch[idx], label: `${code} · ${S.ch[idx].name}` };
   }
@@ -1414,12 +1415,13 @@ function wireFxEvents(root, idx) {
   $$('[data-fxbank]', root).forEach(b => b.onclick = () => { fxBankIdx = +b.dataset.fxbank; NG.renderFx(); });
   const clrBtn = $('#fxSendClear', root);
   if (clrBtn) clrBtn.onclick = () => {
+    const fxSendNum = NG.getFxSendNum ? NG.getFxSendNum(idx) : (7 + idx);
     S.ch.forEach((c, ci) => {
       c.sends.fx[idx].db = -100;
       c.sends.fx[idx].on = false;
       if (NG.MixerBridge) {
-        NG.MixerBridge.setSendLevel(ci, 7 + idx, -100);
-        NG.MixerBridge.setSendOn(ci, 7 + idx, false);
+        NG.MixerBridge.setSendLevel(ci, fxSendNum, -100);
+        NG.MixerBridge.setSendOn(ci, fxSendNum, false);
       }
     });
     if (NG.renderAll) NG.renderAll();
@@ -1445,8 +1447,9 @@ function wireFxEvents(root, idx) {
       if (cap) cap.style.top = ((1 - t) * 86 + 7) + '%';
       if (valEl) valEl.textContent = db <= -99 ? '-∞' : db.toFixed(1);
       if (NG.MixerBridge) {
-        NG.MixerBridge.setSendLevel(chIdx, 7 + idx, db);
-        NG.MixerBridge.setSendOn(chIdx, 7 + idx, sd.on);
+        const fxSendNum = NG.getFxSendNum ? NG.getFxSendNum(idx) : (7 + idx);
+        NG.MixerBridge.setSendLevel(chIdx, fxSendNum, db);
+        NG.MixerBridge.setSendOn(chIdx, fxSendNum, sd.on);
       }
     };
     tr.addEventListener('pointerdown', e => { dragging = true; tr.setPointerCapture(e.pointerId); upd(e); });

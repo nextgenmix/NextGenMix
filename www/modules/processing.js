@@ -833,6 +833,7 @@ function buildStatic() {
   const toggleMainPafl = e => {
     if (e) e.stopPropagation();
     G.mpafl = !G.mpafl;
+    if (NG.MixerBridge && NG.MixerBridge.setSolo) NG.MixerBridge.setSolo('main', 0, G.mpafl);
     renderMaster();
     renderStrips();
   };
@@ -4262,21 +4263,26 @@ function selectMixer(id) {
     else S.mixer = d.id;
     $('#mStat').innerHTML = `<i class="led"></i><span><b>${esc(d.name)}</b> seçildi · IP adresini doğrulayıp <b>BAĞLAN</b> butonuna dokunun</span>`;
   }
+  if (S.settings && S.settings.system) {
+    S.settings.system.consoleModel = d.name;
+  }
   updateTopMixerChip();
   renderDevs(activeDevFilter);
   NG.renderAll();
 }
 
+NG.openMixerModal = function () {
+  if (NG.Access && !NG.Access.canScreen('setup')) {
+    showCprToast('🔒 Mikser seçimi aktif profilde kilitlidir');
+    return;
+  }
+  if (NG.MixerBridge && NG.MixerBridge.host) $('#ipIn').value = NG.MixerBridge.host;
+  renderDevs(activeDevFilter);
+  $('#modal').classList.remove('hidden');
+};
+
 function wireModal() {
-  $('#mixchip').onclick = () => {
-    if (NG.Access && !NG.Access.canScreen('setup')) {
-      showCprToast('🔒 Mikser seçimi aktif profilde kilitlidir');
-      return;
-    }
-    if (NG.MixerBridge && NG.MixerBridge.host) $('#ipIn').value = NG.MixerBridge.host;
-    renderDevs(activeDevFilter);
-    $('#modal').classList.remove('hidden');
-  };
+  $('#mixchip').onclick = () => NG.openMixerModal();
   $('#mClose').onclick = () => $('#modal').classList.add('hidden');
   $('#modal').addEventListener('pointerdown', e => { if (e.target.id === 'modal') $('#modal').classList.add('hidden'); });
   $$('#mTabs button').forEach(b => b.onclick = () => {
@@ -4301,7 +4307,9 @@ function wireModal() {
   };
 
   $('#btnConn').onclick = async () => {
-    const ip = $('#ipIn').value.trim();
+    const rawIp = $('#ipIn').value.trim();
+    const ip = rawIp.replace(/,/g, '.');
+    if (ip !== rawIp) $('#ipIn').value = ip;
     const ok = /^(\d{1,3}\.){3}\d{1,3}$/.test(ip) && ip.split('.').every(n => +n < 256);
     if (!ok) {
       $('#mStat').innerHTML = '<i class="led" style="background:var(--rd);box-shadow:0 0 6px var(--rd)"></i><span style="color:#ff6b74">Geçersiz IP adresi</span>';

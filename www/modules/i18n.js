@@ -54,6 +54,7 @@
     "◀ PROCESSING'E DÖN": ['◀ BACK TO PROCESSING', '◀ ZURÜCK ZU PROCESSING', '◀ VOLVER A PROCESSING', '◀ RETOUR PROCESSING'],
     'AÇ ▸': ['OPEN ▸', 'ÖFFNEN ▸', 'ABRIR ▸', 'OUVRIR ▸'],
     'ONAYLI': ['CONFIRMED', 'BESTÄTIGT', 'CONFIRMADO', 'CONFIRMÉ'],
+    '🎛 MİKSER DEĞİŞTİR': ['🎛 CHANGE MIXER', '🎛 PULT WECHSELN', '🎛 CAMBIAR MEZCLADOR', '🎛 CHANGER CONSOLE'],
     '✓ ONAYLA & UYGULA': ['✓ CONFIRM & APPLY', '✓ BESTÄTIGEN', '✓ CONFIRMAR', '✓ CONFIRMER'],
     'YAKINDA': ['COMING SOON', 'DEMNÄCHST', 'PRONTO', 'BIENTÔT'],
     'SÜRÜCÜ HAZIR': ['DRIVER READY', 'TREIBER BEREIT', 'DRIVER LISTO', 'PILOTE PRÊT'],
@@ -668,8 +669,8 @@
     try { localStorage.setItem(STORAGE_KEY, code); } catch (_) {}
     apply(document.body);
     // Aktif ekranın kendi renderını da tazele (ör. Setup buton vurgulama)
-    if (NG.Settings && typeof NG.Settings.render === 'function' && (NG.S && (NG.S.screen === 'setup' || NG.S.screen === 'settings'))) {
-      NG.Settings.render();
+    if (typeof NG.renderSettings === 'function' && (NG.S && (NG.S.screen === 'setup' || NG.S.screen === 'settings'))) {
+      NG.renderSettings();
       apply(document.body);
     }
     if (NG.Mobile && typeof NG.Mobile.sync === 'function') NG.Mobile.sync();

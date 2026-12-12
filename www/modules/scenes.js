@@ -171,6 +171,7 @@ function saveScenesLocal() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
   } catch (e) { /* depolama kotası aşımı */ }
 }
+NG.saveScenesLocal = saveScenesLocal;
 
 function ensureScenesState() {
   if (S.scState) return;
@@ -324,12 +325,13 @@ function applySceneSnapshot(sc, overrideFadeSec, onDone) {
   const fadeSec = Math.max(0, Number(overrideFadeSec !== undefined ? overrideFadeSec : (sc.fade || 0)));
   const fadeTargets = []; // { apply(db), send(db), from, to }
 
-  // 1) 17 Giriş Kanalı (CH01–16 + AUX IN)
+  // 1) Giriş Kanalları (Dinamik monoCh + AUX/ST)
+  const monoN = NG.getMixerCaps ? NG.getMixerCaps().monoCh : 16;
   const snapChs = sc.snap.ch || [];
   snapChs.forEach((srcCh, i) => {
     const dst = S.ch[i];
     if (!dst) return;
-    const rowName = i < 8 ? 'Inputs 1–8' : (i < 16 ? 'Inputs 9–16' : 'Aux 17/18');
+    const rowName = i < 8 ? 'Inputs 1–8' : (i < monoN ? 'Inputs 9–16' : 'Aux 17/18');
 
     if (!isSafe(rowName, 0)) { // Processing
       dst.gain = srcCh.gain; dst.trim = srcCh.trim; dst.v48 = srcCh.v48; dst.phase = srcCh.phase;
@@ -373,7 +375,11 @@ function applySceneSnapshot(sc, overrideFadeSec, onDone) {
         br.setInputSource(i, dst.src === 'USB B');
         br.setChMuteGroups(i, dst.mg);
         dst.sends.bus.forEach((s, k) => { br.setSendLevel(i, k + 1, s.db); br.setSendOn(i, k + 1, s.on); });
-        dst.sends.fx.forEach((s, k) => { br.setSendLevel(i, 7 + k, s.db); br.setSendOn(i, 7 + k, s.on); });
+        dst.sends.fx.forEach((s, k) => {
+          const fxNum = NG.getFxSendNum ? NG.getFxSendNum(k) : (7 + k);
+          br.setSendLevel(i, fxNum, s.db);
+          br.setSendOn(i, fxNum, s.on);
+        });
       }
     }
     if (!isSafe(rowName, 6)) { // Name & Colour
@@ -436,7 +442,8 @@ function applySceneSnapshot(sc, overrideFadeSec, onDone) {
         sg.fxSendDb.forEach((toDb, k) => { G.fxSendDb[k] = toDb; if (br) br.setStripFader('fxsend', k, toDb); });
       }
     }
-    if (!isSafe('FX Units', 0) && Array.isArray(sc.snap.fxRack) && sc.snap.fxRack.length === 4) {
+    const expectedFxSlots = Array.isArray(S.fxRack) ? S.fxRack.length : 4;
+    if (!isSafe('FX Units', 0) && Array.isArray(sc.snap.fxRack) && sc.snap.fxRack.length > 0 && sc.snap.fxRack.length === expectedFxSlots) {
       S.fxRack = deepClone(sc.snap.fxRack);
       if (br) {
         S.fxRack.forEach((fx, k) => {
@@ -708,9 +715,13 @@ function buildCueListHtml(st) {
 
             <div class="cue-link-row">
               <label>BAĞLI SAHNE:</label>
-              <select class="cue-sc-sel" id="cueSceneSel">
-                ${st.list.map(s => `<option value="${s.id}" ${s.id === selCue.sceneId ? 'selected' : ''}>S${s.id} · ${esc(s.name)}</option>`).join('')}
-              </select>
+              <button type="button" class="cue-sc-sel" id="cueScenePickBtn" style="display:flex;align-items:center;justify-content:space-between;text-align:left;cursor:pointer;">
+                <span>${(() => {
+                  const scObj = st.list.find(s => s.id === selCue.sceneId) || st.list[0];
+                  return scObj ? `S${scObj.id} · ${esc(scObj.name)}` : 'Sahne seç...';
+                })()}</span>
+                <span>▾</span>
+              </button>
             </div>
 
             <div class="sc-timing-row">
@@ -1350,7 +1361,43 @@ function wireScenesEvents(root, st) {
     if (selCue) {
       if ($('#cueNameIn', root)) $('#cueNameIn', root).onchange = e => { selCue.name = e.target.value.trim() || selCue.name; saveScenesLocal(); NG.renderScenes(); };
       if ($('#cueNoteIn', root)) $('#cueNoteIn', root).onchange = e => { selCue.note = e.target.value; saveScenesLocal(); };
-      if ($('#cueSceneSel', root)) $('#cueSceneSel', root).onchange = e => { selCue.sceneId = e.target.value; saveScenesLocal(); NG.renderScenes(); };
+      if ($('#cueScenePickBtn', root)) $('#cueScenePickBtn', root).onclick = () => {
+        const old = document.querySelector('.cue-sc-picker-ov');
+        if (old) old.remove();
+        const ov = document.createElement('div');
+        ov.className = 'cue-sc-picker-ov';
+        ov.style.cssText = 'position:fixed;inset:0;z-index:9950;background:rgba(3,6,10,0.82);display:flex;align-items:center;justify-content:center;padding:12px;touch-action:pan-y;';
+        ov.innerHTML = `
+          <div style="width:min(460px,94vw);max-height:80vh;background:#0c141d;border:1.5px solid #2b455e;border-radius:11px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 16px 44px rgba(0,0,0,0.72);">
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 12px;background:#111d29;border-bottom:1px solid #22364a;">
+              <b style="font:800 11.5px/1 var(--sans,system-ui);color:#ffd080;letter-spacing:0.4px;">🎬 CUE İÇİN BAĞLI SAHNE SEÇ</b>
+              <button type="button" class="sc-cbtn" data-csclose="1">✕ KAPAT</button>
+            </div>
+            <div style="padding:10px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;touch-action:pan-y;">
+              ${st.list.map(s => {
+                const on = s.id === selCue.sceneId;
+                return `<button type="button" data-csid="${esc(s.id)}" style="min-height:40px;padding:7px 10px;border-radius:7px;border:1px solid ${on ? '#2ee673' : '#25394d'};background:${on ? '#0f2e1e' : '#111b26'};color:${on ? '#89ffb5' : '#dce9f5'};display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;touch-action:manipulation;text-align:left;">
+                  <b style="font:900 10.5px/1 var(--mono,monospace);color:${on ? '#2ee673' : '#5ee0ff'};flex:none;">S${esc(s.id)}</b>
+                  <span style="font:700 11px/1.2 var(--sans,system-ui);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(s.name)}</span>
+                  ${on ? '<span style="font:800 9.5px/1 var(--mono,monospace);color:#2ee673;">● AKTİF</span>' : ''}
+                </button>`;
+              }).join('')}
+            </div>
+          </div>`;
+        const close = () => ov.remove();
+        ov.onclick = e => { if (e.target === ov) close(); };
+        const cl = ov.querySelector('[data-csclose]');
+        if (cl) cl.onclick = close;
+        ov.querySelectorAll('[data-csid]').forEach(btn => {
+          btn.onclick = () => {
+            selCue.sceneId = btn.dataset.csid;
+            saveScenesLocal();
+            close();
+            NG.renderScenes();
+          };
+        });
+        document.body.appendChild(ov);
+      };
       $$('[data-cuetype]', root).forEach(b => b.onclick = () => { selCue.type = b.dataset.cuetype; saveScenesLocal(); NG.renderScenes(); });
       $$('[data-cuefade]', root).forEach(b => b.onclick = () => { selCue.fade = clamp(Math.round((Number(selCue.fade || 0) + +b.dataset.cuefade) * 10) / 10, 0, 10); saveScenesLocal(); NG.renderScenes(); });
       $$('[data-cuefol]', root).forEach(b => b.onclick = () => { selCue.follow = clamp(Math.round((Number(selCue.follow || 0) + +b.dataset.cuefol) * 10) / 10, 0, 30); saveScenesLocal(); NG.renderScenes(); });

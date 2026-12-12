@@ -1,5 +1,5 @@
 /* NextGen Mix — service worker (network-first, offline shell fallback) */
-const CACHE = 'ngmix-shell-v110';
+const CACHE = 'ngmix-shell-v113';
 const SHELL = [
   './',
   './index.html',

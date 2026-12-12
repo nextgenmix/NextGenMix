@@ -31,13 +31,21 @@
     { val: -15, lbl: "-15 dB" }
   ];
 
-  const CONSOLE_PROFILES = [
-    { id: "xr18", label: "BEHRINGER XR18 / MR18", port: 10024, ready: true,  srList: ["48 kHz", "44.1 kHz"] },
-    { id: "x32",  label: "BEHRINGER X32 / M32",   port: 10023, ready: true,  srList: ["48 kHz", "44.1 kHz"] },
-    { id: "qu24", label: "ALLEN & HEATH QU-24",   port: 51325, ready: true,  srList: ["48 kHz"] },
-    { id: "wing", label: "BEHRINGER WING",        port: 2223,  ready: false, srList: ["48 kHz", "44.1 kHz"] },
-    { id: "demo", label: "OFFLINE DEMO (XR18)",   port: 10024, ready: true,  srList: ["48 kHz", "44.1 kHz"] }
-  ];
+  function getActiveDriverProfile() {
+    const id = S.mixer || (NG.MixerBridge && NG.MixerBridge.driverId) || "xr18";
+    if (NG.Drivers && typeof NG.Drivers.getProfile === "function") {
+      return NG.Drivers.getProfile(id);
+    }
+    return {
+      id: "xr18",
+      name: "BEHRINGER XR18",
+      sub: "18-Ch Digital Rack Mixer",
+      port: 10024,
+      proto: "OSC/UDP",
+      short: "XR18",
+      ready: true
+    };
+  }
 
   function mkDefaultUsers() {
     return [
@@ -170,7 +178,6 @@
   }
   function saveSysPrefs(sys) {
     saveJson(SYS_STORAGE_KEY, {
-      consoleIndex: sys.consoleIndex,
       sampleRate: sys.sampleRate,
       keepAwake: sys.keepAwake,
       fineFader: sys.fineFader,
@@ -206,8 +213,6 @@
     ? savedAcc.activeUserId
     : "u-foh";
 
-  const initConsoleIdx = (typeof savedSys.consoleIndex === "number" && CONSOLE_PROFILES[savedSys.consoleIndex] && CONSOLE_PROFILES[savedSys.consoleIndex].ready) ? savedSys.consoleIndex : 0;
-
   const ST = (S.settings = S.settings || {
     activeTab: "system",
     pendingTabAfterAuth: null,
@@ -218,9 +223,7 @@
     loadBackupArmUntil: 0,
     oscLogPaused: false,
     system: {
-      consoleIndex: initConsoleIdx,
-      activeConsoleIndex: initConsoleIdx,
-      consoleModel: CONSOLE_PROFILES[initConsoleIdx].label,
+      consoleModel: getActiveDriverProfile().name,
       sampleRate: savedSys.sampleRate === "44.1 kHz" ? "44.1 kHz" : "48 kHz",
       keepAwake: savedSys.keepAwake !== false,
       fineFader: Boolean(savedSys.fineFader),
@@ -536,7 +539,7 @@
             renderKioskPanel();
           }
         } else if (act === "open-player") {
-          if (S.tools) S.tools.activeTab = "ceremony";
+          if (S.tools) S.tools.activeTab = "recorder";
           if (typeof NG.setScreen === "function") NG.setScreen("tools");
         }
       });
@@ -589,22 +592,16 @@
     `;
   }
 
-  /* ----- TAB 1: SYSTEM SETUP (Gerçek XR18 & Tablet Ayarları) ----- */
+  /* ----- TAB 1: SYSTEM SETUP (Gerçek Mikser & Tablet Ayarları) ----- */
   function renderSystemTab() {
     const sys = ST.system;
     const u = getActiveUser();
     const br = NG.MixerBridge;
-    const total = CONSOLE_PROFILES.length;
-    const cur = sys.consoleIndex % total;
-    const actIdx = (typeof sys.activeConsoleIndex === "number" ? sys.activeConsoleIndex : 0) % total;
-    const prevIdx = (cur - 1 + total) % total;
-    const nextIdx = (cur + 1) % total;
-    const prof = CONSOLE_PROFILES[cur];
-    const activeProf = CONSOLE_PROFILES[actIdx];
-    const isSameAsActive = cur === actIdx;
+    const activeProf = getActiveDriverProfile();
+    sys.consoleModel = activeProf.name;
 
     const info = br && br.mixerInfo;
-    const hwModel = (info && info.model) ? info.model : (activeProf.id === "demo" ? "DEMO" : "XR18");
+    const hwModel = (info && info.model) ? info.model : (activeProf.short || activeProf.id.toUpperCase());
     const hwFw = (info && info.firmware) ? `v${info.firmware}` : (br && br.mode === "demo" ? "DEMO" : "—");
     const usbCount = Array.isArray(S.ch) ? S.ch.filter((c) => c.src === "USB B").length : 0;
     const resetArmed = Date.now() < ST.resetArmedUntil;
@@ -613,40 +610,36 @@
     const pushPct = pushSt.total > 0 ? Math.min(100, Math.round((pushSt.done / pushSt.total) * 100)) : 0;
     const isFs = Boolean(document.fullscreenElement);
 
-    const consoleBarHtml = !prof.ready
-      ? `<div class="st-hw-bar warn">
-          <span>⚠ <b>${esc(prof.label)}</b> sürücüsü yakında eklenecek! Aktif mikser hâlâ <b>${esc(activeProf.label)}</b>.</span>
-          <button class="st-dev-btn am" data-stact="sys-revert-console">↩ GERİ DÖN</button>
-        </div>`
-      : (!isSameAsActive
-        ? `<div class="st-hw-bar pending">
-            <span>Seçilen mikseri aktif etmek için onaylayın: <b>${esc(prof.label)}</b></span>
-            <button class="st-dev-btn cy" data-stact="sys-apply-console">✓ ONAYLA &amp; UYGULA</button>
-          </div>`
-        : `<div class="st-hw-bar active">
-            <span>✓ AKTİF MİKSER SÜRÜCÜSÜ: <b>${esc(activeProf.label)}</b></span>
-            <span class="st-pill ok">ONAYLI</span>
-          </div>`);
+    const isLive = Boolean(br && br.connected && br.mode === "udp");
+    const isDemo = activeProf.id === "demo" || (br && br.mode === "demo");
+    const connCls = isLive ? "ok" : (isDemo ? "cy" : "am");
+    const connTxt = isLive ? "● CANLI BAĞLI" : (isDemo ? "◆ DEMO MODU" : "○ BAĞLI DEĞİL");
+    const protoPort = `${activeProf.proto || "OSC/UDP"} · ${activeProf.port || 10024}`;
 
     return `
       <div class="st-sys-wrap">
         <div class="st-sys-top">
           <div class="st-card b-cy">
             <div class="st-ch">
-              <div class="st-ctitle">MİKSER DONANIMI &amp; XR18 SES SAATİ</div>
-              <span class="st-pill ${prof.ready ? "ok" : "am"}">${prof.ready ? "SÜRÜCÜ HAZIR" : "YAKINDA"}</span>
+              <div class="st-ctitle">MİKSER DONANIMI &amp; SES SAATİ</div>
+              <span class="st-pill ${connCls}">${connTxt}</span>
             </div>
 
             <div class="st-hw-grid">
-              <div class="qu-wheel-box" id="quConsoleWheel" title="Yukarı/aşağı kaydırarak mikser seçin">
-                <div class="qu-wheel-band"></div>
-                <div class="qu-wheel-item" data-wheel-step="-1">${CONSOLE_PROFILES[prevIdx].label}</div>
-                <div class="qu-wheel-item active">${prof.label}</div>
-                <div class="qu-wheel-item" data-wheel-step="1">${CONSOLE_PROFILES[nextIdx].label}</div>
+              <div class="st-active-mixer-box">
+                <div class="st-am-info">
+                  <div class="st-am-lbl">AKTİF MİKSER</div>
+                  <div class="st-am-name">${esc(activeProf.name)}</div>
+                  <div class="st-am-meta">
+                    <span>${esc(protoPort)}</span>
+                    <span class="st-am-status ${connCls}">${connTxt}</span>
+                  </div>
+                </div>
+                <button type="button" class="st-dev-btn cy st-am-btn" data-stact="open-mixer-modal">🎛 MİKSER DEĞİŞTİR</button>
               </div>
 
               <div class="st-sr-col">
-                <div class="st-sublbl">XR18 SAMPLE RATE (/config/audio/sr)</div>
+                <div class="st-sublbl">SAMPLE RATE (/config/audio/sr)</div>
                 <div class="st-sr-group two">
                   ${["48 kHz", "44.1 kHz"].map((sr) => `
                     <button class="st-sr-btn ${sys.sampleRate === sr ? "on" : ""}" data-stact="sys-sr-pick" data-val="${sr}">${sr}</button>
@@ -658,13 +651,11 @@
                   <span>FW: <b>${esc(hwFw)}</b></span>
                 </div>
                 <div class="st-hw-mini">
-                  <span>PORT: <b>UDP ${activeProf.port}</b></span>
+                  <span>PORT: <b>${esc(activeProf.proto || "OSC/UDP")} ${activeProf.port || 10024}</b></span>
                   <span>GİRİŞ: <b>${usbCount >= 16 ? "18-CH USB" : (usbCount > 0 ? `${usbCount} USB` : "ANALOG")}</b></span>
                 </div>
               </div>
             </div>
-
-            ${consoleBarHtml}
 
             ${activeProf.id === "x32" && S.x32Io ? `
               <div class="st-x32-hwrow">
@@ -938,14 +929,13 @@
 
   /* ----- TAB 3: SHOW & BACKUP (Gerçek Yerel Yedek + Tam JSON Export/Import) ----- */
   function getActiveMixerFamily() {
-    const raw = (NG.MixerBridge && NG.MixerBridge.driverId) ? String(NG.MixerBridge.driverId).toLowerCase() : "xr18";
+    const raw = String(S.mixer || (NG.MixerBridge && NG.MixerBridge.driverId) || "xr18").toLowerCase();
     return raw === "demo" ? "xr18" : raw;
   }
 
   function getActiveMixerLabel() {
-    const actIdx = (typeof ST.system.activeConsoleIndex === "number" ? ST.system.activeConsoleIndex : 0) % CONSOLE_PROFILES.length;
-    const p = CONSOLE_PROFILES[actIdx];
-    return p ? p.label : "Behringer XR18 / MR18";
+    const p = getActiveDriverProfile();
+    return p ? p.name : "BEHRINGER XR18";
   }
 
   function buildFullShowPayload() {
@@ -967,7 +957,12 @@
         mainLr: S.mainLr,
         fxRets: S.fxRets,
         rt: S.rt,
-        scenes: S.scenes,
+        scState: S.scState ? {
+          list: S.scState.list || [],
+          cues: S.scState.cues || [],
+          rf: S.scState.rf || {},
+          presets: S.scState.presets || []
+        } : null,
         accessUsers: ST.access.users
       }
     };
@@ -1019,7 +1014,16 @@
     if (m.mainLr && typeof m.mainLr === "object") S.mainLr = m.mainLr;
     if (Array.isArray(m.fxRets)) S.fxRets = m.fxRets;
     if (m.rt && typeof m.rt === "object") S.rt = m.rt;
-    if (m.scenes && typeof m.scenes === "object") S.scenes = m.scenes;
+    const importedSc = (m.scState && typeof m.scState === "object") ? m.scState : (m.scenes && typeof m.scenes === "object" ? m.scenes : null);
+    if (importedSc) {
+      if (!S.scState) S.scState = { list: [], cues: [], rf: {}, presets: [] };
+      if (Array.isArray(importedSc.list)) S.scState.list = importedSc.list;
+      else if (Array.isArray(importedSc.scenes)) S.scState.list = importedSc.scenes;
+      if (Array.isArray(importedSc.cues)) S.scState.cues = importedSc.cues;
+      if (importedSc.rf && typeof importedSc.rf === "object") S.scState.rf = importedSc.rf;
+      if (Array.isArray(importedSc.presets)) S.scState.presets = importedSc.presets;
+      if (typeof NG.saveScenesLocal === "function") NG.saveScenesLocal();
+    }
     if (Array.isArray(m.accessUsers) && isAdmin()) {
       ST.access.users = normalizeUsers(m.accessUsers);
       saveAccess(ST.access);
@@ -1035,8 +1039,8 @@
 
   function renderShowTab() {
     const sh = ST.show;
-    const scCnt = (S.scenes && Array.isArray(S.scenes.scenes)) ? S.scenes.scenes.length : 0;
-    const cueCnt = (S.scenes && Array.isArray(S.scenes.cues)) ? S.scenes.cues.length : 0;
+    const scCnt = (S.scState && Array.isArray(S.scState.list)) ? S.scState.list.length : 0;
+    const cueCnt = (S.scState && Array.isArray(S.scState.cues)) ? S.scState.cues.length : 0;
     const now = Date.now();
     const br = NG.MixerBridge;
     const pushSt = (br && br.pushState) || { active: false, done: 0, total: 0 };
@@ -1545,12 +1549,6 @@
   /* =========================================================
      4. OLAY BAĞLANTILARI
      ========================================================= */
-  function stepConsoleWheel(dir) {
-    const total = CONSOLE_PROFILES.length;
-    ST.system.consoleIndex = (ST.system.consoleIndex + dir + total) % total;
-    renderSettingsScreen();
-  }
-
   function rememberIp(ip) {
     if (!/^\d+\.\d+\.\d+\.\d+$/.test(ip)) return;
     ST.network.recentIps = [ip, ...ST.network.recentIps.filter((x) => x !== ip)].slice(0, 5);
@@ -1574,6 +1572,10 @@
         NG.openAccessModal(false);
         return;
 
+      case "open-mixer-modal":
+        if (typeof NG.openMixerModal === "function") NG.openMixerModal();
+        return;
+
       case "net-toggle": {
         const ip = net.ipOctets.join(".");
         const port = parseInt(net.port, 10) || 10024;
@@ -1582,7 +1584,8 @@
           if (NG.MixerBridge.connected && NG.MixerBridge.mode === "udp") {
             NG.MixerBridge.disconnect("Kullanıcı bağlantıyı kesti");
           } else {
-            const drvId = CONSOLE_PROFILES[sys.consoleIndex]?.id || "xr18";
+            const curId = getActiveDriverProfile().id;
+            const drvId = curId === "demo" ? "xr18" : curId;
             NG.MixerBridge.connect(ip, port, drvId).then(() => renderSettingsScreen());
           }
         }
@@ -1661,7 +1664,9 @@
         const port = parseInt(net.port, 10) || 10024;
         rememberIp(ip);
         if (NG.MixerBridge) {
-          NG.MixerBridge.connect(ip, port, CONSOLE_PROFILES[sys.consoleIndex]?.id || "xr18").then(() => renderSettingsScreen());
+          const curId = getActiveDriverProfile().id;
+          const drvId = curId === "demo" ? "xr18" : curId;
+          NG.MixerBridge.connect(ip, port, drvId).then(() => renderSettingsScreen());
         }
         break;
       }
@@ -1676,32 +1681,6 @@
 
       case "osc-clear":
         if (NG.MixerBridge && typeof NG.MixerBridge.clearTrafficLog === "function") NG.MixerBridge.clearTrafficLog();
-        break;
-
-      case "sys-apply-console": {
-        const p = CONSOLE_PROFILES[sys.consoleIndex % CONSOLE_PROFILES.length];
-        if (!p || !p.ready) {
-          toast(`⚠ ${p ? p.label : "Bu mikser"} sürücüsü henüz hazır değil`);
-          break;
-        }
-        sys.activeConsoleIndex = sys.consoleIndex % CONSOLE_PROFILES.length;
-        sys.consoleModel = p.label;
-        net.port = String(p.port);
-        if (NG.MixerBridge) {
-          NG.MixerBridge.driverId = p.id;
-          NG.MixerBridge.port = p.port;
-          if (typeof NG.MixerBridge._save === "function") NG.MixerBridge._save();
-        }
-        if (typeof NG.applyMixerLayout === "function") NG.applyMixerLayout(p.id);
-        const mn = $("mixname");
-        if (mn) mn.textContent = p.id === "demo" ? "XR18 · DEMO" : (p.id.toUpperCase() + (NG.MixerBridge && NG.MixerBridge.mode === "udp" && NG.MixerBridge.connected ? " · CANLI" : " · DEMO"));
-        saveSysPrefs({ ...sys, consoleIndex: sys.activeConsoleIndex });
-        toast(`✓ Aktif mikser onaylandı: ${p.label}`);
-        break;
-      }
-
-      case "sys-revert-console":
-        sys.consoleIndex = typeof sys.activeConsoleIndex === "number" ? sys.activeConsoleIndex : 0;
         break;
 
       case "sys-sr-pick":
@@ -1937,7 +1916,7 @@
       case "show-snap": {
         const nowD = new Date();
         const dt = `${nowD.toLocaleDateString("tr-TR")} ${nowD.toTimeString().slice(0, 5)}`;
-        const scCnt = (S.scenes && Array.isArray(S.scenes.scenes)) ? S.scenes.scenes.length : 0;
+        const scCnt = (S.scState && Array.isArray(S.scState.list)) ? S.scState.list.length : 0;
         const payload = buildFullShowPayload();
         ST.show.backups.unshift({
           name: ST.show.currentName || "NextGen_Show",
@@ -2208,31 +2187,6 @@
     if (licIn) {
       licIn.addEventListener("input", () => {
         ST.licDraft = licIn.value;
-      });
-    }
-
-    const wheel = $("quConsoleWheel");
-    if (wheel) {
-      let startY = null;
-      wheel.addEventListener("pointerdown", (e) => {
-        startY = e.clientY;
-        wheel.setPointerCapture(e.pointerId);
-      });
-      wheel.addEventListener("pointermove", (e) => {
-        if (startY === null) return;
-        const dy = e.clientY - startY;
-        if (Math.abs(dy) >= 22) {
-          stepConsoleWheel(dy < 0 ? 1 : -1);
-          startY = e.clientY;
-        }
-      });
-      wheel.addEventListener("pointerup", () => { startY = null; });
-      wheel.addEventListener("wheel", (e) => {
-        e.preventDefault();
-        stepConsoleWheel(e.deltaY > 0 ? 1 : -1);
-      }, { passive: false });
-      wheel.querySelectorAll("[data-wheel-step]").forEach((item) => {
-        item.addEventListener("click", () => stepConsoleWheel(Number(item.dataset.wheelStep)));
       });
     }
 

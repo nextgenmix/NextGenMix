@@ -183,69 +183,6 @@
     }
   }
 
-  /* ---------------- Gerçek Tablet Referans Kaydedici (MediaRecorder) ---------------- */
-  let mediaRecorder = null;
-  let recChunks = [];
-  let recStream = null;
-
-  async function startRealOrSimRecord() {
-    const rec = T.recorder;
-    rec.armed = true;
-    rec.state = "recording";
-    recChunks = [];
-    rec.realMic = false;
-    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder) {
-      try {
-        recStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        mediaRecorder = new MediaRecorder(recStream);
-        mediaRecorder.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) recChunks.push(ev.data); };
-        mediaRecorder.start();
-        rec.realMic = true;
-      } catch (_) {
-        rec.realMic = false;
-      }
-    }
-    renderToolsScreen();
-  }
-
-  function stopAndSaveRecord() {
-    const rec = T.recorder;
-    const durStr = fmtTime(rec.elapsedSec);
-    const finalize = (blobUrl, sizeStr) => {
-      if (rec.elapsedSec > 0 || blobUrl) {
-        const newId = "rec-" + Date.now();
-        rec.tracks.unshift({
-          id: newId,
-          name: `Kayit_${String(rec.tracks.length + 1).padStart(2, "0")}_${rec.realMic ? "MIC" : "REF"}`,
-          date: "Şimdi",
-          dur: durStr,
-          size: sizeStr,
-          fmt: blobUrl ? "WEBM" : "REF",
-          url: blobUrl || ""
-        });
-        rec.selectedId = newId;
-      }
-      rec.state = "stopped";
-      rec.elapsedSec = 0;
-      rec.realMic = false;
-      renderToolsScreen();
-    };
-
-    if (mediaRecorder && mediaRecorder.state !== "inactive") {
-      mediaRecorder.onstop = () => {
-        const blob = new Blob(recChunks, { type: "audio/webm" });
-        const url = URL.createObjectURL(blob);
-        const kb = Math.max(1, Math.round(blob.size / 1024));
-        if (recStream) { recStream.getTracks().forEach(t => t.stop()); recStream = null; }
-        mediaRecorder = null;
-        finalize(url, kb > 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`);
-      };
-      mediaRecorder.stop();
-    } else {
-      finalize("", `${Math.max(1, Math.round(rec.elapsedSec * 0.18))} MB`);
-    }
-  }
-
   /* ---------------- Web Audio + XR18 OSC Signal Generator (Gerçek SWEEP + Çıkış Seçici) ---------------- */
   let audioCtx = null;
   let activeNode = null;
@@ -765,7 +702,7 @@
             </div>
             <div class="tl-cer-hint">Tören Kilidi açıkken <b>▶ PLAY</b> basılınca işaretli tüm kanallar otomatik susturulur:</div>
             <div class="tl-cer-grid">
-              ${Array.from({ length: 16 }, (_, ci) => {
+              ${Array.from({ length: Math.min(S.ch.length, NG.getMixerCaps ? NG.getMixerCaps().monoCh : 16) }, (_, ci) => {
                 const ch = S.ch[ci];
                 const on = muteSet.has(ci);
                 return `
@@ -777,7 +714,7 @@
             </div>
             <div class="tl-cer-foot">
               <button type="button" class="tl-mini-btn" data-tlact="ply-mutech-preset" data-val="mics">MİK 1–4</button>
-              <button type="button" class="tl-mini-btn" data-tlact="ply-mutech-preset" data-val="all">TÜMÜ (16)</button>
+              <button type="button" class="tl-mini-btn" data-tlact="ply-mutech-preset" data-val="all">TÜMÜ (${Math.min(S.ch.length, NG.getMixerCaps ? NG.getMixerCaps().monoCh : 16)})</button>
               <button type="button" class="tl-mini-btn warn" data-tlact="ply-mutech-preset" data-val="none">TEMİZLE</button>
               <button type="button" class="tl-mini-btn ${ply.autoRestoreMics ? "on" : ""}" data-tlact="ply-restore-tog" style="margin-left:auto">BİTİNCE AÇ: ${ply.autoRestoreMics ? "ON" : "OFF"}</button>
             </div>
@@ -807,6 +744,45 @@
   }
 
   /* ---------------- 4) GERÇEK LOOPBACK HAT TESTİ + XLR / TRS / TS PİN REHBERİ ---------------- */
+  function openCabChannelPicker() {
+    const old = document.querySelector(".tl-cab-picker-ov");
+    if (old) old.remove();
+    const tm = getToolsMixerMeta();
+    const chLim = Math.min(S.ch.length, tm.id === "qu24" ? 24 : (tm.id === "x32" ? 32 : 16));
+    const ov = document.createElement("div");
+    ov.className = "tl-cab-picker-ov";
+    ov.style.cssText = "position:fixed;inset:0;z-index:9950;background:rgba(3,6,10,0.82);display:flex;align-items:center;justify-content:center;padding:12px;touch-action:pan-y;";
+    ov.innerHTML = `
+      <div style="width:min(560px,95vw);max-height:82vh;background:#0c141d;border:1.5px solid #2b455e;border-radius:11px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 16px 44px rgba(0,0,0,0.72);">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 12px;background:#111d29;border-bottom:1px solid #22364a;">
+          <b style="font:800 11.5px/1 var(--sans,system-ui);color:#8ad8ff;letter-spacing:0.4px;">🔌 DÖNÜŞ GİRİŞ KANALI SEÇ (CH01–CH${String(chLim).padStart(2, "0")})</b>
+          <button type="button" class="tl-mini-btn" data-cabclose="1">✕ KAPAT</button>
+        </div>
+        <div style="padding:10px;overflow-y:auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;touch-action:pan-y;">
+          ${Array.from({ length: chLim }, (_, i) => {
+            const c = S.ch[i];
+            const on = T.cable.inCh === i;
+            return `<button type="button" data-cabch="${i}" style="height:40px;padding:4px 6px;border-radius:7px;border:1px solid ${on ? "#2ee673" : "#25394d"};background:${on ? "#0f2e1e" : "#111b26"};color:${on ? "#89ffb5" : "#d8e7f4"};display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;cursor:pointer;touch-action:manipulation;overflow:hidden;">
+              <b style="font:900 10px/1 var(--mono,monospace);color:${on ? "#2ee673" : "#5ee0ff"};">CH${String(i + 1).padStart(2, "0")}</b>
+              <span style="font:700 9.5px/1.1 var(--sans,system-ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">${esc(c ? c.name : "")}</span>
+            </button>`;
+          }).join("")}
+        </div>
+      </div>`;
+    const close = () => ov.remove();
+    ov.addEventListener("click", e => { if (e.target === ov) close(); });
+    const clBtn = ov.querySelector("[data-cabclose]");
+    if (clBtn) clBtn.addEventListener("click", close);
+    ov.querySelectorAll("[data-cabch]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        T.cable.inCh = +btn.dataset.cabch || 0;
+        close();
+        renderToolsScreen();
+      });
+    });
+    document.body.appendChild(ov);
+  }
+
   function renderCableView() {
     const cab = T.cable;
     const chObj = S.ch[cab.inCh] || S.ch[0];
@@ -857,11 +833,10 @@
             </div>
             <div class="tl-loop-box">
               <small>2) DÖNÜŞ GİRİŞ KANALI (CH01–CH${String(chLim).padStart(2, "0")})</small>
-              <select class="tl-loop-sel" id="tlCabInCh">
-                ${Array.from({ length: chLim }, (_, i) => `
-                  <option value="${i}" ${cab.inCh === i ? "selected" : ""}>CH${String(i + 1).padStart(2, "0")} · ${esc(S.ch[i] ? S.ch[i].name : "")}</option>
-                `).join("")}
-              </select>
+              <button type="button" class="tl-loop-sel" data-tlact="cab-pick-ch" style="display:flex;align-items:center;justify-content:space-between;text-align:left;cursor:pointer;">
+                <span>CH${String(cab.inCh + 1).padStart(2, "0")} · ${esc(chObj ? chObj.name : "")}</span>
+                <span>▾</span>
+              </button>
             </div>
           </div>
 
@@ -1040,7 +1015,8 @@
       case "ply-safe-mic": ply.autoMutePodium = !ply.autoMutePodium; break;
       case "ply-restore-tog": ply.autoRestoreMics = !ply.autoRestoreMics; break;
       case "ply-mutech": {
-        const ci = clamp(Number(val) | 0, 0, 15);
+        const monoLim = Math.max(1, Math.min(S.ch.length, NG.getMixerCaps ? NG.getMixerCaps().monoCh : 16));
+        const ci = clamp(Number(val) | 0, 0, monoLim - 1);
         if (!Array.isArray(ply.muteChannels)) ply.muteChannels = [];
         const pos = ply.muteChannels.indexOf(ci);
         if (pos >= 0) ply.muteChannels.splice(pos, 1);
@@ -1049,8 +1025,9 @@
         break;
       }
       case "ply-mutech-preset": {
+        const monoLim = Math.max(1, Math.min(S.ch.length, NG.getMixerCaps ? NG.getMixerCaps().monoCh : 16));
         if (val === "mics") ply.muteChannels = [0, 1, 2, 3];
-        else if (val === "all") ply.muteChannels = Array.from({ length: 16 }, (_, i) => i);
+        else if (val === "all") ply.muteChannels = Array.from({ length: monoLim }, (_, i) => i);
         else ply.muteChannels = [];
         break;
       }
@@ -1135,8 +1112,6 @@
       case "ply-gain":
         if (!ply.ceremonySafe) { ply.gainDb = clamp(ply.gainDb + Number(el.dataset.d || 0), -24, 12); syncMediaPlayback(); }
         break;
-      case "rec-start": startRealOrSimRecord(); return;
-      case "rec-stop": stopAndSaveRecord(); return;
       case "rec-select": rec.selectedId = id; break;
       case "take-load": {
         const tr = getSelectedTrack();
@@ -1155,6 +1130,9 @@
 
       /* LOOPBACK HAT / KABLO */
       case "cab-type": cab.type = val; break;
+      case "cab-pick-ch":
+        openCabChannelPicker();
+        return;
       case "cab-dest":
         cab.outDest = val;
         if (cab.loopActive && NG.MixerBridge && NG.MixerBridge.setOscillator) {
@@ -1197,12 +1175,6 @@
       e.stopPropagation();
       handleAction(el);
     }));
-
-    const podSel = $("tlPodiumChSel");
-    if (podSel) podSel.addEventListener("change", () => { T.player.podiumCh = +podSel.value || 1; });
-
-    const cabSel = $("tlCabInCh");
-    if (cabSel) cabSel.addEventListener("change", () => { T.cable.inCh = +cabSel.value || 0; renderToolsScreen(); });
 
     const fileInp = $("tlLocalFileInput");
     if (fileInp) {

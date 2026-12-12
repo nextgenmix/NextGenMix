@@ -199,53 +199,57 @@
   gap: 8px;
   align-items: stretch;
 }
-.qu-wheel-box {
-  background: #03060a;
-  border: 1.5px solid #3c546e;
+.st-active-mixer-box {
+  background: #050a10;
+  border: 1px solid #243b54;
   border-radius: 7px;
-  height: 112px;
-  position: relative;
-  overflow: hidden;
+  padding: 9px 10px;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  user-select: none;
-  touch-action: none;
-  cursor: ns-resize;
-  box-shadow: inset 0 12px 18px rgba(0, 0, 0, 0.9), inset 0 -12px 18px rgba(0, 0, 0, 0.9);
+  justify-content: space-between;
+  gap: 8px;
 }
-.qu-wheel-band {
-  position: absolute;
-  left: 4px;
-  right: 4px;
-  top: 50%;
-  height: 30px;
-  transform: translateY(-50%);
-  background: rgba(56, 214, 255, 0.12);
-  border-top: 1px solid rgba(56, 214, 255, 0.55);
-  border-bottom: 1px solid rgba(56, 214, 255, 0.55);
-  border-radius: 4px;
-  pointer-events: none;
-}
-.qu-wheel-item {
-  height: 26px;
+.st-am-info {
   display: flex;
-  align-items: center;
-  justify-content: center;
+  flex-direction: column;
+  gap: 3px;
+}
+.st-am-lbl {
   font-family: var(--mono);
-  font-size: 9px;
+  font-size: 8px;
   font-weight: 800;
-  color: #4f647a;
-  padding: 0 6px;
+  letter-spacing: 0.7px;
+  color: var(--mu);
+}
+.st-am-name {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 900;
+  color: #ffffff;
+  letter-spacing: 0.3px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.qu-wheel-item.active {
-  color: #ffffff;
-  font-size: 10.5px;
+.st-am-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  color: #8fa6bf;
+}
+.st-am-status { font-weight: 900; }
+.st-am-status.ok { color: #32eb77; }
+.st-am-status.cy { color: #38d6ff; }
+.st-am-status.am { color: #ffae2b; }
+.st-am-btn {
+  width: 100%;
+  height: 32px;
+  font-size: 9.5px;
   font-weight: 900;
-  text-shadow: 0 0 8px rgba(56, 214, 255, 0.5);
 }
 
 .st-sr-col { display: flex; flex-direction: column; gap: 5px; justify-content: center; }

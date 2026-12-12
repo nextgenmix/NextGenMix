@@ -431,7 +431,10 @@ NG.getFaderMeta = function(id) {
         if (bridge) bridge.setStripMute('main', 0, NG.G.mmute);
       },
       getPafl: () => NG.G.mpafl,
-      togglePafl: () => { NG.G.mpafl = !NG.G.mpafl; }
+      togglePafl: () => {
+        NG.G.mpafl = !NG.G.mpafl;
+        if (bridge && bridge.setSolo) bridge.setSolo('main', 0, NG.G.mpafl);
+      }
     };
   }
   const [type, idxStr] = id.split(':');
@@ -479,7 +482,10 @@ NG.getFaderMeta = function(id) {
         if (bridge) bridge.setStripMute('ch', idx, c.mute);
       },
       getPafl: () => c.pafl,
-      togglePafl: () => { c.pafl = !c.pafl; }
+      togglePafl: () => {
+        c.pafl = !c.pafl;
+        if (bridge && bridge.setSolo) bridge.setSolo('ch', idx, c.pafl);
+      }
     };
   }
   if (type === 'bus') {
@@ -498,7 +504,10 @@ NG.getFaderMeta = function(id) {
         if (bridge) bridge.setStripMute('bus', idx, NG.G.busMute[idx]);
       },
       getPafl: () => NG.G.busPafl[idx],
-      togglePafl: () => { NG.G.busPafl[idx] = !NG.G.busPafl[idx]; }
+      togglePafl: () => {
+        NG.G.busPafl[idx] = !NG.G.busPafl[idx];
+        if (bridge && bridge.setSolo) bridge.setSolo('bus', idx, NG.G.busPafl[idx]);
+      }
     };
   }
   if (type === 'fxsend') {
@@ -517,7 +526,10 @@ NG.getFaderMeta = function(id) {
         if (bridge) bridge.setStripMute('fxsend', idx, NG.G.fxSendMute[idx]);
       },
       getPafl: () => NG.G.fxSendPafl[idx],
-      togglePafl: () => { NG.G.fxSendPafl[idx] = !NG.G.fxSendPafl[idx]; }
+      togglePafl: () => {
+        NG.G.fxSendPafl[idx] = !NG.G.fxSendPafl[idx];
+        if (bridge && bridge.setSolo) bridge.setSolo('fxsend', idx, NG.G.fxSendPafl[idx]);
+      }
     };
   }
   if (type === 'fx') {
@@ -569,7 +581,10 @@ NG.getFaderMeta = function(id) {
         if (bridge) bridge.setStripMute('fx', idx, NG.G.fxMute[idx]);
       },
       getPafl: () => NG.G.fxPafl[idx],
-      togglePafl: () => { NG.G.fxPafl[idx] = !NG.G.fxPafl[idx]; }
+      togglePafl: () => {
+        NG.G.fxPafl[idx] = !NG.G.fxPafl[idx];
+        if (bridge && bridge.setSolo) bridge.setSolo('fx', idx, NG.G.fxPafl[idx]);
+      }
     };
   }
   if (type === 'dca') {

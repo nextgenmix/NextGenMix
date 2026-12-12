@@ -44,7 +44,11 @@ function computeIsPhone() {
 function getMixBtnMeta() {
   const mt = (NG.G && NG.G.mTarget) || 'main';
   if (mt === 'main') return { txt: 'LR ▾', cls: 'main' };
-  if (mt.startsWith('bus')) return { txt: `BUS ${+mt.slice(3) + 1} ▾`, cls: 'bus' };
+  if (mt.startsWith('bus')) {
+    const bIdx = +mt.slice(3);
+    const lbl = (typeof NG.getBusCode === 'function') ? NG.getBusCode(bIdx) : `BUS ${bIdx + 1}`;
+    return { txt: `${lbl} ▾`, cls: 'bus' };
+  }
   if (mt.startsWith('fxret')) return { txt: `FX${+mt.slice(5) + 1}R ▾`, cls: 'fxret' };
   if (mt.startsWith('fx')) return { txt: `FX${+mt.slice(2) + 1}S ▾`, cls: 'fx' };
   return { txt: 'MIX ▾', cls: 'main' };
