@@ -1,39 +1,33 @@
 name: Build Android APK
 
 on:
+  push:
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Kodu Cek
-        uses: actions/checkout@v6
+      - name: Kodu İndir (Checkout)
+        uses: actions/checkout@v5
 
-      - name: Node.js Kur
-        uses: actions/setup-node@v6
-        with:
-          node-version: '22'
-
-      - name: Java 17 Kur
+      - name: JDK 17 Kurulumu
         uses: actions/setup-java@v5
         with:
-          distribution: 'temurin'
           java-version: '17'
+          distribution: 'temurin'
+          cache: gradle
 
-      - name: Bagimliliklari Yukle ve Capacitor Senkronize Et
-        run: |
-          npm install
-          npx cap sync android
+      - name: Gradlew Çalıştırma İzni Ver
+        run: chmod +x ./gradlew
 
-      - name: APK Derle
-        run: |
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleDebug
+      - name: Debug APK Derle
+        run: ./gradlew assembleDebug
 
-      - name: APK Dosyasini Yukle
-        uses: actions/upload-artifact@v6
+      - name: APK Dosyasını Yükle (Artifact)
+        uses: actions/upload-artifact@v5
         with:
-          name: app-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: app-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
