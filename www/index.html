@@ -440,7 +440,10 @@
             <svg id="peqSvg" viewBox="0 0 800 260" preserveAspectRatio="none"></svg>
           </div>
 
-          <!-- ALT: Net Etiketli, Parmak Dostu 4 Bölgeli PEQ Kontrol Barı -->
+          <!-- GENİŞ MOD: Tüm Bant Kartları (4 veya 6 Bant Yan Yana — Normal Modda ve Telefonda Gizli) -->
+          <div class="peq-all-bands" id="peqAllBands"></div>
+
+          <!-- ALT: Normal Modda Seçili Tek Bant + Sağda Genişletme / Telefonda Mevcut 2 Sayfalı Yapı -->
           <div class="qu-ctrl-bar">
             <!-- 1) Sol: HPF ve RTA -->
             <div class="peq-z-left">
@@ -448,10 +451,10 @@
               <button class="pillbtn cyan peq-mini-pill" id="btnModeRta" data-tog="rta" data-on="RTA" data-off="RTA"></button>
             </div>
 
-            <!-- 2) Orta-Sol: Başlıklı ve Satır Etiketli 4 Bant Matrisi (FRQ / Q / dB) -->
+            <!-- 2) Telefon P2 İçin Bant Matrisi (Tablette Gizli, mobile.css İle Tam Uyumlu) -->
             <div class="peq-z-matrix" id="quMatrix"></div>
 
-            <!-- 3) Orta-Sağ: 6 XR18/X32 Filtre Tipi (İkon+Ad) + Hassas Slider -->
+            <!-- 3) Telefon P2 İçin Filtre Tipi + Slider (Tablette Gizli, mobile.css İle Tam Uyumlu) -->
             <div class="peq-z-edit">
               <div class="peq-shapes" id="peqShapes">
                 <button class="qu-shp" data-shape="lcut" title="Low Cut (LCut)">
@@ -496,11 +499,63 @@
               </div>
             </div>
 
+            <!-- 3B) Tablet Normal Mod: Seçili Tek Bant Ferah Kontrolleri -->
+            <div class="peq-single-bar" id="peqSingleBar">
+              <div class="peq-sb-top">
+                <button type="button" class="peq-sb-badge" id="peqSelBadge" title="Sonraki banda geç">B2 · LM</button>
+                <div class="peq-sb-shapes" id="peqSingleShapes">
+                  <button type="button" class="qu-shp" data-shape="lcut" title="Low Cut (LCut)">
+                    <svg viewBox="0 0 24 14"><path d="M3 13 L9 3 H22" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                    <span>LCut</span>
+                  </button>
+                  <button type="button" class="qu-shp" data-shape="lshelf" title="Low Shelf (LShv)">
+                    <svg viewBox="0 0 24 14"><path d="M2 11 H8 C11 11, 13 3, 16 3 H22" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                    <span>LShv</span>
+                  </button>
+                  <button type="button" class="qu-shp on" data-shape="bell" title="Parametric Bell (PEQ)">
+                    <svg viewBox="0 0 24 14"><path d="M2 10 H6 C9 10, 10 2, 12 2 C14 2, 15 10, 18 10 H22" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                    <span>PEQ</span>
+                  </button>
+                  <button type="button" class="qu-shp" data-shape="veq" title="Vintage Proportional-Q (VEQ)">
+                    <svg viewBox="0 0 24 14"><path d="M2 10 H7 C10 10, 11 2, 12 2 C13 2, 14 10, 17 10 H22" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="2 1"/></svg>
+                    <span>VEQ</span>
+                  </button>
+                  <button type="button" class="qu-shp" data-shape="hshelf" title="High Shelf (HShv)">
+                    <svg viewBox="0 0 24 14"><path d="M2 3 H8 C11 3, 13 11, 16 11 H22" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                    <span>HShv</span>
+                  </button>
+                  <button type="button" class="qu-shp" data-shape="hcut" title="High Cut (HCut)">
+                    <svg viewBox="0 0 24 14"><path d="M2 3 H15 L21 13" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                    <span>HCut</span>
+                  </button>
+                  <div class="peq-hpf-tag hidden" id="peqSingleHpfTag">HPF · 12 dB/oct (20–400 Hz)</div>
+                </div>
+                <button type="button" class="peq-zero-btn peq-sb-zero" id="peqSingleZero" title="Seçili bandı 0 dB yap">0 dB</button>
+              </div>
+              <div class="peq-sb-ctls">
+                <div class="peq-drag-ctl" id="peqSingleFreq" data-sp="f" title="Sürükle: Frekans">
+                  <div class="peq-dc-hd"><span>FREQ</span><b id="peqSingleFreqVal">420 Hz</b></div>
+                  <div class="peq-dc-bar"><i id="peqSingleFreqFill"></i></div>
+                </div>
+                <div class="peq-drag-ctl" id="peqSingleQ" data-sp="q" title="Sürükle: Q / Genişlik · Çift tık: 1.5">
+                  <div class="peq-dc-hd"><span>Q / WIDTH</span><b id="peqSingleQVal">Q 1.4</b></div>
+                  <div class="peq-dc-bar"><i id="peqSingleQFill"></i></div>
+                </div>
+                <div class="peq-drag-ctl" id="peqSingleGain" data-sp="g" title="Sürükle: Kazanç (dB) · Çift tık: 0 dB">
+                  <div class="peq-dc-hd"><span>GAIN</span><b id="peqSingleGainVal">0.0 dB</b></div>
+                  <div class="peq-dc-bar peq-dc-bi"><s class="peq-dc-mid"></s><i id="peqSingleGainFill"></i></div>
+                </div>
+              </div>
+            </div>
+
             <!-- 4) En Sağ: Standart LED'li PEQ IN/OFF ve FLAT (Reset) -->
             <div class="peq-z-right">
               <button class="pillbtn green peq-in-pill" data-tog="eq.on" data-on="PEQ · IN" data-off="PEQ · OFF"></button>
               <button class="btn flat peq-flat-btn" id="eqFlat">↺ FLAT</button>
             </div>
+
+            <!-- 5) Sağ Köşe: İki Kademeli PEQ Genişletme Butonu (Telefonda Gizli) -->
+            <button type="button" class="peq-expand-btn" id="peqExpandBtn" title="Tüm bant kartlarını geniş ekranda aç">▾ TÜM BANTLAR</button>
           </div>
         </div>
         <div class="qu-geq28-wrap hidden" id="quGeq28Wrap">
@@ -816,6 +871,10 @@
 
     <!-- ===== FADER BANKASI ===== -->
     <section id="bank">
+      <div class="peq-jump-bar" id="peqJumpBar">
+        <div class="peq-jump-btns" id="peqJumpBtns"></div>
+        <button type="button" class="peq-jump-close" id="peqJumpClose">▴ FADERLAR</button>
+      </div>
       <div class="strips" id="strips"></div>
     </section>
   </main>

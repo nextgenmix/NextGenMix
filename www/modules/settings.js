@@ -185,6 +185,7 @@
       faderSens: Number(sys.faderSens) || 0.85,
       dblTapZero: sys.dblTapZero,
       layoutMode: sys.layoutMode || "auto",
+      visibleFaders: [8, 10, 12].includes(Number(sys.visibleFaders)) ? Number(sys.visibleFaders) : 10,
       procStartView: sys.procStartView || "mixer",
       hideChView: Boolean(sys.hideChView)
     });
@@ -231,6 +232,7 @@
       faderSens: [0.45, 0.7, 0.85, 1].includes(Number(savedSys.faderSens)) ? Number(savedSys.faderSens) : 0.85,
       dblTapZero: savedSys.dblTapZero !== false,
       layoutMode: ["auto", "tablet", "phone"].includes(savedSys.layoutMode) ? savedSys.layoutMode : "auto",
+      visibleFaders: [8, 10, 12].includes(Number(savedSys.visibleFaders)) ? Number(savedSys.visibleFaders) : 10,
       procStartView: (savedSys.procStartView === "overview") ? "overview" : ((savedSys.procStartView === "mixer" || savedSys.procStartView === "fader" || savedSys.procStartView === "fader-mini") ? "mixer" : "mixer"),
       hideChView: Boolean(savedSys.hideChView),
       firmware: "NG OS 1.0"
@@ -725,6 +727,14 @@
                 </div>
               </div>
               <div class="st-sys-row">
+                <span>EKRANDA FADER SAYISI</span>
+                <div style="display:flex;gap:3px;flex-shrink:0;">
+                  ${[8, 10, 12].map((n) => `
+                    <button class="${([8, 10, 12].includes(Number(sys.visibleFaders)) ? Number(sys.visibleFaders) : 10) === n ? "on" : ""}" style="min-width:44px;padding:0 6px;" data-stact="sys-visfaders" data-val="${n}">${n}</button>
+                  `).join("")}
+                </div>
+              </div>
+              <div class="st-sys-row">
                 <span>EKRANI AÇIK TUT (UYKU MODUNU ENGELLE)</span>
                 <button class="${sys.keepAwake ? "on" : ""}" data-stact="sys-awake">${sys.keepAwake ? "✓ AÇIK" : "KAPALI"}</button>
               </div>
@@ -768,7 +778,7 @@
                 ? `Miksere gönderiliyor: ${pushSt.done} / ${pushSt.total} (${pushPct}%)`
                 : (pushArmed
                   ? "DİKKAT: Tekrar dokunursanız tabletteki tüm Show (+48V hariç) miksere yazılır!"
-                  : "Miksere bağlıyken verileri çekin veya evde hazırladığınız Show'u XR18'e gönderin.")}</small>
+                  : `Miksere bağlıyken verileri çekin veya evde hazırladığınız Show'u ${esc(activeProf.short || hwModel || "MİKSER")} mikserine gönderin.`)}</small>
               ${pushSt.active ? `<div class="st-push-prog"><i style="width:${pushPct}%"></i></div>` : ""}
             </div>
             <div class="st-sync-pair">
@@ -869,7 +879,7 @@
           <div class="st-card">
             <div class="st-ch">
               <div class="st-ctitle">MİKSER IP &amp; UDP PORT</div>
-              <span style="font-family:var(--mono);font-size:9px;color:var(--cy);font-weight:900;">${esc(ipStr)}:${esc(net.port)}</span>
+              <span style="font-family:var(--mono);font-size:9.5px;color:var(--cy);font-weight:500;">${esc(ipStr)}:${esc(net.port)}</span>
             </div>
 
             <div class="st-ip-tabs">
@@ -1423,7 +1433,7 @@
       <div class="pin-win">
         <div class="pin-head">
           <b>🛡 KULLANICI &amp; YETKİ GİRİŞİ</b>
-          <span style="font-family:var(--mono);font-size:8.5px;color:var(--gr);font-weight:900;">AKTİF: ${esc(activeUser.level)}</span>
+          <span style="font-family:var(--mono);font-size:9px;color:var(--gr);font-weight:500;">AKTİF: ${esc(activeUser.level)}</span>
         </div>
 
         <div class="pin-role-list">
@@ -1795,6 +1805,15 @@
         if (NG.Mobile && typeof NG.Mobile.sync === "function") NG.Mobile.sync();
         toast(`Ekran Düzeni: ${sys.layoutMode === "phone" ? "TELEFON" : (sys.layoutMode === "tablet" ? "TABLET" : "OTOMATİK")}`);
         break;
+
+      case "sys-visfaders": {
+        const cnt = [8, 10, 12].includes(Number(val)) ? Number(val) : 10;
+        sys.visibleFaders = cnt;
+        saveSysPrefs(sys);
+        if (typeof NG.applyVisibleFaders === "function") NG.applyVisibleFaders(cnt);
+        toast(`Ekranda Fader Sayısı: ${cnt}`);
+        break;
+      }
 
       case "sys-fullscreen":
         try {
@@ -2245,6 +2264,9 @@
     }
 
     syncWakeLock(ST.system.keepAwake);
+    if (typeof NG.applyVisibleFaders === "function") {
+      NG.applyVisibleFaders(ST.system.visibleFaders);
+    }
 
     if (NG.License && typeof NG.License.on === "function") {
       NG.License.on(() => {

@@ -39,7 +39,7 @@
 }
 .rt-rtitle {
   font-size: 8px;
-  font-weight: 900;
+  font-weight: 500;
   color: var(--mu);
   text-align: center;
   line-height: 1.15;
@@ -115,7 +115,7 @@
   background: #101924;
   border: 1px solid var(--line);
   font-size: 10px;
-  font-weight: 900;
+  font-weight: 400;
   color: #cde0f2;
   display: inline-flex;
   align-items: center;
@@ -183,14 +183,14 @@
   border: 1px solid #1e2d3f;
   color: var(--mu);
   font-size: 10px;
-  font-weight: 900;
+  font-weight: 400;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   line-height: 1.1;
 }
-.rt-stab small { font-size: 7.5px; opacity: 0.8; font-weight: 700; }
+.rt-stab small { font-size: 8.5px; opacity: 0.9; font-weight: 500; }
 .rt-stab.on {
   background: #082433;
   border-color: var(--cy);
@@ -239,7 +239,7 @@
 }
 .rt-io-ch span {
   font-size: 10.5px;
-  font-weight: 800;
+  font-weight: 400;
   color: #e6eff8;
   white-space: nowrap;
   overflow: hidden;
@@ -258,7 +258,7 @@
   border: 1px solid #24364a;
   font-family: var(--mono);
   font-size: 9.5px;
-  font-weight: 900;
+  font-weight: 400;
   color: var(--mu);
 }
 .rt-ptbtn.on-xlr {
@@ -314,7 +314,7 @@
 .rt-xtable th {
   background: #0b131d;
   color: var(--mu);
-  font-weight: 900;
+  font-weight: 400;
   position: sticky;
   top: 0;
   z-index: 2;
@@ -322,7 +322,7 @@
 .rt-xtable td.row-lbl {
   background: #0b131d;
   color: #dce8f5;
-  font-weight: 900;
+  font-weight: 400;
   text-align: left;
   padding: 0 6px;
   white-space: nowrap;
@@ -338,12 +338,12 @@
 .rt-xcell.active-xlr {
   background: var(--gr);
   color: #03170a;
-  font-weight: 900;
+  font-weight: 400;
 }
 .rt-xcell.active-usb {
   background: var(--am);
   color: #231200;
-  font-weight: 900;
+  font-weight: 400;
 }
 
 .rt-io-foot {
@@ -383,7 +383,7 @@
   background: #101924;
   border: 1px solid var(--line);
   font-size: 9.5px;
-  font-weight: 800;
+  font-weight: 400;
   color: var(--mu);
 }
 .rt-fbtn.on {
@@ -424,12 +424,12 @@
   align-items: center;
   font-family: var(--mono);
   font-size: 8px;
-  font-weight: 900;
+  font-weight: 500;
   color: var(--cc, #2ee673);
 }
 .rt-chip .rc-name {
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
   color: #eef4fa;
   white-space: nowrap;
   overflow: hidden;
@@ -480,7 +480,7 @@
   background: #101924;
   border: 1px solid var(--line);
   font-size: 10px;
-  font-weight: 900;
+  font-weight: 400;
   color: var(--mu);
 }
 .rt-ltab em {
@@ -518,7 +518,7 @@
   align-items: center;
   justify-content: center;
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 400;
   color: #5b7591;
   text-align: center;
   padding: 10px;
@@ -528,7 +528,7 @@
 .rt-pill-tag {
   font-family: var(--mono);
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
   padding: 3px 8px;
   border-radius: 5px;
   background: #082433;
@@ -557,9 +557,9 @@
 .rt-x32-blk.is-loc { border-color: #2ee673; }
 .rt-x32-blk.is-aes { border-color: #ff9f1c; }
 .rt-x32-blk.is-card { border-color: #1ec8ff; }
-.rt-x32-blk small { font-family: var(--mono); font-size: 9px; font-weight: 900; color: var(--mu); }
-.rt-x32-blk b { font-size: 14px; font-weight: 900; color: #fff; }
-.rt-x32-blk span { font-size: 8.5px; color: var(--cy); font-weight: 800; }
+.rt-x32-blk small { font-family: var(--mono); font-size: 10px; font-weight: 400; color: #a6bdd4; }
+.rt-x32-blk b { font-size: 14px; font-weight: 400; color: #fff; }
+.rt-x32-blk span { font-size: 9.5px; color: var(--cy); font-weight: 500; }
 .rt-x32-note {
   margin-top: auto;
   padding: 8px 10px;
@@ -586,7 +586,7 @@
   flex-direction: column;
   gap: 7px;
 }
-.rt-x32-subh { font-family: var(--mono); font-size: 9px; font-weight: 900; color: var(--am); }
+.rt-x32-subh { font-family: var(--mono); font-size: 9px; font-weight: 400; color: var(--am); }
 .rt-x32-outgrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -606,8 +606,8 @@
   cursor: pointer;
 }
 .rt-x32-obtn:hover { border-color: var(--am); }
-.rt-x32-obtn small { font-family: var(--mono); font-size: 8px; color: var(--mu); font-weight: 800; }
-.rt-x32-obtn b { font-size: 11px; color: #eef5fc; font-weight: 900; }
+.rt-x32-obtn small { font-family: var(--mono); font-size: 9px; color: #a6bdd4; font-weight: 500; }
+.rt-x32-obtn b { font-size: 11px; color: #eef5fc; font-weight: 400; }
 .rt-p16-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -626,7 +626,7 @@
   align-items: center;
   gap: 6px;
 }
-.rt-p16-num { font-family: var(--mono); font-size: 9.5px; font-weight: 900; color: var(--cy); flex: none; width: 48px; }
+.rt-p16-num { font-family: var(--mono); font-size: 9.5px; font-weight: 400; color: var(--cy); flex: none; width: 48px; }
 .rt-p16-src {
   flex: 1;
   height: 26px;
@@ -635,7 +635,7 @@
   border: 1px solid #28415c;
   color: #fff;
   font-size: 9px;
-  font-weight: 800;
+  font-weight: 400;
   text-align: left;
   padding: 0 8px;
   white-space: nowrap;
@@ -652,7 +652,7 @@
   color: var(--am);
   font-family: var(--mono);
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
   cursor: pointer;
 }
 .rt-x32-mback {
@@ -680,8 +680,8 @@
   gap: 8px;
 }
 .rt-x32-mhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.rt-x32-mhead b { font-size: 12px; color: #fff; font-weight: 900; }
-.rt-x32-msub { font-size: 8.5px; font-weight: 900; color: var(--am); margin-top: 4px; }
+.rt-x32-mhead b { font-size: 12px; color: #fff; font-weight: 400; }
+.rt-x32-msub { font-size: 8.5px; font-weight: 500; color: var(--am); margin-top: 4px; }
 .rt-x32-mgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
 .rt-x32-mbtn {
   height: 32px;
@@ -690,7 +690,7 @@
   border: 1px solid #22384e;
   color: #cde0f2;
   font-size: 8.8px;
-  font-weight: 800;
+  font-weight: 400;
   padding: 0 6px;
   white-space: nowrap;
   overflow: hidden;
@@ -715,7 +715,7 @@
   justify-content: center;
   color: #ff6b74;
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
   text-align: center;
   pointer-events: none;
 }
@@ -755,7 +755,7 @@
   background: rgba(255, 255, 255, 0.08);
   color: #8fa6bd;
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -777,7 +777,7 @@
 }
 .rt-slot-blank-mid span {
   font-size: 8px;
-  font-weight: 900;
+  font-weight: 500;
   color: #5a7591;
   letter-spacing: 0.6px;
   writing-mode: vertical-rl;
@@ -791,7 +791,7 @@
 .rt-slot-num {
   font-family: var(--mono);
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
   color: var(--mu);
   align-self: flex-start;
 }
@@ -803,7 +803,7 @@
   border: 1px solid var(--sc, #24374d);
   text-align: center;
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
   color: #fff;
   white-space: nowrap;
   overflow: hidden;
@@ -848,7 +848,7 @@
 .rt-slot-ch {
   font-family: var(--mono);
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
   color: var(--sc, var(--mu));
 }
 
@@ -873,7 +873,7 @@
 .rt-drag-ghost.over-zone { border-color: #ff3b47; box-shadow: 0 0 20px rgba(255, 59, 71, 0.7); }
 .rt-drag-ghost.will-remove { background: #3b0d14; border-color: #ff3b47; color: #ff8a92; }
 .rt-drag-ghost b { font-size: 9.5px; color: #fff; text-align: center; }
-.rt-drag-ghost span { font-family: var(--mono); font-size: 8.5px; font-weight: 900; color: var(--cy); }
+.rt-drag-ghost span { font-family: var(--mono); font-size: 8.5px; font-weight: 500; color: var(--cy); }
 .rt-drag-ghost.will-remove span { color: #ff6b74; }
 
 /* ================= 3) DCA & MUTE GROUPS MATRİSİ + HIZLI ATAMA ================= */
@@ -889,7 +889,7 @@
 }
 .rt-quick-lbl {
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
   color: var(--mu);
   white-space: nowrap;
   margin-right: 2px;
@@ -902,7 +902,7 @@
   border: 1px solid #24364a;
   font-family: var(--mono);
   font-size: 10px;
-  font-weight: 900;
+  font-weight: 400;
   color: #cde0f2;
 }
 .rt-qbtn.on-dca {
@@ -973,7 +973,7 @@
   border: 1px solid #24364a;
   font-family: var(--mono);
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 400;
   color: var(--mu);
 }
 .rt-gbtn.on-dca {
@@ -1002,7 +1002,7 @@
 .rt-x32-head b {
   display: block;
   font-size: 12px;
-  font-weight: 900;
+  font-weight: 500;
   color: #1ec8ff;
   letter-spacing: .4px;
 }
@@ -1039,7 +1039,7 @@
 }
 .rt-qu-inlbl b {
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 400;
   color: var(--tx);
   letter-spacing: .3px;
 }
@@ -1063,7 +1063,7 @@
   border: 1px solid #22354a;
   color: var(--mu);
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
 }
 .rt-qu-srcbtns button.on-loc {
   background: rgba(255, 159, 28, .22);
@@ -1100,7 +1100,7 @@
 }
 .rt-qu-dtitle {
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 400;
   letter-spacing: .6px;
   color: #ff9f1c;
 }
@@ -1125,12 +1125,12 @@
 }
 .rt-qu-outcard span {
   font-size: 9px;
-  font-weight: 800;
+  font-weight: 400;
   color: var(--mu);
 }
 .rt-qu-outcard b {
   font-size: 12px;
-  font-weight: 900;
+  font-weight: 400;
   color: #e6f4ff;
 }
 .rt-qu-infocard {
@@ -1149,12 +1149,12 @@
 }
 .rt-qu-irow span {
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 400;
   color: var(--mu);
 }
 .rt-qu-irow b {
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 400;
   color: #1ec8ff;
 }
 
@@ -1186,7 +1186,7 @@
   border: 1px solid #22364c;
   color: var(--mu);
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 400;
 }
 .rt-qd-mode button.on {
   background: rgba(30, 200, 255, .2);
@@ -1199,7 +1199,7 @@
   background: #0f1927;
   border: 1px solid #263b52;
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 400;
   color: #9bb1c9;
 }
 .rt-qd-status.play {
@@ -1223,12 +1223,12 @@
 }
 .rt-qd-track span {
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 400;
   color: var(--mu);
 }
 .rt-qd-track b {
   font-size: 14px;
-  font-weight: 900;
+  font-weight: 400;
   color: #f0f7ff;
 }
 .rt-qd-track em {
@@ -1248,7 +1248,7 @@
   border: 1px solid #273d55;
   color: #d9e7f5;
   font-size: 13px;
-  font-weight: 900;
+  font-weight: 400;
   letter-spacing: .5px;
 }
 .rt-qd-btn.play.on {
@@ -1303,7 +1303,7 @@
   border: 1px solid #263c54;
   color: var(--mu);
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 400;
 }
 .rt-qd-vscbtns button.on {
   background: rgba(46, 230, 115, .2);
@@ -1336,7 +1336,7 @@
   color: #8ca5bd;
   font-family: var(--mono);
   font-size: 9.5px;
-  font-weight: 900;
+  font-weight: 400;
   cursor: pointer;
 }
 .rt-qu-vswitch button.on {
@@ -1365,7 +1365,7 @@
 .rt-qu-gusb span {
   font-family: var(--mono);
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
   color: #8ea7bf;
   margin-right: 2px;
 }
@@ -1378,7 +1378,7 @@
   color: #9cb4cb;
   font-family: var(--mono);
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
   cursor: pointer;
 }
 .rt-qu-gusb button.on {
@@ -1418,7 +1418,7 @@
   justify-content: center;
   font-family: var(--mono);
   font-size: 8px;
-  font-weight: 900;
+  font-weight: 500;
   color: #7c95ad;
   text-align: center;
   padding: 3px;
@@ -1439,13 +1439,13 @@
 .rt-qu-mx-ch b {
   font-family: var(--mono);
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
   color: #eef6ff;
 }
 .rt-qu-mx-ch span {
-  font-size: 7px;
-  font-weight: 800;
-  color: #7d96ae;
+  font-size: 8px;
+  font-weight: 500;
+  color: #a4bdd4;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1465,11 +1465,11 @@
 .rt-qu-mx-rlbl.r-loc { border-left-color: #ff4d5a; background: rgba(255, 77, 90, 0.08); }
 .rt-qu-mx-rlbl.r-dsn { border-left-color: #ffae2b; background: rgba(255, 174, 43, 0.08); }
 .rt-qu-mx-rlbl.r-usb { border-left-color: #2bc8ff; background: rgba(43, 200, 255, 0.08); }
-.rt-qu-mx-rlbl b { font-family: var(--mono); font-size: 11px; font-weight: 900; color: #fff; }
+.rt-qu-mx-rlbl b { font-family: var(--mono); font-size: 11px; font-weight: 400; color: #fff; }
 .rt-qu-mx-rlbl.r-loc b { color: #ff828b; }
 .rt-qu-mx-rlbl.r-dsn b { color: #ffcb6b; }
 .rt-qu-mx-rlbl.r-usb b { color: #7ce6ff; }
-.rt-qu-mx-rlbl small { font-size: 8px; font-weight: 800; color: #8ca5bd; }
+.rt-qu-mx-rlbl small { font-size: 9px; font-weight: 500; color: #acc2d8; }
 
 .rt-qu-dot {
   border-radius: 5px;
@@ -1533,7 +1533,7 @@
 .rt-p16-bhead {
   font-family: var(--mono);
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
   color: #7ee6ff;
   letter-spacing: 0.4px;
   padding: 2px 4px 4px;
@@ -1561,7 +1561,7 @@
   color: #8dffb4;
   font-family: var(--mono);
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
   cursor: pointer;
   flex: none;
   transition: background 0.12s, border-color 0.12s, color 0.12s;
@@ -1614,7 +1614,7 @@
   border: 1.2px solid #2b4560;
   color: #dceaf7;
   font-size: 14px;
-  font-weight: 900;
+  font-weight: 400;
   line-height: 1;
   cursor: pointer;
   display: flex;
@@ -1661,7 +1661,7 @@
   justify-content: center;
   font-family: var(--mono);
   font-size: 7.5px;
-  font-weight: 900;
+  font-weight: 500;
   color: #7c95ad;
   position: sticky;
   top: 0;
@@ -1682,7 +1682,7 @@
   justify-content: center;
   font-family: var(--mono);
   font-size: 7.5px;
-  font-weight: 900;
+  font-weight: 500;
   color: #d8e8f8;
   text-align: center;
   line-height: 1.05;
@@ -1692,9 +1692,9 @@
   z-index: 3;
 }
 .rt-dl-colh small {
-  font-size: 6.5px;
-  font-weight: 900;
-  color: #8fb2d4;
+  font-size: 7.5px;
+  font-weight: 500;
+  color: #a4c3e0;
 }
 .rt-dl-rowh {
   height: var(--dl-rh, 34px);
@@ -1716,19 +1716,19 @@
 .rt-dl-mx.is-in .rt-dl-rowh {
   border-left-color: #ffae2b;
 }
-.rt-dl-rowh b { font-size: 8.5px; font-weight: 900; color: #eef6ff; white-space: nowrap; }
+.rt-dl-rowh b { font-size: 8.5px; font-weight: 500; color: #eef6ff; white-space: nowrap; }
 .rt-dl-rowh em {
   font-style: normal;
-  font-size: 7.2px;
-  font-weight: 800;
-  color: #7d96ae;
+  font-size: 8.2px;
+  font-weight: 500;
+  color: #9cb5cc;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   flex: 1;
   min-width: 0;
 }
-.rt-dl-rowh span { font-size: 7.6px; font-weight: 900; color: #7effac; white-space: nowrap; }
+.rt-dl-rowh span { font-size: 7.6px; font-weight: 500; color: #7effac; white-space: nowrap; }
 .rt-dl-mx.is-in .rt-dl-rowh span { color: #ffd47a; }
 .rt-dl-cell {
   height: var(--dl-rh, 34px);
@@ -1765,9 +1765,9 @@
 /* X32 4x4 Blok Noktalı Matris */
 .rt-x32-mx-sub {
   font-family: var(--mono);
-  font-size: 8px;
-  font-weight: 900;
-  color: #cfe6fc;
+  font-size: 9px;
+  font-weight: 500;
+  color: #dceeff;
   margin-left: 6px;
 }
 
@@ -1801,7 +1801,7 @@
 }
 .rt-qu-rearhd b {
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
   color: #ffd47a;
 }
 .rt-qu-rearblk.is-aes .rt-qu-rearhd b {
@@ -1809,7 +1809,7 @@
 }
 .rt-qu-rearhd span {
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
   color: #d8ecff;
   background: #0d1a29;
   border: 1px solid #233c56;
@@ -1829,7 +1829,7 @@
   color: #8ba5be;
   font-family: var(--mono);
   font-size: 7.5px;
-  font-weight: 900;
+  font-weight: 500;
   cursor: pointer;
   padding: 0 2px;
   white-space: nowrap;

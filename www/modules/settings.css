@@ -106,7 +106,7 @@
 }
 #settingsScreen .st-ctitle {
   font-size: 9.5px;
-  font-weight: 900;
+  font-weight: 400;
   letter-spacing: 0.35px;
   color: #e4eef8;
   white-space: nowrap;
@@ -124,7 +124,7 @@
 .st-pill {
   font-family: var(--mono);
   font-size: 8px;
-  font-weight: 900;
+  font-weight: 500;
   padding: 3px 7px;
   border-radius: 4px;
   white-space: nowrap;
@@ -139,7 +139,7 @@
 
 .st-sublbl {
   font-size: 8px;
-  font-weight: 900;
+  font-weight: 500;
   color: var(--mu);
   letter-spacing: 0.3px;
 }
@@ -217,14 +217,14 @@
 .st-am-lbl {
   font-family: var(--mono);
   font-size: 8px;
-  font-weight: 800;
+  font-weight: 500;
   letter-spacing: 0.7px;
   color: var(--mu);
 }
 .st-am-name {
   font-family: var(--mono);
   font-size: 12px;
-  font-weight: 900;
+  font-weight: 400;
   color: #ffffff;
   letter-spacing: 0.3px;
   white-space: nowrap;
@@ -241,7 +241,7 @@
   font-size: 8.5px;
   color: #8fa6bf;
 }
-.st-am-status { font-weight: 900; }
+.st-am-status { font-weight: 400; }
 .st-am-status.ok { color: #32eb77; }
 .st-am-status.cy { color: #38d6ff; }
 .st-am-status.am { color: #ffae2b; }
@@ -249,7 +249,7 @@
   width: 100%;
   height: 32px;
   font-size: 9.5px;
-  font-weight: 900;
+  font-weight: 400;
 }
 
 .st-sr-col { display: flex; flex-direction: column; gap: 5px; justify-content: center; }
@@ -261,7 +261,7 @@
   border: 1px solid #243950;
   font-family: var(--mono);
   font-size: 9.5px;
-  font-weight: 900;
+  font-weight: 400;
   color: #8fa6bf;
   cursor: pointer;
 }
@@ -332,7 +332,7 @@
   color: #9bb4cc;
   font-family: var(--mono);
   font-size: 7.8px;
-  font-weight: 900;
+  font-weight: 500;
   cursor: pointer;
 }
 .st-x32-pills button.on {
@@ -352,7 +352,7 @@
   background: #060b11;
   border: 1px solid #1b2c3f;
   font-size: 8.3px;
-  font-weight: 800;
+  font-weight: 500;
   color: #d6e4f2;
   flex-shrink: 0;
 }
@@ -367,7 +367,7 @@
   border: 1px solid #284463;
   font-family: var(--mono);
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
   color: var(--cy);
   cursor: pointer;
   white-space: nowrap;
@@ -388,8 +388,8 @@
 .st-act-card.cy { border-color: var(--cy); }
 .st-act-card.rd { border-color: var(--rd); }
 .st-act-card b { font-size: 9px; color: #fff; display: block; margin-bottom: 2px; }
-.st-act-card small { font-size: 7.8px; color: var(--mu); display: block; line-height: 1.25; }
-.st-act-card button { height: 29px; border-radius: 5px; font-size: 8.5px; font-weight: 900; cursor: pointer; }
+.st-act-card small { font-size: 8.8px; color: #a8bfd6; display: block; line-height: 1.28; }
+.st-act-card button { height: 29px; border-radius: 5px; font-size: 8.5px; font-weight: 500; cursor: pointer; }
 .st-act-card.am button { background: linear-gradient(#ffae2b, #c97804); border: 1px solid #ffd08a; color: #1f1000; }
 .st-act-card.cy button { background: linear-gradient(#38d6ff, #1488b8); border: 1px solid #9beaff; color: #021620; }
 .st-act-card.rd button { background: #2b0c12; border: 1px solid #7d2532; color: #ff8a92; }
@@ -444,7 +444,7 @@
 }
 .st-push-info b {
   font-size: 9.5px;
-  font-weight: 900;
+  font-weight: 400;
   color: var(--cy);
 }
 .st-push-info small {
@@ -486,7 +486,7 @@
   z-index: 1;
   font-family: var(--mono);
   font-size: 8px;
-  font-weight: 900;
+  font-weight: 500;
   color: #fff;
 }
 .st-dev-list { display: flex; flex-direction: column; gap: 5px; overflow-y: auto; width: 100%; }
@@ -510,7 +510,7 @@
   border: 1px solid #274463;
   font-family: var(--mono);
   font-size: 8.5px;
-  font-weight: 800;
+  font-weight: 500;
   color: var(--cy);
   cursor: pointer;
 }
@@ -537,7 +537,7 @@
 .st-dev-ping {
   font-family: var(--mono);
   font-size: 8px;
-  font-weight: 900;
+  font-weight: 500;
   padding: 3px 6px;
   border-radius: 4px;
   background: #0a1826;
@@ -554,7 +554,7 @@
   border: 1px solid #294058;
   color: #cfe0f2;
   font-size: 8px;
-  font-weight: 900;
+  font-weight: 500;
   cursor: pointer;
   flex-shrink: 0;
   white-space: nowrap;
@@ -581,7 +581,7 @@
   border: 1px solid #1e2e40;
   font-family: var(--mono);
   font-size: 8px;
-  font-weight: 900;
+  font-weight: 500;
   color: var(--mu);
   cursor: pointer;
 }
@@ -608,7 +608,7 @@
   border: 1px solid #26394f;
   font-family: var(--mono);
   font-size: 12px;
-  font-weight: 900;
+  font-weight: 400;
   color: #e6eff8;
   cursor: pointer;
 }
@@ -641,7 +641,7 @@
 .osc-ts { color: #5f768f; font-size: 7.5px; }
 .osc-dir {
   font-size: 7.5px;
-  font-weight: 900;
+  font-weight: 500;
   text-align: center;
   border-radius: 3px;
   padding: 1px 0;
@@ -649,7 +649,7 @@
 .osc-dir.tx { background: rgba(56, 214, 255, 0.16); color: var(--cy); }
 .osc-dir.rx { background: rgba(50, 235, 119, 0.16); color: var(--gr); }
 .osc-addr { color: #e2eef9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.osc-arg { color: var(--am); font-weight: 800; white-space: nowrap; }
+.osc-arg { color: var(--am); font-weight: 400; white-space: nowrap; }
 .osc-empty { color: var(--mu); margin: auto; text-align: center; font-size: 9px; }
 
 /* ---------- SHOW & BACKUP ---------- */
@@ -660,7 +660,7 @@
 }
 .st-show-name-row label {
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
   color: var(--mu);
   white-space: nowrap;
 }
@@ -671,7 +671,7 @@
   border: 1px solid #28425e;
   color: #fff;
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 400;
   padding: 0 9px;
   outline: none;
   min-width: 0;
@@ -694,7 +694,7 @@
   height: 36px;
   border-radius: 6px;
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
   cursor: pointer;
   padding: 0 8px;
   white-space: nowrap;
@@ -764,7 +764,7 @@
   justify-content: space-between;
   gap: 6px;
   font-size: 8px;
-  font-weight: 900;
+  font-weight: 500;
   color: var(--mu);
 }
 .usr-cap-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
@@ -775,7 +775,7 @@
   border: 1px solid #203246;
   font-family: var(--mono);
   font-size: 7.8px;
-  font-weight: 900;
+  font-weight: 500;
   color: #9bb1c9;
   cursor: pointer;
   white-space: nowrap;
@@ -791,7 +791,7 @@
   height: 27px;
   border-radius: 4px;
   font-size: 7.6px;
-  font-weight: 900;
+  font-weight: 500;
   cursor: pointer;
   padding: 0 4px;
   white-space: nowrap;
@@ -810,7 +810,7 @@
   border: 1px solid #294664;
   color: var(--cy);
   font-size: 7.2px;
-  font-weight: 900;
+  font-weight: 500;
   cursor: pointer;
 }
 .usr-chgrid { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; }
@@ -821,7 +821,7 @@
   border: 1px solid #203246;
   font-family: var(--mono);
   font-size: 8px;
-  font-weight: 900;
+  font-weight: 500;
   color: #7c92a8;
   cursor: pointer;
 }
@@ -885,7 +885,7 @@
   top: -10px;
   font-family: var(--mono);
   font-size: 6.5px;
-  font-weight: 900;
+  font-weight: 500;
   color: #ffb84d;
   background: rgba(10, 16, 24, 0.88);
   padding: 0 2px;
@@ -909,11 +909,11 @@
   flex-wrap: wrap;
 }
 .kk-id { display: flex; align-items: center; gap: 8px; }
-.kk-id b { font-size: 14px; font-weight: 900; color: #fff; }
+.kk-id b { font-size: 14px; font-weight: 400; color: #fff; }
 .kk-badge {
   font-family: var(--mono);
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
   padding: 3px 8px;
   border-radius: 5px;
   background: #241705;
@@ -924,7 +924,7 @@
 .kk-pill {
   font-family: var(--mono);
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
   padding: 4px 8px;
   border-radius: 5px;
   background: #0a1622;
@@ -941,7 +941,7 @@
   border: 1px solid #355475;
   color: #e4eef8;
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
   cursor: pointer;
 }
 
@@ -978,12 +978,12 @@
 
 .kk-ic { font-size: 24px; flex: none; line-height: 1; }
 .kk-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.kk-txt b { font-size: 11.5px; font-weight: 900; color: #fff; }
+.kk-txt b { font-size: 11.5px; font-weight: 400; color: #fff; }
 .kk-txt span { font-size: 9px; color: #b8cde0; line-height: 1.3; }
 .kk-tag {
   font-family: var(--mono);
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
   padding: 5px 8px;
   border-radius: 5px;
   background: rgba(0, 0, 0, 0.42);
@@ -1064,14 +1064,14 @@
   cursor: pointer;
 }
 .pin-r-left { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.pin-r-left b { font-size: 10px; font-weight: 900; color: #fff; }
+.pin-r-left b { font-size: 10px; font-weight: 400; color: #fff; }
 .pin-r-left small { font-family: var(--mono); font-size: 7.8px; color: var(--mu); }
 .pin-role-btn.active { background: #092616; border-color: var(--gr); }
 .pin-role-btn.pending { background: #241704; border-color: var(--am); }
 .pin-role-btn span.badge {
   font-family: var(--mono);
   font-size: 8px;
-  font-weight: 900;
+  font-weight: 500;
   padding: 3px 6px;
   border-radius: 4px;
   background: #122030;
@@ -1088,11 +1088,11 @@
   border-radius: 6px;
   padding: 7px 10px;
   font-size: 9px;
-  font-weight: 800;
+  font-weight: 400;
   color: #cfe0f2;
   cursor: pointer;
 }
-.pin-remember span.st { font-family: var(--mono); font-size: 8.5px; font-weight: 900; color: var(--gr); }
+.pin-remember span.st { font-family: var(--mono); font-size: 8.5px; font-weight: 500; color: var(--gr); }
 .pin-ok-btn {
   height: 35px;
   width: 100%;
@@ -1100,7 +1100,7 @@
   background: linear-gradient(180deg, #38d6ff 0%, #1488b8 100%);
   border: 1px solid #9beaff;
   font-size: 10.5px;
-  font-weight: 900;
+  font-weight: 400;
   letter-spacing: 0.6px;
   color: #021620;
   cursor: pointer;
@@ -1118,11 +1118,11 @@
   border: 1.5px solid rgba(56, 214, 255, 0.45);
 }
 .lic-dev-left { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.lic-dev-left small { font-size: 8px; font-weight: 800; color: var(--mu); letter-spacing: 0.3px; }
+.lic-dev-left small { font-size: 8px; font-weight: 500; color: var(--mu); letter-spacing: 0.3px; }
 .lic-dev-left b {
   font-family: var(--mono);
   font-size: 22px;
-  font-weight: 900;
+  font-weight: 400;
   letter-spacing: 2px;
   color: var(--cy);
   user-select: text;
@@ -1156,7 +1156,7 @@
   padding: 8px 10px;
   border-radius: 5px;
   font-size: 9.5px;
-  font-weight: 800;
+  font-weight: 400;
 }
 .lic-fb.ok { background: #082414; border: 1px solid var(--gr); color: var(--gr); }
 .lic-fb.err { background: #2b0c12; border: 1px solid var(--rd); color: #ff8a92; }

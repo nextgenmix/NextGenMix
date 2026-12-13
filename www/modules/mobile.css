@@ -83,7 +83,7 @@
   border-radius: 7px;
   font-family: var(--mono);
   font-size: 9.5px;
-  font-weight: 900;
+  font-weight: 400;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -311,7 +311,7 @@
   border-radius: 6px;
   font-family: var(--mono);
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
   background: #101924;
   border: 1.2px solid #2c4157;
   color: #8fa6bf;
@@ -332,7 +332,7 @@
   color: #eefaff;
   font-family: var(--mono);
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -726,7 +726,7 @@
   border: 1.3px solid #28405a;
   color: #cfe0f2;
   font-size: 7.8px;
-  font-weight: 900;
+  font-weight: 500;
   line-height: 1.15;
   display: flex;
   flex-direction: column;
@@ -744,7 +744,7 @@
 }
 #app.is-phone .fx-pr-title {
   font-size: 6.8px;
-  font-weight: 900;
+  font-weight: 500;
   color: var(--am);
   text-align: center;
   line-height: 1.15;
@@ -766,8 +766,8 @@
   gap: 1px;
   cursor: pointer;
 }
-#app.is-phone .fx-pr-bank b { font-family: var(--mono); font-size: 9.5px; font-weight: 900; }
-#app.is-phone .fx-pr-bank small { font-size: 6.8px; font-weight: 800; color: var(--mu); }
+#app.is-phone .fx-pr-bank b { font-family: var(--mono); font-size: 9.5px; font-weight: 400; }
+#app.is-phone .fx-pr-bank small { font-size: 6.8px; font-weight: 500; color: var(--mu); }
 #app.is-phone .fx-pr-bank.on {
   background: linear-gradient(180deg, color-mix(in srgb, var(--fc, #c97aff) 38%, #101925), #0c1420);
   border-color: var(--fc, #c97aff);

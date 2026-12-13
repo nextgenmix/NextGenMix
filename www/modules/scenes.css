@@ -32,7 +32,7 @@
 }
 .sc-rail-title {
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
   color: var(--cy);
   text-align: center;
   padding: 4px 0;
@@ -46,7 +46,7 @@
   border: 1px solid #1e2d3f;
   color: #cde0f2;
   font-size: 9.5px;
-  font-weight: 900;
+  font-weight: 400;
   text-align: left;
   padding: 0 9px;
 }
@@ -103,7 +103,7 @@
   background: #0f1824;
   border: 1px solid #22354a;
   font-size: 9.5px;
-  font-weight: 900;
+  font-weight: 400;
   color: var(--mu);
 }
 .sc-tab-btn.on {
@@ -120,7 +120,7 @@
   border: 1px solid var(--cy);
   color: var(--cy);
   font-size: 9.5px;
-  font-weight: 900;
+  font-weight: 400;
 }
 
 .sc-search-row {
@@ -159,7 +159,7 @@
   background: #0c1420;
   color: var(--cy);
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
   text-align: left;
   padding: 6px 7px;
   border-bottom: 1px solid #1c2d40;
@@ -168,7 +168,7 @@
   padding: 8px 7px;
   border-bottom: 1px solid #101a26;
   color: #dce8f5;
-  font-weight: 700;
+  font-weight: 400;
 }
 .sc-table tr {
   cursor: pointer;
@@ -182,7 +182,7 @@
 }
 .sc-table tr.active-loaded td:first-child {
   color: var(--gr);
-  font-weight: 900;
+  font-weight: 400;
 }
 
 .sc-foot-bar {
@@ -200,7 +200,7 @@
   background: #0f1824;
   border: 1px solid #24364a;
   color: #fff;
-  font-weight: 900;
+  font-weight: 400;
 }
 
 /* Sağ Sahne Kontrol Kartı */
@@ -218,7 +218,7 @@
   border: 1px solid var(--cy);
   font-family: var(--mono);
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 400;
   color: var(--cy);
   display: flex;
   align-items: center;
@@ -232,7 +232,7 @@
   color: #fff;
   padding: 0 9px;
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 400;
 }
 
 .sc-timing-row {
@@ -268,7 +268,7 @@
   background: #101924;
   border: 1px solid #25384d;
   color: #cde0f2;
-  font-weight: 900;
+  font-weight: 400;
 }
 
 .sc-go-row {
@@ -284,7 +284,7 @@
   border: 1.5px solid #96ffbe;
   color: #03170a;
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 400;
 }
 .sc-undo-btn {
   height: 42px;
@@ -293,7 +293,7 @@
   border: 1.5px solid var(--am);
   color: var(--am);
   font-size: 10.5px;
-  font-weight: 900;
+  font-weight: 400;
 }
 .sc-undo-btn:disabled {
   opacity: 0.35;
@@ -313,7 +313,7 @@
   border: 1px solid #25384d;
   color: #dce8f5;
   font-size: 9.5px;
-  font-weight: 900;
+  font-weight: 400;
 }
 .sc-cbtn.cyan { background: #082433; border-color: var(--cy); color: var(--cy); }
 .sc-cbtn.amber { background: #261a07; border-color: var(--am); color: var(--am); }
@@ -360,7 +360,7 @@
 }
 .rf-table th {
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
   color: var(--mu);
   padding: 6px 4px;
   border-bottom: 1px solid #1b2c3e;
@@ -385,7 +385,7 @@
   background: #0d1622;
   border: 1px solid #22354a;
   font-size: 10px;
-  font-weight: 900;
+  font-weight: 400;
   color: #e6eff8;
 }
 .rf-dot {
@@ -429,7 +429,7 @@
   background: #0e1622;
   border: 1px solid #23364b;
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
   color: var(--mu);
 }
 .cp-blk-btn.on {
@@ -441,7 +441,7 @@
 /* ================= EVRENSEL CUE LIST (CANLI TİYATRO & KONSER AKIŞI) ================= */
 .sc-sec-title {
   font-size: 10.5px;
-  font-weight: 900;
+  font-weight: 500;
   color: var(--cy);
   letter-spacing: 0.3px;
   margin-right: auto;
@@ -495,7 +495,7 @@
 }
 .cue-dot {
   font-size: 8px;
-  font-weight: 900;
+  font-weight: 500;
   color: var(--gr);
   letter-spacing: 0.4px;
 }
@@ -503,12 +503,12 @@
 .cue-c-top b {
   font-family: var(--mono);
   font-size: 10px;
-  font-weight: 900;
+  font-weight: 400;
   color: #fff;
 }
 .cue-c-name {
   font-size: 12px;
-  font-weight: 900;
+  font-weight: 400;
   color: #fff;
   white-space: nowrap;
   overflow: hidden;
@@ -535,7 +535,7 @@
   border: 1.3px solid #283d54;
   color: #cde0f2;
   font-size: 9.5px;
-  font-weight: 900;
+  font-weight: 400;
   cursor: pointer;
 }
 .cue-btn-undo {
@@ -551,7 +551,7 @@
   border: 1.5px solid #9effc2;
   color: #03170a;
   font-size: 13px;
-  font-weight: 900;
+  font-weight: 400;
   letter-spacing: 0.4px;
   box-shadow: 0 0 16px rgba(46, 230, 115, 0.32);
   cursor: pointer;
@@ -570,14 +570,14 @@
 }
 .cue-clock-box small {
   font-size: 7.5px;
-  font-weight: 900;
+  font-weight: 500;
   color: var(--mu);
   letter-spacing: 0.3px;
 }
 .cue-clock-box b {
   font-family: var(--mono);
   font-size: 13px;
-  font-weight: 900;
+  font-weight: 400;
   color: var(--cy);
 }
 .cue-clock-btns {
@@ -593,7 +593,7 @@
   border: 1px solid #24374c;
   color: #dce8f5;
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
   cursor: pointer;
 }
 
@@ -629,7 +629,7 @@
 .cue-prog-bar span {
   font-family: var(--mono);
   font-size: 9.5px;
-  font-weight: 900;
+  font-weight: 400;
   color: #fff;
   white-space: nowrap;
 }
@@ -641,7 +641,7 @@
   border: 1px solid #ff5460;
   color: #ff99a0;
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
   cursor: pointer;
 }
 
@@ -661,7 +661,7 @@
   padding: 2px 6px;
   border-radius: 4px;
   font-size: 8px;
-  font-weight: 900;
+  font-weight: 500;
   background: color-mix(in srgb, var(--tc, #1ec8ff) 18%, #070e16);
   border: 1px solid color-mix(in srgb, var(--tc, #1ec8ff) 55%, #1c2d40);
   color: #fff;
@@ -680,7 +680,7 @@
   border: 1px solid #203246;
   color: #9bb2ca;
   font-size: 7.8px;
-  font-weight: 900;
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
@@ -701,7 +701,7 @@
 }
 .cue-link-row label {
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
   color: var(--mu);
   white-space: nowrap;
 }
@@ -714,7 +714,7 @@
   color: #eef5fc;
   font-family: var(--mono);
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 400;
   padding: 0 7px;
 }
 
@@ -731,7 +731,7 @@
   border-radius: 4px;
   color: #bcd2e8;
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
   padding: 4px 6px;
   cursor: pointer;
 }
@@ -758,7 +758,7 @@
   justify-content: space-between;
   align-items: center;
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
   color: var(--mu);
 }
 .cp-target-head b {
@@ -779,7 +779,7 @@
   color: #9cb4cc;
   font-family: var(--mono);
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
   cursor: pointer;
 }
 .cp-ch-btn.on {
@@ -801,7 +801,7 @@
   left: 7px;
   top: 4px;
   font-size: 7.5px;
-  font-weight: 900;
+  font-weight: 500;
   color: var(--mu);
   z-index: 2;
 }
@@ -858,7 +858,7 @@
   color: #9cb4cc;
   font-family: var(--mono);
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
   cursor: pointer;
 }
 .hw-btab.on {
@@ -897,7 +897,7 @@
 .hw-slot span {
   width: 100%;
   font-size: 9.5px;
-  font-weight: 800;
+  font-weight: 400;
   color: #dce8f5;
   white-space: nowrap;
   overflow: hidden;
@@ -944,7 +944,7 @@
   border: 1px solid #22364d;
   color: var(--mu);
   font-size: 9.5px;
-  font-weight: 900;
+  font-weight: 400;
 }
 .sc-lib-src button.on {
   background: rgba(30, 200, 255, 0.2);
@@ -978,7 +978,7 @@
   border: 1px solid #1f3349;
   color: var(--mu);
   font-size: 9.5px;
-  font-weight: 800;
+  font-weight: 400;
 }
 .sc-lib-cats button.on {
   background: rgba(255, 159, 28, 0.22);
@@ -999,7 +999,7 @@
   background: rgba(255, 159, 28, 0.22);
   color: #ffcf7d;
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
 }
 .sc-lib-tip {
   background: rgba(255, 159, 28, 0.08);
@@ -1013,7 +1013,7 @@
 .sc-lib-tip b {
   display: block;
   font-size: 9.5px;
-  font-weight: 900;
+  font-weight: 400;
   color: #ffcb7a;
   margin-bottom: 3px;
 }
@@ -1058,7 +1058,7 @@
 }
 .sc-ulb-txt b {
   font-size: 11.5px;
-  font-weight: 900;
+  font-weight: 400;
   color: #eaf7ff;
   letter-spacing: 0.4px;
 }
@@ -1079,7 +1079,7 @@
   border: 1px solid #243b54;
   color: #a9c2db;
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 400;
   letter-spacing: 0.3px;
 }
 .sc-ulb-tabs button.on {
@@ -1139,7 +1139,7 @@
 }
 .sc-qsave-h {
   font-size: 12px;
-  font-weight: 900;
+  font-weight: 400;
   color: #38bdf8;
 }
 .sc-qsave-box label {
@@ -1147,7 +1147,7 @@
   flex-direction: column;
   gap: 4px;
   font-size: 10px;
-  font-weight: 900;
+  font-weight: 400;
   color: var(--mu);
 }
 .sc-qsave-box input,

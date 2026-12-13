@@ -239,6 +239,7 @@
     '🔒 ROL DEĞİŞTİR': ['🔒 SWITCH ROLE', '🔒 ROLLE WECHSELN', '🔒 CAMBIAR ROL', '🔒 CHANGER RÔLE'],
     '🔒 KULLANICI': ['🔒 USER', '🔒 BENUTZER', '🔒 USUARIO', '🔒 UTILISATEUR'],
     'EKRAN DÜZENİ (TABLET / CEP TELEFONU MODU)': ['SCREEN LAYOUT (TABLET / PHONE MODE)', 'DISPLAY-LAYOUT (TABLET / HANDY-MODUS)', 'DISEÑO DE PANTALLA (TABLET / MÓVIL)', 'AFFICHAGE (MODE TABLETTE / TÉLÉPHONE)'],
+    'EKRANDA FADER SAYISI': ['FADERS ON SCREEN', 'FADER PRO SEITE', 'FADERS EN PANTALLA', "FADERS À L'ÉCRAN"],
     'BAŞLANGIÇ GÖRÜNÜMÜ (PROCESSING)': ['STARTUP VIEW (PROCESSING)', 'STARTANSICHT (PROCESSING)', 'VISTA INICIAL (PROCESSING)', 'VUE DE DÉMARRAGE (PROCESSING)'],
     'MIXER (ŞERİTLİ)': ['MIXER (STRIPS)', 'MIXER (KANALZUG)', 'MIXER (CANALES)', 'MIXER (TRANCHES)'],
     'CH VIEW EKRANINI KAPAT (SOL MENÜDEN GİZLE)': ['HIDE CH VIEW (REMOVE FROM LEFT RAIL)', 'CH VIEW AUSBLENDEN (LINKS ENTFERNEN)', 'OCULTAR CH VIEW (QUITAR DEL MENÚ)', 'MASQUER CH VIEW (BARRE GAUCHE)'],
@@ -365,6 +366,12 @@
       de: 'Zum Aktivieren des Mischpults bestätigen: $1',
       es: 'Confirma para activar el mezclador: $1',
       fr: 'Confirmez pour activer la console : $1'
+    }],
+    [/^Miksere bağlıyken verileri çekin veya evde hazırladığınız Show'u (.+?) mikserine gönderin\.$/, {
+      en: 'Pull live mixer data or push your offline-prepared Show to $1.',
+      de: 'Daten vom Pult laden oder vorbereitete Show an $1 senden.',
+      es: 'Trae datos del mezclador o envía tu Show preparado a $1.',
+      fr: 'Récupérez la console ou envoyez votre Show préparé vers $1.'
     }],
     [/^sürücüsü yakında eklenecek! Aktif mikser hâlâ\s*(.*)$/, {
       en: 'driver coming soon! Active mixer is still $1',

@@ -40,7 +40,7 @@
 }
 .wz-tpl b {
   font-size: 10.5px;
-  font-weight: 900;
+  font-weight: 400;
   color: #edf7ff;
   white-space: nowrap;
   overflow: hidden;
@@ -82,7 +82,7 @@
 }
 .wz-col-h > b {
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 400;
   color: #38bdf8;
   letter-spacing: 0.4px;
 }
@@ -98,7 +98,7 @@
   border: 1px solid #263d56;
   color: #cfe4f7;
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 400;
 }
 
 /* ---- Sol Havuz: Açılır-Kapanır Akordiyon Bölümleri ---- */
@@ -149,7 +149,7 @@
 }
 .wz-acc-t b {
   font-size: 11.5px;
-  font-weight: 900;
+  font-weight: 400;
   color: #eef7ff;
   letter-spacing: 0.3px;
 }
@@ -166,18 +166,18 @@
   border: 1px solid #2ee673;
   color: #9effc2;
   font-size: 10px;
-  font-weight: 900;
+  font-weight: 400;
 }
 .wz-acc-zero {
   font-style: normal;
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 400;
   color: #5b748d;
 }
 .wz-acc-arr {
   font-size: 12px;
   color: #7cc5e8;
-  font-weight: 900;
+  font-weight: 400;
 }
 .wz-acc-body {
   padding: 7px;
@@ -211,7 +211,7 @@
 .wz-iname span { font-size: 13px; flex: none; }
 .wz-iname b {
   font-size: 10.5px;
-  font-weight: 800;
+  font-weight: 400;
   color: #e6f2fc;
   white-space: nowrap;
   overflow: hidden;
@@ -230,7 +230,7 @@
   border: 1px solid #203449;
   color: var(--mu);
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
 }
 .wz-ml button.on {
   background: rgba(255, 159, 28, 0.26);
@@ -251,7 +251,7 @@
   border: 1px solid #28415c;
   color: #eff7ff;
   font-size: 14px;
-  font-weight: 900;
+  font-weight: 400;
 }
 .wz-cnt button:disabled { opacity: 0.35; }
 .wz-cnt em {
@@ -259,7 +259,7 @@
   min-width: 18px;
   text-align: center;
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 400;
   color: #fff;
 }
 
@@ -277,11 +277,11 @@
   border: 1px solid #35c8ff;
   color: #cfe8ff;
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 400;
 }
 .wz-start-btn b {
   color: #38bdf8;
-  font-weight: 900;
+  font-weight: 400;
 }
 .wz-skip-btn {
   height: 28px;
@@ -291,7 +291,7 @@
   border: 1px solid #28405a;
   color: #cfe0f2;
   font-size: 9.5px;
-  font-weight: 900;
+  font-weight: 400;
 }
 .wz-skip-btn.has {
   background: rgba(255, 59, 71, 0.22);
@@ -322,7 +322,7 @@
   background: #1a2838;
   color: #dcebf8;
   font-size: 9.5px;
-  font-weight: 800;
+  font-weight: 400;
 }
 .wz-skip-grid {
   display: grid;
@@ -336,7 +336,7 @@
   border: 1px solid #22364d;
   color: #9cb4cc;
   font-size: 9.5px;
-  font-weight: 900;
+  font-weight: 400;
 }
 .wz-skip-grid button.on {
   background: rgba(255, 59, 71, 0.26);
@@ -370,7 +370,7 @@
 .wz-adv b {
   display: block;
   font-size: 9.5px;
-  font-weight: 900;
+  font-weight: 400;
   color: #eaf7ff;
 }
 .wz-adv.warn b { color: #ffcf7d; }
@@ -425,7 +425,7 @@
 }
 .wz-ch-btn b {
   font-size: 10.5px;
-  font-weight: 900;
+  font-weight: 400;
 }
 .wz-ch-btn i {
   font-style: normal;
@@ -465,7 +465,7 @@
   background: rgba(255, 159, 28, 0.24);
   color: #ffd285;
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
 }
 .wz-bph {
   padding: 2px 5px;
@@ -474,7 +474,7 @@
   border: 1px solid rgba(201, 122, 255, 0.55);
   color: #e6c6ff;
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
 }
 
 /* ---- Özel Akustik Bateri Hızlı Paket Şeridi ---- */
@@ -493,7 +493,7 @@
 }
 .wz-dp-lbl {
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
   color: #ffaa96;
   letter-spacing: 0.4px;
 }
@@ -519,7 +519,7 @@
 }
 .wz-dp-btn b {
   font-size: 9.5px;
-  font-weight: 900;
+  font-weight: 400;
   color: #ffe3dc;
 }
 .wz-dp-btn small {
@@ -537,7 +537,7 @@
   border: 1px solid rgba(255, 59, 71, 0.45);
   color: #ffadb3;
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 400;
 }
 .wz-bbusy {
   padding: 2px 6px;
@@ -546,7 +546,7 @@
   border: 1px solid rgba(255, 159, 28, 0.45);
   color: #ffdb9e;
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
   max-width: 118px;
   white-space: nowrap;
   overflow: hidden;
@@ -558,7 +558,7 @@
   background: rgba(46, 230, 115, 0.16);
   color: #93ffba;
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
 }
 .wz-berr {
   padding: 2px 6px;
@@ -566,7 +566,7 @@
   background: rgba(255, 59, 71, 0.25);
   color: #ffb0b5;
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
 }
 
 .wz-opts {
@@ -582,7 +582,7 @@
   border: 1px solid #21364c;
   color: var(--mu);
   font-size: 10px;
-  font-weight: 900;
+  font-weight: 400;
 }
 .wz-opts button.on {
   background: rgba(46, 230, 115, 0.16);
@@ -636,7 +636,7 @@
 }
 .wz-chpop-h b {
   font-size: 11.5px;
-  font-weight: 900;
+  font-weight: 400;
   color: #38bdf8;
 }
 .wz-chpop-grid {
@@ -674,13 +674,13 @@
 }
 .wz-chpop-top b {
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 400;
   color: #eff8ff;
 }
 .wz-chpop-top em {
   font-style: normal;
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
   padding: 1px 5px;
   border-radius: 4px;
 }

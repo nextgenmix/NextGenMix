@@ -13,7 +13,7 @@
   background: radial-gradient(circle at 35% 28%, #1d5a7a 0%, #0d2b3e 65%, #081926 100%);
   border: 2px solid #35c8ff;
   color: #e9f9ff;
-  font-weight: 900;
+  font-weight: 400;
   font-size: 10px;
   letter-spacing: 0.7px;
   display: flex;
@@ -95,14 +95,14 @@
 }
 .cl-brand {
   font-size: 13px;
-  font-weight: 900;
+  font-weight: 400;
   color: #eaf6ff;
   letter-spacing: 0.5px;
   white-space: nowrap;
 }
 .cl-mode-sub {
   font-size: 10.5px;
-  font-weight: 900;
+  font-weight: 400;
   color: #38bdf8;
   letter-spacing: 0.4px;
   padding: 4px 8px;
@@ -123,7 +123,7 @@
   border: 1px solid #28435e;
   color: #cfe8ff;
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 400;
 }
 .cl-chsw-arr:active {
   transform: scale(0.94);
@@ -144,13 +144,13 @@
 .cl-chsw-mid em {
   font-style: normal;
   font-size: 10.5px;
-  font-weight: 900;
+  font-weight: 400;
   color: #38bdf8;
   flex: none;
 }
 .cl-chsw-mid span {
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 400;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -194,7 +194,7 @@
 }
 .cl-chpop-h b {
   font-size: 12px;
-  font-weight: 900;
+  font-weight: 400;
   color: #38bdf8;
   letter-spacing: 0.4px;
 }
@@ -229,13 +229,13 @@
 }
 .cl-chpop-top b {
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 400;
   color: #eff8ff;
 }
 .cl-chpop-top em {
   font-style: normal;
   font-size: 8.5px;
-  font-weight: 900;
+  font-weight: 500;
   padding: 1px 5px;
   border-radius: 4px;
 }
@@ -268,7 +268,7 @@
   border: 1px solid #22374d;
   color: var(--mu);
   font-size: 10.5px;
-  font-weight: 900;
+  font-weight: 400;
 }
 .cl-hmodes button.on {
   background: rgba(30, 200, 255, 0.22);
@@ -322,7 +322,7 @@
   border: 1px solid #22364d;
   color: var(--mu);
   font-size: 10px;
-  font-weight: 900;
+  font-weight: 400;
 }
 .cl-src-row button.on {
   background: rgba(30, 200, 255, 0.2);
@@ -375,7 +375,7 @@
   border: 1px solid #1e3247;
   color: var(--mu);
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 400;
 }
 .cl-cat-row button.on {
   background: rgba(255, 159, 28, 0.22);
@@ -422,7 +422,7 @@
 }
 .cl-itxt b {
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 400;
   color: #edf6ff;
   white-space: nowrap;
   overflow: hidden;
@@ -435,7 +435,7 @@
 .cl-tag {
   font-style: normal;
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
   padding: 2px 6px;
   border-radius: 4px;
   flex: none;
@@ -483,7 +483,7 @@
   border: 1px solid #ff9f1c;
   color: #ffdd9e;
   font-size: 10px;
-  font-weight: 900;
+  font-weight: 400;
   white-space: nowrap;
 }
 
@@ -519,7 +519,7 @@
 .cl-stat span {
   display: block;
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
   color: var(--mu);
 }
 .cl-stat b {
@@ -543,7 +543,7 @@
 .cl-tip-card b {
   display: block;
   font-size: 10px;
-  font-weight: 900;
+  font-weight: 400;
   color: #ffcb7a;
   letter-spacing: 0.4px;
   margin-bottom: 4px;
@@ -562,7 +562,7 @@
 }
 .cl-blks-lbl {
   font-size: 9.5px;
-  font-weight: 900;
+  font-weight: 400;
   color: var(--mu);
 }
 .cl-blk-pills {
@@ -577,7 +577,7 @@
   border: 1px solid #203449;
   color: var(--mu);
   font-size: 10.5px;
-  font-weight: 800;
+  font-weight: 400;
 }
 .cl-blk-pills button.on {
   background: rgba(46, 230, 115, 0.16);
@@ -623,7 +623,7 @@
   border: 1px solid #28405a;
   color: #dcebf8;
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 400;
 }
 .cl-btn.green {
   background: linear-gradient(180deg, #27d669 0%, #149144 100%);
@@ -658,7 +658,7 @@
 }
 .cl-sb-title {
   font-size: 13px;
-  font-weight: 900;
+  font-weight: 500;
   color: #38bdf8;
 }
 .cl-sb-sub {
@@ -670,7 +670,7 @@
   flex-direction: column;
   gap: 4px;
   font-size: 10px;
-  font-weight: 900;
+  font-weight: 400;
   color: var(--mu);
 }
 .cl-save-box input,
@@ -685,7 +685,7 @@
 }
 .cl-sb-lbl {
   font-size: 10px;
-  font-weight: 900;
+  font-weight: 400;
   color: var(--mu);
 }
 .cl-save-cats {
@@ -701,7 +701,7 @@
   border: 1px solid #22374d;
   color: #b7cde0;
   font-size: 10.5px;
-  font-weight: 800;
+  font-weight: 400;
 }
 .cl-save-cats button.on {
   background: rgba(30, 200, 255, 0.22);
@@ -756,7 +756,7 @@
 }
 .cl-swap-chd {
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 400;
   color: var(--mu);
   display: flex;
   align-items: center;

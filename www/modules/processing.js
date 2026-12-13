@@ -427,7 +427,7 @@ NG.buildStrips = function() {
         renderMaster();
       }
       deferredSelect = true;
-    }, () => {
+    }, (wasTap) => {
       if (deferredSelect) {
         deferredSelect = false;
         if (meta.kind === 'ch') selectTarget('ch', meta.chIdx);
@@ -435,6 +435,12 @@ NG.buildStrips = function() {
         else if (meta.kind === 'fx') selectTarget('fx', meta.fxIdx);
         else if (meta.kind === 'main') selectTarget('main', 0);
         else renderStrips();
+      } else if (wasTap) {
+        const curT = getSelTarget();
+        if (meta.kind === 'ch' && (curT.kind !== 'ch' || curT.idx !== meta.chIdx)) selectTarget('ch', meta.chIdx);
+        else if (meta.kind === 'bus' && (curT.kind !== 'bus' || curT.idx !== meta.busIdx)) selectTarget('bus', meta.busIdx);
+        else if (meta.kind === 'fx' && (curT.kind !== 'fx' || curT.idx !== meta.fxIdx)) selectTarget('fx', meta.fxIdx);
+        else if (meta.kind === 'main' && curT.kind !== 'main') selectTarget('main', 0);
       } else if (meta.kind === 'dca' || (meta.kind === 'ch' && G.mTarget !== 'main')) {
         renderStrips();
         if (G.mTarget !== 'main') renderSends();
@@ -548,6 +554,7 @@ NG.buildStrips = function() {
     box.appendChild(hint);
   }
   renderStrips();
+  if (typeof updatePeqJumpBar === 'function') updatePeqJumpBar();
 };
 const lastFxClick = { id: '', ts: 0 };
 
@@ -563,7 +570,17 @@ function bindFader(track, getDb, setDb, onDown, onEnd, capEl) {
   let lastTapTs = 0;
   let lastTapY = 0;
   let lastTapMoved = false;
+  let downX = 0;
   let downY = 0;
+  let dragEngaged = false;
+  const prepCapGpu = () => {
+    if (!capEl) return;
+    capEl.dataset.dragging = '1';
+    capHalfH = (capEl.offsetHeight || 42) * 0.5;
+    baseTopPx = 14 + (rectH - 28) * dbToT(getDb());
+    capEl.style.top = baseTopPx.toFixed(1) + 'px';
+    capEl.style.transform = `translate3d(-50%,${(-capHalfH).toFixed(1)}px,0)`;
+  };
   const moveCapGpu = t => {
     if (!capEl) return;
     const curTopPx = 14 + (rectH - 28) * t;
@@ -589,18 +606,13 @@ function bindFader(track, getDb, setDb, onDown, onEnd, capEl) {
     if (activePtrId !== null) moveCapGpu(dbToT(qDb));
     setDb(qDb);
   };
-  const upd = (e, isDown) => {
+  const upd = (e) => {
     const s = S.scale || 1;
     const sys = (S.settings && S.settings.system) || {};
     const absJump = sys.faderTouch === 'absolute';
     const sens = sys.fineFader ? 0.45 : (Number(sys.faderSens) > 0 ? Number(sys.faderSens) : 0.85);
     let t;
     if (!absJump) {
-      if (isDown) {
-        startY = e.clientY;
-        startT = dbToT(getDb());
-        return;
-      }
       const dy = (e.clientY - startY) / s;
       t = clamp(startT + (dy / (rectH - 28)) * sens, 0, 1);
     } else {
@@ -625,13 +637,16 @@ function bindFader(track, getDb, setDb, onDown, onEnd, capEl) {
       onDown && onDown();
       applyDb(0);
       commitCapTop();
-      onEnd && onEnd();
+      onEnd && onEnd(false);
       return;
     }
     lastTapTs = nowTs;
     lastTapY = e.clientY;
     lastTapMoved = false;
+    downX = e.clientX;
     downY = e.clientY;
+    const hitCap = !!(capEl && (e.target === capEl || capEl.contains(e.target)));
+    dragEngaged = hitCap;
     activePtrId = e.pointerId;
     activeFaderDragCount++;
     try { track.setPointerCapture(e.pointerId); } catch (_) {}
@@ -639,28 +654,39 @@ function bindFader(track, getDb, setDb, onDown, onEnd, capEl) {
     const r = track.getBoundingClientRect();
     rectTop = r.top;
     rectH = Math.max(40, r.height / (S.scale || 1));
-    if (capEl) {
-      capEl.dataset.dragging = '1';
-      capHalfH = (capEl.offsetHeight || 42) * 0.5;
-      baseTopPx = 14 + (rectH - 28) * dbToT(getDb());
-      capEl.style.top = baseTopPx.toFixed(1) + 'px';
-      capEl.style.transform = `translate3d(-50%,${(-capHalfH).toFixed(1)}px,0)`;
-    }
+    startY = e.clientY;
+    startT = dbToT(getDb());
+    if (dragEngaged) prepCapGpu();
     lastDb = NaN;
-    upd(e, true);
   });
   track.addEventListener('pointermove', e => {
     if (activePtrId === null || e.pointerId !== activePtrId) return;
-    if (Math.abs(e.clientY - downY) > 6) lastTapMoved = true;
-    upd(e, false);
+    const dyAbs = Math.abs(e.clientY - downY);
+    if (!dragEngaged) {
+      if (dyAbs < 6) return;
+      dragEngaged = true;
+      lastTapMoved = true;
+      startY = e.clientY;
+      startT = dbToT(getDb());
+      prepCapGpu();
+    } else if (dyAbs >= 6) {
+      lastTapMoved = true;
+    }
+    upd(e);
   });
   const end = e => {
     if (activePtrId === null || (e && e.pointerId !== undefined && e.pointerId !== activePtrId)) return;
+    const endX = (e && typeof e.clientX === 'number') ? e.clientX : downX;
+    const endY = (e && typeof e.clientY === 'number') ? e.clientY : downY;
+    const wasTap = !lastTapMoved && Math.abs(endY - downY) < 6 && Math.abs(endX - downX) < 10;
+    const hadDrag = dragEngaged;
     activePtrId = null;
+    dragEngaged = false;
     if (activeFaderDragCount > 0) activeFaderDragCount--;
     lastDb = NaN;
-    commitCapTop();
-    onEnd && onEnd();
+    if (hadDrag) commitCapTop();
+    else if (capEl) delete capEl.dataset.dragging;
+    onEnd && onEnd(wasTap);
   };
   track.addEventListener('pointerup', end);
   track.addEventListener('pointercancel', end);
@@ -672,7 +698,7 @@ function bindFader(track, getDb, setDb, onDown, onEnd, capEl) {
     lastDb = NaN;
     applyDb(0);
     commitCapTop();
-    onEnd && onEnd();
+    onEnd && onEnd(false);
   });
 }
 
@@ -2961,10 +2987,11 @@ function setView(v) {
   S.view = v;
   closeCprModal();
   const isMixerView = (v === 'mixer');
-  // Başka ekrana geçince PEQ tam ekran büyütmesini otomatik kapat
+  // Başka ekrana geçince PEQ tam ekran / genişletilmiş modunu otomatik kapat
   const centerEl = $('#center');
-  if (v !== 'peq' && centerEl && centerEl.classList.contains('nobank')) {
-    centerEl.classList.remove('nobank');
+  if (v !== 'peq' && centerEl) {
+    if (centerEl.classList.contains('nobank')) centerEl.classList.remove('nobank');
+    if (centerEl.classList.contains('peq-expanded')) setPeqExpanded(false);
   }
   $$('#panel .view').forEach(el => el.classList.toggle('on', !isMixerView && el.id === 'v-' + v));
   $$('#railTop .rb').forEach(b => b.classList.toggle('on', b.dataset.view === v));
@@ -3022,6 +3049,9 @@ NG.applyProcViewPrefs = function(opts = {}) {
 NG.setScreen = function(s) {
   if (NG.Access && s !== 'access' && !NG.Access.canScreen(s)) {
     s = 'processing';
+  }
+  if (s !== 'processing' && typeof setPeqExpanded === 'function') {
+    setPeqExpanded(false);
   }
   S.screen = s; app.dataset.screen = s;
   $$('#tabs .tab').forEach(t => t.classList.toggle('on', t.dataset.screen === s));
@@ -3094,15 +3124,15 @@ function buildGateComp() {
   const gSvg = $('#gateBig');
   const cSvg = $('#compBig');
   if (!gSvg || !cSvg) return;
-  gSvg.innerHTML = '<g id="gGrid"></g><line id="gThrGuide" stroke="rgba(255,159,28,.45)" stroke-width="1.2" stroke-dasharray="3 3"/><path id="gFill" fill="rgba(46,230,115,.15)"/><path id="gLine" fill="none" stroke="#2ee673" stroke-width="2.5" vector-effect="non-scaling-stroke"/><circle id="gThr" r="6" fill="#fff" stroke="#ff9f1c" stroke-width="2.2"/><text id="gThrT" fill="#ff9f1c" font-size="11" font-weight="800"></text><text id="gRngT" fill="#ff6b74" font-size="11" font-weight="800"></text><circle id="gLive" r="4.5" fill="#2ee673"/>';
-  cSvg.innerHTML = '<g id="cGrid"></g><line id="cThrGuide" stroke="rgba(255,159,28,.45)" stroke-width="1.2" stroke-dasharray="3 3"/><path id="cFill" fill="rgba(30,200,255,.15)"/><path id="cLine" fill="none" stroke="#1ec8ff" stroke-width="2.5" vector-effect="non-scaling-stroke"/><circle id="cThr" r="6" fill="#fff" stroke="#ff9f1c" stroke-width="2.2"/><text id="cThrT" fill="#ff9f1c" font-size="11" font-weight="800"></text><text id="cInfoT" fill="#2ee673" font-size="10.5" font-weight="800"></text><circle id="cLive" r="4.5" fill="#2ee673"/>';
+  gSvg.innerHTML = '<g id="gGrid"></g><line id="gThrGuide" stroke="rgba(255,159,28,.45)" stroke-width="1.2" stroke-dasharray="3 3"/><path id="gFill" fill="rgba(46,230,115,.15)"/><path id="gLine" fill="none" stroke="#2ee673" stroke-width="2.5" vector-effect="non-scaling-stroke"/><circle id="gThr" r="6" fill="#fff" stroke="#ff9f1c" stroke-width="2.2"/><text id="gThrT" fill="#ff9f1c" font-size="11" font-weight="500"></text><text id="gRngT" fill="#ff6b74" font-size="11" font-weight="500"></text><circle id="gLive" r="4.5" fill="#2ee673"/>';
+  cSvg.innerHTML = '<g id="cGrid"></g><line id="cThrGuide" stroke="rgba(255,159,28,.45)" stroke-width="1.2" stroke-dasharray="3 3"/><path id="cFill" fill="rgba(30,200,255,.15)"/><path id="cLine" fill="none" stroke="#1ec8ff" stroke-width="2.5" vector-effect="non-scaling-stroke"/><circle id="cThr" r="6" fill="#fff" stroke="#ff9f1c" stroke-width="2.2"/><text id="cThrT" fill="#ff9f1c" font-size="11" font-weight="500"></text><text id="cInfoT" fill="#2ee673" font-size="10.5" font-weight="500"></text><circle id="cLive" r="4.5" fill="#2ee673"/>';
   let cg = '';
   for (let k = 1; k < 4; k++) {
     const pos = k * 75;
     const dbLbl = -60 + k * 15;
     cg += `<line x1="${pos}" y1="0" x2="${pos}" y2="300" stroke="#152536"/><line x1="0" y1="${pos}" x2="300" y2="${pos}" stroke="#152536"/>`;
-    cg += `<text x="${pos}" y="294" text-anchor="middle" fill="#6b839c" font-size="9.5" font-weight="800">${dbLbl}</text>`;
-    cg += `<text x="5" y="${300 - pos - 3}" fill="#6b839c" font-size="9.5" font-weight="800">${dbLbl}</text>`;
+    cg += `<text x="${pos}" y="294" text-anchor="middle" fill="#6b839c" font-size="10" font-weight="500">${dbLbl}</text>`;
+    cg += `<text x="5" y="${300 - pos - 3}" fill="#6b839c" font-size="10" font-weight="500">${dbLbl}</text>`;
   }
   $('#cGrid').innerHTML = cg + '<line x1="0" y1="300" x2="300" y2="0" stroke="#2d4660" stroke-dasharray="4 4"/>';
   let gg = '';
@@ -3110,22 +3140,22 @@ function buildGateComp() {
     const pos = k * 75;
     const dbLbl = -80 + k * 20;
     gg += `<line x1="${pos}" y1="0" x2="${pos}" y2="300" stroke="#152536"/><line x1="0" y1="${pos}" x2="300" y2="${pos}" stroke="#152536"/>`;
-    gg += `<text x="${pos}" y="294" text-anchor="middle" fill="#6b839c" font-size="9.5" font-weight="800">${dbLbl}</text>`;
-    gg += `<text x="5" y="${300 - pos - 3}" fill="#6b839c" font-size="9.5" font-weight="800">${dbLbl}</text>`;
+    gg += `<text x="${pos}" y="294" text-anchor="middle" fill="#6b839c" font-size="10" font-weight="500">${dbLbl}</text>`;
+    gg += `<text x="5" y="${300 - pos - 3}" fill="#6b839c" font-size="10" font-weight="500">${dbLbl}</text>`;
   }
   $('#gGrid').innerHTML = gg + '<line x1="0" y1="300" x2="300" y2="0" stroke="#2d4660" stroke-dasharray="4 4"/>';
 
   // Qu-24 Ayrı Ducker Grafiği (#duckBig, -72..+18 dB)
   const dSvg = $('#duckBig');
   if (dSvg) {
-    dSvg.innerHTML = '<g id="dGrid"></g><line id="dThrGuide" stroke="rgba(255,159,28,.55)" stroke-width="1.3" stroke-dasharray="3 3"/><path id="dFill" fill="rgba(255,159,28,.16)"/><path id="dLine" fill="none" stroke="#ff9f1c" stroke-width="2.5" vector-effect="non-scaling-stroke"/><circle id="dThr" r="6" fill="#fff" stroke="#ff9f1c" stroke-width="2.2"/><text id="dThrT" fill="#ff9f1c" font-size="11" font-weight="800"></text><text id="dDepT" fill="#ff6b74" font-size="11" font-weight="800"></text><circle id="dLive" r="4.8" fill="#ffae2b"/>';
+    dSvg.innerHTML = '<g id="dGrid"></g><line id="dThrGuide" stroke="rgba(255,159,28,.55)" stroke-width="1.3" stroke-dasharray="3 3"/><path id="dFill" fill="rgba(255,159,28,.16)"/><path id="dLine" fill="none" stroke="#ff9f1c" stroke-width="2.5" vector-effect="non-scaling-stroke"/><circle id="dThr" r="6" fill="#fff" stroke="#ff9f1c" stroke-width="2.2"/><text id="dThrT" fill="#ff9f1c" font-size="11" font-weight="500"></text><text id="dDepT" fill="#ff6b74" font-size="11" font-weight="500"></text><circle id="dLive" r="4.8" fill="#ffae2b"/>';
     let dg = '';
     for (let k = 1; k < 4; k++) {
       const pos = k * 75;
       const dbLbl = -72 + Math.round(k * 22.5);
       dg += `<line x1="${pos}" y1="0" x2="${pos}" y2="300" stroke="#1c2430"/><line x1="0" y1="${pos}" x2="300" y2="${pos}" stroke="#1c2430"/>`;
-      dg += `<text x="${pos}" y="294" text-anchor="middle" fill="#7c8fa6" font-size="9.5" font-weight="800">${dbLbl}</text>`;
-      dg += `<text x="5" y="${300 - pos - 3}" fill="#7c8fa6" font-size="9.5" font-weight="800">${dbLbl}</text>`;
+      dg += `<text x="${pos}" y="294" text-anchor="middle" fill="#7c8fa6" font-size="10" font-weight="500">${dbLbl}</text>`;
+      dg += `<text x="5" y="${300 - pos - 3}" fill="#7c8fa6" font-size="10" font-weight="500">${dbLbl}</text>`;
     }
     $('#dGrid').innerHTML = dg + '<line x1="0" y1="300" x2="300" y2="0" stroke="#364558" stroke-dasharray="4 4"/>';
 
@@ -3317,6 +3347,258 @@ function eqResp(f) {
   return g;
 }
 
+const PEQ_SHAPE_META = {
+  lcut:   { lbl: 'LCut', svg: '<path d="M3 13 L9 3 H22" fill="none" stroke="currentColor" stroke-width="2"/>' },
+  lshelf: { lbl: 'LShv', svg: '<path d="M2 11 H8 C11 11, 13 3, 16 3 H22" fill="none" stroke="currentColor" stroke-width="2"/>' },
+  bell:   { lbl: 'PEQ',  svg: '<path d="M2 10 H6 C9 10, 10 2, 12 2 C14 2, 15 10, 18 10 H22" fill="none" stroke="currentColor" stroke-width="2"/>' },
+  veq:    { lbl: 'VEQ',  svg: '<path d="M2 10 H7 C10 10, 11 2, 12 2 C13 2, 14 10, 17 10 H22" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="2 1"/>' },
+  hshelf: { lbl: 'HShv', svg: '<path d="M2 3 H8 C11 3, 13 11, 16 11 H22" fill="none" stroke="currentColor" stroke-width="2"/>' },
+  hcut:   { lbl: 'HCut', svg: '<path d="M2 3 H15 L21 13" fill="none" stroke="currentColor" stroke-width="2"/>' }
+};
+let curPeqCardsMixer = '';
+let curPeqJumpKey = '';
+
+function isPeqExpanded() {
+  const c = $('#center');
+  return !!(c && c.classList.contains('peq-expanded') && !app.classList.contains('is-phone'));
+}
+
+function setPeqExpanded(on) {
+  const c = $('#center');
+  if (!c) return;
+  const want = !!on && !app.classList.contains('is-phone') && S.view === 'peq' && quEqSubMode !== 'geq';
+  const was = c.classList.contains('peq-expanded');
+  if (was !== want) {
+    c.classList.toggle('peq-expanded', want);
+  }
+  const btn = $('#peqExpandBtn');
+  if (btn) {
+    btn.textContent = want ? '▴ FADERLAR' : '▾ TÜM BANTLAR';
+    btn.title = want ? 'Normal 50/50 fader düzenine dön' : 'Tüm bant kartlarını geniş ekranda aç';
+  }
+  updatePeqJumpBar();
+  if (was !== want) {
+    requestAnimationFrame(() => layoutPeq(true));
+  }
+}
+
+let curVisibleFaders = 10;
+
+NG.applyVisibleFaders = function(count) {
+  const raw = count != null ? Number(count) : Number(S.settings?.system?.visibleFaders);
+  const valid = (raw === 8 || raw === 10 || raw === 12) ? raw : 10;
+  curVisibleFaders = valid;
+  if (app) app.style.setProperty('--strip-count', String(valid));
+  if (S.settings && S.settings.system) S.settings.system.visibleFaders = valid;
+  curPeqJumpKey = '';
+  updatePeqJumpBar();
+  return valid;
+};
+
+function updatePeqJumpBar() {
+  const bar = $('#peqJumpBar');
+  const btns = $('#peqJumpBtns');
+  if (!bar || !btns) return;
+  const show = isPeqExpanded() && S.ch.length > 17 && S.layer === 'inputs';
+  bar.classList.toggle('show', show);
+  if (!show) return;
+
+  const isX32 = S.mixer === 'x32' || S.ch.length >= 36;
+  const step = (curVisibleFaders === 8 || curVisibleFaders === 10 || curVisibleFaders === 12) ? curVisibleFaders : 10;
+  const key = `${S.mixer}:${S.ch.length}:${step}`;
+  if (curPeqJumpKey !== key || !btns.children.length) {
+    curPeqJumpKey = key;
+    const monoCount = isX32 ? Math.min(32, S.ch.length) : Math.min(24, S.ch.length);
+    const blocks = [];
+    for (let s = 0; s < monoCount; s += step) {
+      const e = Math.min(monoCount, s + step);
+      blocks.push({ lbl: `${s + 1}–${e}`, idx: s });
+    }
+    if (S.ch.length > monoCount) {
+      blocks.push({ lbl: isX32 ? 'AUX' : 'ST 1–3', idx: monoCount });
+    }
+    btns.innerHTML = '';
+    blocks.forEach((blk, bi) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'peq-jump-btn' + (bi === 0 ? ' on' : '');
+      b.dataset.jidx = blk.idx;
+      b.textContent = blk.lbl;
+      b.onclick = () => {
+        const strips = $('#strips');
+        if (!strips) return;
+        const targetEl = strips.querySelector(`.strip[data-i="${blk.idx}"]`) || strips.children[blk.idx];
+        const left = targetEl ? Math.max(0, targetEl.offsetLeft) : 0;
+        strips.scrollTo({ left, behavior: 'smooth' });
+        $$('.peq-jump-btn', btns).forEach(x => x.classList.toggle('on', x === b));
+      };
+      btns.appendChild(b);
+    });
+  }
+}
+
+function applyPeqBandParam(bandIdx, param, tNorm, flush = false) {
+  const tgt = getSelTarget();
+  const t = clamp(tNorm, 0, 1);
+  if (bandIdx < 0) {
+    if (param !== 'f' || !curPeqHasHpf) return;
+    const f = Math.round(fromT(t, 20, getHpfMaxFreq(), true));
+    cur().lcFreq = f;
+    cur().lc = true;
+    if (NG.MixerBridge && tgt.kind === 'ch') {
+      NG.MixerBridge.setHpfOn(tgt.idx, true);
+      NG.MixerBridge.setHpfFreq(tgt.idx, f);
+    }
+    updateQuMatrix(); drawPeq();
+    return;
+  }
+  const b = cur().eq.bands[bandIdx];
+  if (!b) return;
+  selBand = bandIdx;
+  selParam = param;
+  b.on = true;
+  if (param === 'f') {
+    b.f = Math.round(fromT(t, 20, 20000, true));
+  } else if (param === 'q') {
+    b.q = Math.round(fromT(t, 0.3, 10, true) * 10) / 10;
+    if (S.mixer === 'qu24' && (bandIdx === 0 || bandIdx === cur().eq.bands.length - 1)) {
+      if (b.q <= 0.42) b.shape = bandIdx === 0 ? 'lshelf' : 'hshelf';
+      else if (b.shape === 'lshelf' || b.shape === 'hshelf') b.shape = 'bell';
+    }
+  } else {
+    b.g = Math.round((-15 + t * 30) * 10) / 10;
+  }
+  if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, bandIdx, { [param]: b[param] }, flush, tgt.kind);
+  updateQuMatrix(); drawPeq();
+}
+
+function bindPeqDragControl(el, getBandIdx, param) {
+  if (!el) return;
+  let dragging = false;
+  let ptrId = null;
+  const applyEv = (e, flush) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 4) return;
+    const t = clamp((e.clientX - r.left) / r.width, 0, 1);
+    applyPeqBandParam(getBandIdx(), param, t, flush);
+  };
+  el.addEventListener('pointerdown', e => {
+    dragging = true;
+    ptrId = e.pointerId;
+    el.classList.add('dragging');
+    try { el.setPointerCapture(e.pointerId); } catch (_) {}
+    applyEv(e, false);
+  });
+  el.addEventListener('pointermove', e => {
+    if (!dragging || e.pointerId !== ptrId) return;
+    applyEv(e, false);
+  });
+  const onEnd = e => {
+    if (!dragging || (e && e.pointerId !== ptrId)) return;
+    dragging = false;
+    ptrId = null;
+    el.classList.remove('dragging');
+    const bIdx = getBandIdx();
+    const tgt = getSelTarget();
+    if (bIdx >= 0 && cur().eq.bands[bIdx] && NG.MixerBridge) {
+      const b = cur().eq.bands[bIdx];
+      NG.MixerBridge.setEqBand(tgt.idx, bIdx, { [param]: b[param] }, true, tgt.kind);
+    }
+    NG.renderAll({ skipStrips: true, skipMaster: true });
+  };
+  el.addEventListener('pointerup', onEnd);
+  el.addEventListener('pointercancel', onEnd);
+  el.addEventListener('dblclick', e => {
+    e.stopPropagation();
+    const bIdx = getBandIdx();
+    const tgt = getSelTarget();
+    if (bIdx < 0) {
+      if (param === 'f' && curPeqHasHpf) {
+        cur().lcFreq = 100;
+        if (NG.MixerBridge && tgt.kind === 'ch') NG.MixerBridge.setHpfFreq(tgt.idx, 100);
+      }
+    } else if (cur().eq.bands[bIdx]) {
+      const b = cur().eq.bands[bIdx];
+      if (param === 'g') {
+        b.g = 0;
+        if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, bIdx, { g: 0 }, true, tgt.kind);
+      } else if (param === 'q') {
+        b.q = 1.5;
+        if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, bIdx, { q: 1.5 }, true, tgt.kind);
+      }
+    }
+    updateQuMatrix(); drawPeq();
+  });
+}
+
+function buildPeqAllBandCards(n) {
+  const wrap = $('#peqAllBands');
+  if (!wrap) return;
+  curPeqCardsMixer = S.mixer;
+  wrap.classList.toggle('b6', n === 6);
+  wrap.innerHTML = '';
+
+  for (let b = 0; b < n; b++) {
+    const col = QU_COLS[b];
+    const allowed = getBandAllowedShapes(b, n);
+    const card = document.createElement('div');
+    card.className = 'peq-bcard';
+    card.dataset.bc = b;
+    card.style.setProperty('--bc', col);
+
+    const shpHtml = allowed.map(s => {
+      const m = PEQ_SHAPE_META[s] || PEQ_SHAPE_META.bell;
+      return `<button type="button" class="peq-bc-shp" data-shape="${s}" title="${m.lbl}"><svg viewBox="0 0 24 14">${m.svg}</svg><span>${m.lbl}</span></button>`;
+    }).join('');
+
+    card.innerHTML = `
+      <div class="peq-bc-hd">
+        <div class="peq-bc-title"><i class="peq-bc-dot"></i><span class="peq-bc-name">${getBandShort(b, n)}</span></div>
+        <button type="button" class="peq-bc-zero" title="0 dB">0 dB</button>
+      </div>
+      <div class="peq-bc-shapes">${shpHtml}</div>
+      <div class="peq-bc-ctls">
+        <div class="peq-bc-ctl" data-bp="f"><div class="peq-bc-row"><span>FRQ</span><b class="v-f">1 kHz</b></div><div class="peq-bc-bar"><i class="f-f"></i></div></div>
+        <div class="peq-bc-ctl" data-bp="q"><div class="peq-bc-row"><span>Q</span><b class="v-q">1.4</b></div><div class="peq-bc-bar"><i class="f-q"></i></div></div>
+        <div class="peq-bc-ctl" data-bp="g"><div class="peq-bc-row"><span>dB</span><b class="v-g">0.0 dB</b></div><div class="peq-bc-bar bi"><s class="peq-dc-mid"></s><i class="f-g"></i></div></div>
+      </div>`;
+    wrap.appendChild(card);
+
+    $('.peq-bc-hd', card).onclick = e => {
+      if (e.target.closest('.peq-bc-zero')) return;
+      selBand = b;
+      if (cur().eq.bands[b]) cur().eq.bands[b].on = true;
+      updateQuMatrix(); drawPeq();
+    };
+    $('.peq-bc-zero', card).onclick = e => {
+      e.stopPropagation();
+      const band = cur().eq.bands[b];
+      if (!band) return;
+      selBand = b;
+      band.g = 0;
+      const tgt = getSelTarget();
+      if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, b, { g: 0 }, true, tgt.kind);
+      updateQuMatrix(); drawPeq();
+    };
+    $$('.peq-bc-shp', card).forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation();
+        const band = cur().eq.bands[b];
+        if (!band) return;
+        selBand = b;
+        band.shape = btn.dataset.shape || 'bell';
+        band.on = true;
+        const tgt = getSelTarget();
+        if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, b, { shape: band.shape }, true, tgt.kind);
+        updateQuMatrix(); drawPeq();
+      };
+    });
+    bindPeqDragControl($('[data-bp="f"]', card), () => b, 'f');
+    bindPeqDragControl($('[data-bp="q"]', card), () => b, 'q');
+    bindPeqDragControl($('[data-bp="g"]', card), () => b, 'g');
+  }
+}
+
 function ensurePeqBandCount(count, hasHpf = true) {
   const n = (count >= 6) ? 6 : 4;
   curPeqBandCount = n;
@@ -3364,6 +3646,8 @@ function ensurePeqBandCount(count, hasHpf = true) {
     });
   }
 
+  buildPeqAllBandCards(n);
+
   const bfg = $('#bandFillsG');
   const bsg = $('#bandStrokesG');
   const ng = $('#nodesG');
@@ -3377,12 +3661,12 @@ function ensurePeqBandCount(count, hasHpf = true) {
     }
     const hpG = document.createElementNS(NS, 'g');
     hpG.classList.add('node-grp'); hpG.dataset.n = '-1'; hpG.style.setProperty('--nc', '#7ab8d9'); hpG.style.cursor = 'ew-resize';
-    hpG.innerHTML = `<circle r="22" fill="transparent"/><circle class="halo" r="14" fill="#7ab8d9" fill-opacity="0.16"/><circle class="ring" r="9.5" fill="rgba(8,14,22,0.88)" stroke="#7ab8d9" stroke-width="2.2"/><text y="3.2" text-anchor="middle" fill="#7ab8d9" font-size="8" font-weight="900" pointer-events="none">HP</text>`;
+    hpG.innerHTML = `<circle r="22" fill="transparent"/><circle class="halo" r="14" fill="#7ab8d9" fill-opacity="0.16"/><circle class="ring" r="9.5" fill="rgba(8,14,22,0.88)" stroke="#7ab8d9" stroke-width="2.2"/><text y="3.2" text-anchor="middle" fill="#7ab8d9" font-size="8.5" font-weight="500" pointer-events="none">HP</text>`;
     ng.appendChild(hpG);
     for (let k = 0; k < n; k++) {
       const g = document.createElementNS(NS, 'g');
       g.classList.add('node-grp'); g.dataset.n = k; g.style.setProperty('--nc', QU_COLS[k]); g.style.cursor = 'grab';
-      g.innerHTML = `<circle r="24" fill="transparent"/><circle class="halo" r="15" fill="${QU_COLS[k]}" fill-opacity="0.16"/><circle class="ring" r="9.5" fill="rgba(8,14,22,0.85)" stroke="${QU_COLS[k]}" stroke-width="2.6"/><text y="3.5" text-anchor="middle" fill="#ffffff" font-size="9.5" font-weight="900" pointer-events="none">${k + 1}</text>`;
+      g.innerHTML = `<circle r="24" fill="transparent"/><circle class="halo" r="15" fill="${QU_COLS[k]}" fill-opacity="0.16"/><circle class="ring" r="9.5" fill="rgba(8,14,22,0.85)" stroke="${QU_COLS[k]}" stroke-width="2.6"/><text y="3.5" text-anchor="middle" fill="#ffffff" font-size="10" font-weight="500" pointer-events="none">${k + 1}</text>`;
       ng.appendChild(g);
     }
   }
@@ -3427,6 +3711,7 @@ function wireQuGeq28Once() {
 
   $$('[data-queq]', modeBar).forEach(b => b.onclick = () => {
     quEqSubMode = b.dataset.queq === 'geq' ? 'geq' : 'peq';
+    if (quEqSubMode === 'geq') setPeqExpanded(false);
     renderQuGeq28();
   });
 
@@ -3658,7 +3943,7 @@ function buildPeq() {
   svg.innerHTML = `<g id="gridG"></g><path id="hpfAreaP" fill="rgba(122,184,217,0.14)"/><path id="hpfLineP" fill="none" stroke="#7ab8d9" stroke-width="1.8" stroke-dasharray="5 3" vector-effect="non-scaling-stroke"/><g id="bandFillsG"></g><g id="bandStrokesG"></g><path id="eqLineP" fill="none" stroke="#eaff38" stroke-width="2.4" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><g id="freqLblG" pointer-events="none"></g><g id="nodesG"></g>`;
   ensurePeqBandCount(4, true);
 
-  $$('#peqShapes .qu-shp').forEach(btn => {
+  $$('#peqShapes .qu-shp, #peqSingleShapes .qu-shp').forEach(btn => {
     btn.onclick = () => {
       if (selBand < 0) selBand = 0;
       const b = cur().eq.bands[selBand];
@@ -3670,6 +3955,45 @@ function buildPeq() {
       updateQuMatrix(); drawPeq();
     };
   });
+
+  const selBadge = $('#peqSelBadge');
+  if (selBadge) {
+    selBadge.onclick = () => {
+      const bands = (cur() && cur().eq && Array.isArray(cur().eq.bands)) ? cur().eq.bands : [];
+      const n = bands.length || 4;
+      if (selBand < 0) selBand = 0;
+      else if (selBand < n - 1) selBand += 1;
+      else selBand = curPeqHasHpf ? -1 : 0;
+      if (selBand >= 0 && bands[selBand]) bands[selBand].on = true;
+      updateQuMatrix(); drawPeq();
+    };
+  }
+
+  const singleZero = $('#peqSingleZero');
+  if (singleZero) {
+    singleZero.onclick = () => {
+      const tgt = getSelTarget();
+      if (selBand < 0 && curPeqHasHpf) {
+        cur().lcFreq = 100;
+        if (NG.MixerBridge && tgt.kind === 'ch') NG.MixerBridge.setHpfFreq(tgt.idx, 100);
+      } else {
+        const b = cur().eq.bands[selBand];
+        if (!b) return;
+        b.g = 0;
+        if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, selBand, { g: 0 }, true, tgt.kind);
+      }
+      updateQuMatrix(); NG.renderAll({ skipStrips: true, skipMaster: true });
+    };
+  }
+
+  bindPeqDragControl($('#peqSingleFreq'), () => selBand, 'f');
+  bindPeqDragControl($('#peqSingleQ'), () => selBand, 'q');
+  bindPeqDragControl($('#peqSingleGain'), () => selBand, 'g');
+
+  const expBtn = $('#peqExpandBtn');
+  if (expBtn) expBtn.onclick = () => setPeqExpanded(!isPeqExpanded());
+  const jumpClose = $('#peqJumpClose');
+  if (jumpClose) jumpClose.onclick = () => setPeqExpanded(false);
 
   const zeroBtn = $('#peqBandZero');
   if (zeroBtn) {
@@ -3958,6 +4282,99 @@ function updateQuMatrix() {
   if ($('#quSlVal')) $('#quSlVal').textContent = valTxt;
   if ($('#quSlThumb')) $('#quSlThumb').style.left = (clamp(t, 0, 1) * 100) + '%';
   if ($('#quSlFill')) $('#quSlFill').style.width = (clamp(t, 0, 1) * 100) + '%';
+
+  // ---- Tablet Normal Mod: Seçili Tek Bant Ferah Barı (#peqSingleBar) ----
+  const sBar = $('#peqSingleBar');
+  if (sBar) {
+    const activeCol = isHpf ? '#7ab8d9' : (QU_COLS[selBand] || '#1ec8ff');
+    sBar.style.setProperty('--bc', activeCol);
+    const badge = $('#peqSelBadge');
+    if (badge) badge.textContent = isHpf ? 'HPF' : getBandShort(selBand, count);
+    $$('#peqSingleShapes .qu-shp').forEach(btn => {
+      const s = btn.dataset.shape;
+      const ok = !isHpf && !!sb && allowed.includes(s);
+      btn.classList.toggle('hidden', !ok);
+      btn.classList.toggle('on', ok && s === shp);
+    });
+    const sHpTag = $('#peqSingleHpfTag');
+    if (sHpTag) {
+      sHpTag.classList.toggle('hidden', !isHpf);
+      if (isHpf) sHpTag.textContent = isQu ? 'HPF · 18 dB/oct (20Hz–2kHz)' : 'HPF · 12 dB/oct (20–400Hz)';
+    }
+    const sZero = $('#peqSingleZero');
+    if (sZero) sZero.textContent = isHpf ? '100 Hz' : '0 dB';
+
+    const fEl = $('#peqSingleFreq'), qEl = $('#peqSingleQ'), gEl = $('#peqSingleGain');
+    const fVal = $('#peqSingleFreqVal'), fFill = $('#peqSingleFreqFill');
+    const qVal = $('#peqSingleQVal'), qFill = $('#peqSingleQFill');
+    const gVal = $('#peqSingleGainVal'), gFill = $('#peqSingleGainFill');
+    if (isHpf) {
+      const ft = clamp(toT(c.lcFreq, 20, getHpfMaxFreq(), true), 0, 1);
+      if (fEl) fEl.classList.remove('disabled');
+      if (fVal) fVal.textContent = hz(c.lcFreq);
+      if (fFill) fFill.style.width = (ft * 100) + '%';
+      if (qEl) qEl.classList.add('disabled');
+      if (qVal) qVal.textContent = isQu ? '18 dB/o' : '12 dB/o';
+      if (qFill) qFill.style.width = '0%';
+      if (gEl) gEl.classList.add('disabled');
+      if (gVal) gVal.textContent = c.lc ? 'IN' : 'OFF';
+      if (gFill) { gFill.style.left = '50%'; gFill.style.width = '0%'; }
+    } else if (sb) {
+      const ft = clamp(toT(sb.f, 20, 20000, true), 0, 1);
+      const qt = clamp(toT(sb.q, 0.3, 10, true), 0, 1);
+      const isCut = (shp === 'lcut' || shp === 'hcut');
+      if (fEl) fEl.classList.remove('disabled');
+      if (fVal) fVal.textContent = hz(sb.f);
+      if (fFill) fFill.style.width = (ft * 100) + '%';
+      if (qEl) qEl.classList.toggle('disabled', isCut);
+      if (qVal) qVal.textContent = isQu
+        ? ((shp === 'lshelf' || shp === 'hshelf') ? 'SHELF' : qToQuOct(sb.q))
+        : ('Q ' + sb.q.toFixed(1));
+      if (qFill) qFill.style.width = (qt * 100) + '%';
+      if (gEl) gEl.classList.toggle('disabled', isCut);
+      if (gVal) gVal.textContent = isCut ? 'CUT' : ((sb.g > 0 ? '+' : '') + sb.g.toFixed(1) + ' dB');
+      if (gFill) {
+        const half = clamp(Math.abs(sb.g) / 15, 0, 1) * 50;
+        gFill.style.left = (sb.g >= 0 ? 50 : 50 - half) + '%';
+        gFill.style.width = (isCut ? 0 : half) + '%';
+      }
+    }
+  }
+
+  // ---- Geniş Mod: Tüm Bant Kartları (#peqAllBands) ----
+  const cardsWrap = $('#peqAllBands');
+  if (cardsWrap) {
+    if (curPeqCardsMixer !== S.mixer || cardsWrap.children.length !== count) {
+      buildPeqAllBandCards(count);
+    }
+    $$('.peq-bcard', cardsWrap).forEach((card, k) => {
+      const b = bands[k];
+      if (!b) return;
+      const bShp = b.shape || 'bell';
+      const bCut = (bShp === 'lcut' || bShp === 'hcut');
+      card.classList.toggle('sel', selBand === k);
+      card.classList.toggle('off', !b.on);
+      const nameEl = $('.peq-bc-name', card);
+      if (nameEl) nameEl.textContent = getBandShort(k, count);
+      $$('.peq-bc-shp', card).forEach(sBtn => sBtn.classList.toggle('on', sBtn.dataset.shape === bShp));
+      const vf = $('.v-f', card), ff = $('.f-f', card);
+      const vq = $('.v-q', card), fq = $('.f-q', card);
+      const vg = $('.v-g', card), fg = $('.f-g', card);
+      if (vf) vf.textContent = hz(b.f);
+      if (ff) ff.style.width = (clamp(toT(b.f, 20, 20000, true), 0, 1) * 100) + '%';
+      if (vq) vq.textContent = isQu
+        ? ((bShp === 'lshelf' || bShp === 'hshelf') ? 'SHELF' : qToQuOct(b.q))
+        : ('Q ' + b.q.toFixed(1));
+      if (fq) fq.style.width = (clamp(toT(b.q, 0.3, 10, true), 0, 1) * 100) + '%';
+      if (vg) vg.textContent = bCut ? 'CUT' : ((b.g > 0 ? '+' : '') + b.g.toFixed(1) + ' dB');
+      if (fg) {
+        const half = clamp(Math.abs(b.g) / 15, 0, 1) * 50;
+        fg.style.left = (b.g >= 0 ? 50 : 50 - half) + '%';
+        fg.style.width = (bCut ? 0 : half) + '%';
+      }
+    });
+  }
+  updatePeqJumpBar();
 }
 
 function syncPeqRtaCanvasSize() {
@@ -4012,13 +4429,13 @@ function layoutPeq(forceDraw = true) {
     const anchor = f === 20 ? 'start' : (f === 20000 ? 'end' : 'middle');
     const lx = f === 20 ? 5 : (f === 20000 ? (PW - 5) : x);
     const lbl = f >= 1000 ? (f / 1000 + 'k') : String(f);
-    fg += `<text x="${lx.toFixed(1)}" y="${PH - 5}" text-anchor="${anchor}" fill="${maj ? '#d4e6f7' : '#8aa5bf'}" font-size="${maj ? '10' : '8.8'}" font-weight="800" style="${labelStyle}">${lbl}</text>`;
+    fg += `<text x="${lx.toFixed(1)}" y="${PH - 5}" text-anchor="${anchor}" fill="${maj ? '#d4e6f7' : '#8aa5bf'}" font-size="${maj ? '10' : '9.3'}" font-weight="500" style="${labelStyle}">${lbl}</text>`;
   });
   [12, 6, 0, -6, -12].forEach(g => {
     const y = py(g);
     const isZero = g === 0;
     h += `<line x1="0" y1="${y}" x2="${PW}" y2="${y}" stroke="${isZero ? '#6e94ba' : '#142230'}" stroke-width="${isZero ? '1.5' : '1'}"/>`;
-    fg += `<text x="6" y="${y - 4}" fill="${isZero ? '#e2f1ff' : '#96aec6'}" font-size="${isZero ? '10' : '9.5'}" font-weight="900" style="${labelStyle}">${isZero ? '0 dB' : (g > 0 ? '+' + g : g)}</text>`;
+    fg += `<text x="6" y="${y - 4}" fill="${isZero ? '#e2f1ff' : '#96aec6'}" font-size="${isZero ? '10' : '9.5'}" font-weight="500" style="${labelStyle}">${isZero ? '0 dB' : (g > 0 ? '+' + g : g)}</text>`;
   });
   $('#gridG').innerHTML = h;
   const fLbl = $('#freqLblG');
@@ -4512,7 +4929,7 @@ function tick(now) {
   const sl = stripWrap ? stripWrap.scrollLeft : 0;
   const sw = stripWrap ? stripWrap.clientWidth : 9999;
   const firstEl = cachedStripMeters.length ? cachedStripMeters[0].el : null;
-  const stepW = (firstEl && firstEl.offsetWidth) ? (firstEl.offsetWidth + 3) : 72;
+  const stepW = (firstEl && firstEl.offsetWidth) ? (firstEl.offsetWidth + 4) : 72;
   const showMiniMeters = !app.classList.contains('is-phone') && S.view === 'mixer';
   const monoN = NG.getMixerCaps ? NG.getMixerCaps().monoCh : 16;
   for (let si = 0; si < cachedStripMeters.length; si++) {
@@ -4926,18 +5343,21 @@ function wireNav() {
   $('#nextCh').onclick = () => stepTarget(1);
 
   const stripBox = $('#strips');
-  let scrollPtrId = null, startX = 0, scrollLeft = 0;
+  let scrollPtrId = null, startX = 0, startY = 0, scrollLeft = 0;
   stripBox.addEventListener('pointerdown', e => {
     if (scrollPtrId !== null || e.target.closest('.ftrack,.mute,.pafl')) return;
     scrollPtrId = e.pointerId; stripBox.dataset.dragged = '0'; stripBox.classList.add('scrolling');
-    startX = e.pageX; scrollLeft = stripBox.scrollLeft;
+    startX = e.pageX; startY = e.pageY; scrollLeft = stripBox.scrollLeft;
   });
   window.addEventListener('pointermove', e => {
     if (scrollPtrId === null || e.pointerId !== scrollPtrId) return;
     const dx = e.pageX - startX;
+    const dy = e.pageY - startY;
     if (Math.abs(dx) > 10) {
       stripBox.dataset.dragged = '1';
       stripBox.scrollLeft = scrollLeft - dx;
+    } else if (Math.abs(dy) >= 6) {
+      stripBox.dataset.dragged = '1';
     }
   });
   const endStripScroll = e => {
@@ -5298,6 +5718,7 @@ if (libRailBtn) {
 runBootStep('wireModal', () => wireModal());
 runBootStep('updateTopMixerChip', () => updateTopMixerChip());
 runBootStep('renderMaster', () => renderMaster());
+runBootStep('applyVisibleFaders', () => NG.applyVisibleFaders(S.settings?.system?.visibleFaders));
 runBootStep('setView', () => setView('mixer'));
 requestAnimationFrame(tick);
 

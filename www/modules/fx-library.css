@@ -47,7 +47,7 @@
 }
 .fxl-brand {
   font-size: 13px;
-  font-weight: 900;
+  font-weight: 400;
   color: #eaf6ff;
   letter-spacing: 0.5px;
   white-space: nowrap;
@@ -59,7 +59,7 @@
   border: 1px solid rgba(255, 159, 28, 0.55);
   color: #ffd58a;
   font-size: 9.5px;
-  font-weight: 900;
+  font-weight: 400;
   letter-spacing: 0.4px;
   white-space: nowrap;
 }
@@ -76,7 +76,7 @@
   border: 1px solid #28435e;
   color: #cfe8ff;
   font-size: 11px;
-  font-weight: 900;
+  font-weight: 400;
 }
 .fxl-sw-cur {
   height: 32px;
@@ -92,7 +92,7 @@
 .fxl-sw-cur em {
   font-style: normal;
   font-size: 10.5px;
-  font-weight: 900;
+  font-weight: 400;
   color: #38bdf8;
 }
 .fxl-sw-cur b {
@@ -101,7 +101,7 @@
 }
 .fxl-sw-cur small {
   font-size: 9px;
-  font-weight: 900;
+  font-weight: 400;
   padding: 1px 5px;
   border-radius: 4px;
   background: rgba(30, 200, 255, 0.16);
@@ -144,7 +144,7 @@
   padding: 4px 8px;
   border-radius: 5px;
   font-size: 9.5px;
-  font-weight: 900;
+  font-weight: 400;
 }
 .fxl-mode-pill.snd {
   background: rgba(30, 200, 255, 0.2);
@@ -166,7 +166,7 @@
   border: 1px solid #35c8ff;
   color: #e9f9ff;
   font-size: 10.5px;
-  font-weight: 900;
+  font-weight: 400;
   letter-spacing: 0.4px;
   white-space: nowrap;
 }

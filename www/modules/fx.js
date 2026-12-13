@@ -1789,7 +1789,7 @@ function drawFxVisual(cv, fx, idx, t) {
     ctx.beginPath(); ctx.moveTo(gateX + 2, 12); ctx.lineTo(gateX + 2, H - 8); ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = '#ff6b74';
-    ctx.font = 'bold 8px monospace';
+    ctx.font = '500 8.5px Roboto, sans-serif';
     ctx.fillText('GATE CUT', gateX + 7, 26);
     return;
   }
@@ -1862,7 +1862,7 @@ function drawFxVisual(cv, fx, idx, t) {
       ctx.fillStyle = tp.c;
       ctx.beginPath(); ctx.arc(tp.x, H * 0.52, 5 + d * 4, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#cfe0f2';
-      ctx.font = 'bold 8.5px monospace';
+      ctx.font = '500 9px Roboto, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(tp.lbl, tp.x, H - 8);
     });
@@ -1989,7 +1989,7 @@ function drawFxVisual(cv, fx, idx, t) {
       ctx.fillStyle = '#fff';
       ctx.beginPath(); ctx.arc(cx, cy, 3.5, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#9bb4ce';
-      ctx.font = 'bold 8px monospace';
+      ctx.font = '500 8.5px Roboto, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(lbl, cx, cy + r + 11);
     };
@@ -2011,7 +2011,7 @@ function drawFxVisual(cv, fx, idx, t) {
     ctx.beginPath(); ctx.arc(px, H * 0.54, 18, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = col;
     ctx.beginPath(); ctx.arc(px, H * 0.54, 7, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#8aa4bf'; ctx.font = 'bold 9px monospace';
+    ctx.fillStyle = '#8aa4bf'; ctx.font = '500 9.5px Roboto, sans-serif';
     ctx.textAlign = 'left'; ctx.fillText('L', 14, H * 0.57);
     ctx.textAlign = 'right'; ctx.fillText('R', W - 14, H * 0.57);
     return;
@@ -2092,7 +2092,7 @@ function drawFxVisual(cv, fx, idx, t) {
     ctx.lineTo(cx + Math.cos(needleAng) * (rad - 4), cy + Math.sin(needleAng) * (rad - 4));
     ctx.stroke();
     ctx.fillStyle = '#ffd27d';
-    ctx.font = 'bold 9px monospace';
+    ctx.font = '500 9.5px Roboto, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(`OPTICAL GR  -${(gr * 12).toFixed(1)} dB`, cx, 24);
     return;
@@ -2111,7 +2111,7 @@ function drawFxVisual(cv, fx, idx, t) {
       ctx.fillStyle = bGr > 0.65 ? '#ff5460' : '#ff9f1c';
       ctx.fillRect(bx + 2, 18, bw - 4, bGr * (H - 36));
       ctx.fillStyle = '#8aa4bf';
-      ctx.font = 'bold 8px monospace';
+      ctx.font = '500 8.5px Roboto, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(labels[b], bx + bw / 2, H - 6);
     }
@@ -2162,7 +2162,7 @@ function drawFxVisual(cv, fx, idx, t) {
     ctx.lineWidth = 2.4;
     ctx.stroke();
     ctx.fillStyle = '#8dffb4';
-    ctx.font = 'bold 8px monospace';
+    ctx.font = '500 8.5px Roboto, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('S-BAND', sx, 24);
     return;

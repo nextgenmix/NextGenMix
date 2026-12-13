@@ -14,7 +14,7 @@
   border: 1.5px solid #ff9f1c;
   background: rgba(24, 17, 6, 0.94);
   color: #ffd080;
-  font: 900 10px/1 var(--mono, monospace);
+  font: 400 10px/1 var(--mono, monospace);
   letter-spacing: 0.4px;
   display: inline-flex;
   align-items: center;
@@ -92,7 +92,7 @@
 .dt-badge {
   padding: 3px 7px;
   border-radius: 5px;
-  font: 800 9.5px/1 var(--mono, monospace);
+  font: 400 9.5px/1 var(--mono, monospace);
   background: #172736;
   border: 1px solid #2c4b66;
   color: #5ee0ff;
@@ -118,7 +118,7 @@
   border: 1px solid #26384b;
   background: #121c27;
   color: #9cb2c8;
-  font: 800 10.5px/1 var(--sans, system-ui, sans-serif);
+  font: 400 10.5px/1 var(--sans, system-ui, sans-serif);
   cursor: pointer;
   white-space: nowrap;
   touch-action: manipulation;
@@ -176,7 +176,7 @@
   border: 1px solid #2f465d;
   background: #162230;
   color: #dce9f5;
-  font: 800 10.5px/1 var(--sans, system-ui, sans-serif);
+  font: 400 10.5px/1 var(--sans, system-ui, sans-serif);
   cursor: pointer;
   touch-action: manipulation;
 }
@@ -222,7 +222,7 @@
   transition: width 0.12s linear;
 }
 .dt-prog-txt {
-  font: 700 10px/1.2 var(--mono, monospace);
+  font: 400 10px/1.2 var(--mono, monospace);
   color: #8ad8ff;
   word-break: break-all;
 }
@@ -241,8 +241,8 @@
   flex-direction: column;
   gap: 3px;
 }
-.dt-kpi small { font: 800 9px/1.1 var(--mono, monospace); color: #7e97b0; }
-.dt-kpi b { font: 800 11.5px/1.2 var(--mono, monospace); color: #e8f1fa; }
+.dt-kpi small { font: 400 9px/1.1 var(--mono, monospace); color: #7e97b0; }
+.dt-kpi b { font: 400 11.5px/1.2 var(--mono, monospace); color: #e8f1fa; }
 .dt-kpi.ok { border-color: #1f693e; }
 .dt-kpi.ok b { color: #67f59c; }
 .dt-kpi.warn { border-color: #7d5318; }
@@ -300,7 +300,7 @@
   background: #070d14;
   color: #ffd080;
   padding: 0 9px;
-  font: 900 13px/1 var(--mono, monospace);
+  font: 400 13px/1 var(--mono, monospace);
   letter-spacing: 2px;
   text-align: center;
 }
