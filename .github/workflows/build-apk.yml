@@ -8,6 +8,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15 # 15 dakikayı aşarsa sunucuyu zorla kapatır
 
     steps:
       - name: Kodu İndir (Checkout)
@@ -24,7 +25,7 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Debug APK Derle
-        run: ./gradlew assembleDebug
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: APK Dosyasını Yükle (Artifact)
         uses: actions/upload-artifact@v5
