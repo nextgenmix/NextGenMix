@@ -186,6 +186,7 @@
       dblTapZero: sys.dblTapZero,
       layoutMode: sys.layoutMode || "auto",
       visibleFaders: [8, 10, 12].includes(Number(sys.visibleFaders)) ? Number(sys.visibleFaders) : 10,
+      volumeKeyMode: ["block", "fader", "system"].includes(sys.volumeKeyMode) ? sys.volumeKeyMode : "block",
       procStartView: sys.procStartView || "mixer",
       hideChView: Boolean(sys.hideChView)
     });
@@ -233,6 +234,8 @@
       dblTapZero: savedSys.dblTapZero !== false,
       layoutMode: ["auto", "tablet", "phone"].includes(savedSys.layoutMode) ? savedSys.layoutMode : "auto",
       visibleFaders: [8, 10, 12].includes(Number(savedSys.visibleFaders)) ? Number(savedSys.visibleFaders) : 10,
+      volumeKeyMode: ["block", "fader", "system"].includes(savedSys.volumeKeyMode) ? savedSys.volumeKeyMode : "block",
+      brightness: -1,
       procStartView: (savedSys.procStartView === "overview") ? "overview" : ((savedSys.procStartView === "mixer" || savedSys.procStartView === "fader" || savedSys.procStartView === "fader-mini") ? "mixer" : "mixer"),
       hideChView: Boolean(savedSys.hideChView),
       firmware: "NG OS 1.0"
@@ -282,6 +285,20 @@
         wakeLockRef = null;
       }
     } catch (_) {}
+  }
+
+  function syncVolumeKeyMode(mode) {
+    const clean = ["block", "fader", "system"].includes(mode) ? mode : "block";
+    if (window.NativeApp && typeof window.NativeApp.setVolumeKeyMode === "function") {
+      try { window.NativeApp.setVolumeKeyMode(clean); } catch (_) {}
+    }
+  }
+
+  function syncScreenBrightness(level) {
+    const val = (typeof level === "number" && level >= 0) ? Math.max(0.05, Math.min(1, level)) : -1;
+    if (window.NativeApp && typeof window.NativeApp.setScreenBrightness === "function") {
+      try { window.NativeApp.setScreenBrightness(val); } catch (_) {}
+    }
   }
 
   function toast(msg) {
@@ -761,6 +778,22 @@
               <div class="st-sys-row">
                 <span>TAM EKRAN MODU (TABLET KİOSK GÖRÜNÜMÜ)</span>
                 <button class="${isFs ? "on" : ""}" data-stact="sys-fullscreen">${isFs ? "✓ TAM EKRAN" : "AÇ"}</button>
+              </div>
+              <div class="st-sys-row">
+                <span>FİZİKSEL SES TUŞLARI</span>
+                <div style="display:flex;gap:3px;flex-shrink:0;">
+                  ${[["block", "ENGELLE (KORUMA)"], ["fader", "SEÇİLİ FADER (±0.5 dB)"], ["system", "SİSTEM SESİ"]].map(([k, lbl]) => `
+                    <button class="${(sys.volumeKeyMode || "block") === k ? "on" : ""}" style="min-width:0;padding:0 6px;" data-stact="sys-volkey" data-val="${k}">${lbl}</button>
+                  `).join("")}
+                </div>
+              </div>
+              <div class="st-sys-row">
+                <span>SAHNE PARLAKLIĞI</span>
+                <div class="st-bright-ctrl">
+                  <button class="${!(sys.brightness >= 0) ? "on" : ""}" id="stBrightAutoBtn" style="min-width:44px;padding:0 6px;" data-stact="sys-bright-auto">OTO</button>
+                  <input type="range" class="st-bright-range" id="stBrightRange" min="15" max="100" step="5" value="${sys.brightness >= 0 ? Math.round(sys.brightness * 100) : 70}">
+                  <span class="st-bright-val" id="stBrightVal">${sys.brightness >= 0 ? `${Math.round(sys.brightness * 100)}%` : "OTO"}</span>
+                </div>
               </div>
               <div class="st-sys-row">
                 <span>OTURUMU HATIRLA (YENİDEN AÇILINCA ROLÜ KORU)</span>
@@ -1825,6 +1858,22 @@
         } catch (_) {}
         return;
 
+      case "sys-volkey": {
+        const mode = ["block", "fader", "system"].includes(val) ? val : "block";
+        sys.volumeKeyMode = mode;
+        saveSysPrefs(sys);
+        syncVolumeKeyMode(mode);
+        const lbl = mode === "fader" ? "Seçili Fader (±0.5 dB)" : (mode === "system" ? "Sistem Sesi" : "Engelle (Koruma)");
+        toast(`Fiziksel Ses Tuşları: ${lbl}`);
+        break;
+      }
+
+      case "sys-bright-auto":
+        sys.brightness = -1;
+        syncScreenBrightness(-1);
+        toast("Sahne Parlaklığı: OTO (Sistem)");
+        break;
+
       case "sys-remember":
         acc.rememberSession = !acc.rememberSession;
         saveAccess(acc);
@@ -2209,6 +2258,19 @@
       });
     }
 
+    const brightIn = $("stBrightRange");
+    if (brightIn) {
+      brightIn.addEventListener("input", () => {
+        const pct = Math.max(15, Math.min(100, Number(brightIn.value) || 70));
+        ST.system.brightness = pct / 100;
+        syncScreenBrightness(ST.system.brightness);
+        const valEl = $("stBrightVal");
+        if (valEl) valEl.textContent = `${pct}%`;
+        const autoBtn = $("stBrightAutoBtn");
+        if (autoBtn) autoBtn.classList.remove("on");
+      });
+    }
+
     const imp = $("stImportFile");
     if (imp) {
       imp.addEventListener("change", (e) => {
@@ -2264,6 +2326,8 @@
     }
 
     syncWakeLock(ST.system.keepAwake);
+    syncVolumeKeyMode(ST.system.volumeKeyMode);
+    syncScreenBrightness(-1);
     if (typeof NG.applyVisibleFaders === "function") {
       NG.applyVisibleFaders(ST.system.visibleFaders);
     }

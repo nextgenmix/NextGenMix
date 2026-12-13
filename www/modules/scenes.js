@@ -1234,6 +1234,7 @@ function buildShowStorageHtml(st) {
           <div class="show-acts">
             <button type="button" class="sc-go-btn" id="shSaveLocal" style="height:34px;padding:0 14px">💾 ŞİMDİ KAYDET</button>
             <button type="button" class="sc-cbtn cyan" id="shExportJson" style="height:34px;padding:0 14px">⬇ JSON DIŞA AKTAR</button>
+            <button type="button" class="sc-cbtn amber" id="shShareJson" style="height:34px;padding:0 14px">📤 PAYLAŞ</button>
             <button type="button" class="sc-cbtn" id="shImportBtn" style="height:34px;padding:0 14px">⬆ JSON İÇE AKTAR</button>
             <input type="file" id="shImportFile" accept=".json,application/json" style="display:none">
           </div>
@@ -1818,17 +1819,54 @@ function wireScenesEvents(root, st) {
     saveScenesLocal();
     $('#shSaveLocal', root).textContent = '✓ KAYDEDİLDİ';
   };
-  $('#shExportJson', root).onclick = () => {
+  const buildShowExportData = () => {
     const meta = getActiveHwMeta();
     const fam = meta.id;
     const userLibrary = (NG.ChannelLibrary && NG.ChannelLibrary.getUserPresets) ? NG.ChannelLibrary.getUserPresets() : [];
     const userFxLibrary = (NG.FxLibrary && NG.FxLibrary.getUserPresets) ? NG.FxLibrary.getUserPresets() : [];
-    const blob = new Blob([JSON.stringify({ v: 2, driverId: fam, channelCount: Array.isArray(S.ch) ? S.ch.length : 17, list: st.list, cues: st.cues, rf: st.rf, presets: st.presets, userLibrary, userFxLibrary, hwSnapNames: (S.hwSnapState && S.hwSnapState.names) || [] }, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `nextgen_mix_${fam}_scenes.json`;
-    a.click();
+    const filename = `nextgen_mix_${fam}_scenes.json`;
+    const json = JSON.stringify({
+      v: 2,
+      driverId: fam,
+      channelCount: Array.isArray(S.ch) ? S.ch.length : 17,
+      list: st.list,
+      cues: st.cues,
+      rf: st.rf,
+      presets: st.presets,
+      userLibrary,
+      userFxLibrary,
+      hwSnapNames: (S.hwSnapState && S.hwSnapState.names) || []
+    }, null, 2);
+    return { filename, json };
   };
+  const triggerBrowserJsonDownload = (filename, json) => {
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  $('#shExportJson', root).onclick = () => {
+    const { filename, json } = buildShowExportData();
+    triggerBrowserJsonDownload(filename, json);
+  };
+  const shareBtn = $('#shShareJson', root);
+  if (shareBtn) {
+    shareBtn.onclick = () => {
+      const { filename, json } = buildShowExportData();
+      if (window.NativeFile && typeof window.NativeFile.shareFile === 'function') {
+        const res = String(window.NativeFile.shareFile(filename, 'application/json', json) || '');
+        if (typeof NG.showToast === 'function') {
+          NG.showToast(res.startsWith('ERROR') ? `⚠ Paylaşım hatası: ${res}` : `📤 Paylaşılıyor: ${filename}`);
+        }
+      } else {
+        triggerBrowserJsonDownload(filename, json);
+        if (typeof NG.showToast === 'function') NG.showToast(`⬇ JSON indirildi: ${filename}`);
+      }
+    };
+  }
   const impBtn = $('#shImportBtn', root), impFile = $('#shImportFile', root);
   if (impBtn && impFile) {
     impBtn.onclick = () => impFile.click();

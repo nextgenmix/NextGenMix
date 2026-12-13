@@ -373,6 +373,28 @@
   white-space: nowrap;
 }
 .st-sys-row button.on { background: #082615; border-color: var(--gr); color: var(--gr); }
+.st-bright-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.st-bright-range {
+  width: 112px;
+  height: 20px;
+  accent-color: var(--cy);
+  cursor: pointer;
+}
+.st-bright-val {
+  flex: 0 0 auto !important;
+  min-width: 34px;
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  font-weight: 500;
+  color: var(--cy);
+  font-variant-numeric: tabular-nums;
+}
 
 .st-act-card {
   background: #080d14;

@@ -1,9 +1,14 @@
 package com.nextgenmix.controller;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.media.MediaScannerConnection;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
@@ -12,11 +17,13 @@ import android.os.Environment;
 import android.provider.Settings;
 import android.util.Base64;
 import android.util.Log;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.content.FileProvider;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -80,6 +87,10 @@ public class MainActivity extends BridgeActivity {
     private volatile long lastQu23Ms = 0L;
     private volatile long lastQu24Ms = 0L;
     private volatile long lastQu28Ms = 0L;
+    private volatile boolean appInBackground = false;
+    private volatile String volumeKeyMode = "block";
+    private ConnectivityManager connectivityManager;
+    private ConnectivityManager.NetworkCallback wifiNetworkCallback;
 
     private WebView appWebView;
 
@@ -101,16 +112,42 @@ public class MainActivity extends BridgeActivity {
 
         WebView webView = getBridge().getWebView();
         appWebView = webView;
+        webView.getSettings().setTextZoom(100);
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         webView.addJavascriptInterface(new UdpBridge(), "NativeUdp");
         webView.addJavascriptInterface(new TcpBridge(), "NativeTcp");
         webView.addJavascriptInterface(new LicenseBridge(), "NativeLicense");
         webView.addJavascriptInterface(new FileBridge(), "NativeFile");
+        webView.addJavascriptInterface(new AppBridge(), "NativeApp");
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                final WebView wv = appWebView;
+                if (wv != null) {
+                    runOnUiThread(() -> wv.evaluateJavascript("window.handleNativeBack && window.handleNativeBack();", null));
+                }
+            }
+        });
+
+        registerStageWifiBinding();
         startListener(webView);
+    }
+
+    @Override
+    public void onPause() {
+        appInBackground = true;
+        final WebView wv = appWebView;
+        if (wv != null) {
+            runOnUiThread(() -> wv.evaluateJavascript("window.onNativeAppPause && window.onNativeAppPause();", null));
+        }
+        super.onPause();
     }
 
     @Override
     public void onResume() {
         super.onResume();
+        appInBackground = false;
         enableImmersiveFullscreen();
         getWindow().getDecorView().post(this::enableImmersiveFullscreen);
         acquireWifiLocks();
@@ -126,6 +163,91 @@ public class MainActivity extends BridgeActivity {
         if (hasFocus) {
             enableImmersiveFullscreen();
         }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event != null) {
+            int keyCode = event.getKeyCode();
+            if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                String mode = volumeKeyMode;
+                if (!"system".equals(mode)) {
+                    if ("fader".equals(mode) && event.getAction() == KeyEvent.ACTION_DOWN) {
+                        final int dir = (keyCode == KeyEvent.KEYCODE_VOLUME_UP) ? 1 : -1;
+                        final WebView wv = appWebView;
+                        if (wv != null) {
+                            runOnUiThread(() -> wv.evaluateJavascript(
+                                    "window.onNativeVolumeKey && window.onNativeVolumeKey(" + dir + ");", null));
+                        }
+                    }
+                    return true;
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    private void emitWifiChanged(final boolean connected) {
+        final WebView wv = appWebView;
+        if (wv == null) return;
+        runOnUiThread(() -> wv.evaluateJavascript(
+                "window.onNativeWifiChanged && window.onNativeWifiChanged(" + connected + ");", null));
+    }
+
+    private void registerStageWifiBinding() {
+        try {
+            connectivityManager = (ConnectivityManager) getApplicationContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (connectivityManager == null) return;
+            NetworkRequest req = new NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .build();
+            wifiNetworkCallback = new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network network) {
+                    try {
+                        if (connectivityManager != null) {
+                            connectivityManager.bindProcessToNetwork(network);
+                        }
+                    } catch (Exception e) {
+                        Log.w(TAG, "bindProcessToNetwork failed: " + e.getMessage());
+                    }
+                    if (sendExecutor != null && !sendExecutor.isShutdown()) {
+                        sendExecutor.execute(() -> {
+                            acquireWifiLocks();
+                            rebindUdpSocket();
+                        });
+                    }
+                    emitWifiChanged(true);
+                }
+
+                @Override
+                public void onLost(Network network) {
+                    try {
+                        if (connectivityManager != null) {
+                            connectivityManager.bindProcessToNetwork(null);
+                        }
+                    } catch (Exception ignored) {}
+                    emitWifiChanged(false);
+                }
+            };
+            connectivityManager.registerNetworkCallback(req, wifiNetworkCallback);
+        } catch (Exception e) {
+            Log.w(TAG, "Stage Wi-Fi network callback unavailable: " + e.getMessage());
+        }
+    }
+
+    private void unregisterStageWifiBinding() {
+        try {
+            if (connectivityManager != null && wifiNetworkCallback != null) {
+                connectivityManager.unregisterNetworkCallback(wifiNetworkCallback);
+            }
+        } catch (Exception ignored) {}
+        try {
+            if (connectivityManager != null) {
+                connectivityManager.bindProcessToNetwork(null);
+            }
+        } catch (Exception ignored) {}
+        wifiNetworkCallback = null;
     }
 
     @SuppressWarnings("deprecation")
@@ -236,6 +358,14 @@ public class MainActivity extends BridgeActivity {
                     sock.receive(packet);
                     int len = packet.getLength();
                     if (len <= 0) continue;
+                    // Uygulama arka plandayken görsel metre/RTA paketlerini Java katmanında sessizce atla (pil koruması)
+                    if (appInBackground) {
+                        boolean isQuMeter = (buf[0] & 0xFF) == 0x7F;
+                        boolean isOscMeter = len >= 7
+                                && buf[0] == '/' && buf[1] == 'm' && buf[2] == 'e'
+                                && buf[3] == 't' && buf[4] == 'e' && buf[5] == 'r' && buf[6] == 's';
+                        if (isQuMeter || isOscMeter) continue;
+                    }
                     // Qu-24 ikili UDP metre/RTA/AMM akışı (0x7F): gereksiz paketleri ele, 30Hz ile besle
                     if (len >= 4 && (buf[0] & 0xFF) == 0x7F) {
                         int pType = buf[1] & 0xFF;
@@ -754,14 +884,100 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public String shareFile(String filename, String mimeType, String content) {
+            try {
+                String safeName = (filename == null || filename.trim().isEmpty())
+                        ? "nextgen_show.json"
+                        : filename.trim().replaceAll("[^a-zA-Z0-9._-]", "_");
+                if (safeName.isEmpty() || safeName.equals(".") || safeName.equals("..")) {
+                    safeName = "nextgen_show.json";
+                }
+                File shareDir = new File(getCacheDir(), "share");
+                if (!shareDir.exists() && !shareDir.mkdirs()) {
+                    return "ERROR: share dir create failed";
+                }
+                File outFile = new File(shareDir, safeName);
+                try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                    fos.write((content == null ? "" : content).getBytes(StandardCharsets.UTF_8));
+                    fos.flush();
+                }
+                Uri uri = FileProvider.getUriForFile(
+                        MainActivity.this,
+                        getPackageName() + ".fileprovider",
+                        outFile
+                );
+                String mime = (mimeType == null || mimeType.trim().isEmpty()) ? "application/json" : mimeType.trim();
+                Intent sendIntent = new Intent(Intent.ACTION_SEND);
+                sendIntent.setType(mime);
+                sendIntent.putExtra(Intent.EXTRA_STREAM, uri);
+                sendIntent.putExtra(Intent.EXTRA_SUBJECT, safeName);
+                sendIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                final Intent chooser = Intent.createChooser(sendIntent, safeName);
+                runOnUiThread(() -> {
+                    try {
+                        startActivity(chooser);
+                    } catch (Exception ex) {
+                        Log.w(TAG, "Share chooser failed: " + ex.getMessage());
+                    }
+                });
+                return "OK:" + safeName;
+            } catch (Exception e) {
+                Log.e(TAG, "FileBridge shareFile failed: " + e.getMessage());
+                return "ERROR: " + e.getMessage();
+            }
+        }
+
+        @JavascriptInterface
         public boolean isAvailable() {
             return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q;
+        }
+    }
+
+    /** Android arka plan / güvenli çıkış / fiziksel tuş & parlaklık köprüsü (NativeApp) */
+    public class AppBridge {
+        @JavascriptInterface
+        public void moveToBackground() {
+            runOnUiThread(() -> moveTaskToBack(true));
+        }
+
+        @JavascriptInterface
+        public void exitApp() {
+            runOnUiThread(MainActivity.this::finishAffinity);
+        }
+
+        @JavascriptInterface
+        public void setVolumeKeyMode(final String mode) {
+            if ("fader".equals(mode) || "system".equals(mode) || "block".equals(mode)) {
+                volumeKeyMode = mode;
+            } else {
+                volumeKeyMode = "block";
+            }
+        }
+
+        @JavascriptInterface
+        public void setScreenBrightness(final float level) {
+            runOnUiThread(() -> {
+                try {
+                    Window w = getWindow();
+                    if (w == null) return;
+                    WindowManager.LayoutParams lp = w.getAttributes();
+                    if (level < 0f) {
+                        lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+                    } else {
+                        lp.screenBrightness = Math.max(0.05f, Math.min(1.0f, level));
+                    }
+                    w.setAttributes(lp);
+                } catch (Exception e) {
+                    Log.w(TAG, "setScreenBrightness failed: " + e.getMessage());
+                }
+            });
         }
     }
 
     @Override
     public void onDestroy() {
         listening = false;
+        unregisterStageWifiBinding();
         closeTcpSocketQuietly();
         closeAuxTcpSocketQuietly();
         if (sendExecutor != null) {

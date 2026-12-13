@@ -378,6 +378,7 @@ NG.buildStrips = function() {
       box.appendChild(el);
       $('.mute', el).onclick = e => {
         e.stopPropagation();
+        if (NG.haptic) NG.haptic(12);
         meta.toggleMute();
         NG.renderAll();
       };
@@ -566,6 +567,7 @@ NG.buildStrips = function() {
 
     $('.mute', el).onclick = e => {
       e.stopPropagation();
+      if (NG.haptic) NG.haptic(12);
       meta.toggleMute();
       renderStrips();
       if (meta.kind !== 'ch') renderMaster();
@@ -585,6 +587,7 @@ NG.buildStrips = function() {
     } else {
       $('.pafl', el).onclick = e => {
         e.stopPropagation();
+        if (NG.haptic) NG.haptic(12);
         meta.togglePafl();
         renderStrips();
         renderMaster();
@@ -676,6 +679,60 @@ NG.buildStrips = function() {
 };
 const lastFxClick = { id: '', ts: 0 };
 
+/* Hafif dokunsal titreşim (destekleyen cihazlarda) */
+NG.haptic = function(ms = 10) {
+  try {
+    if (navigator && typeof navigator.vibrate === 'function') navigator.vibrate(ms);
+  } catch (_) {}
+};
+
+/* Telefon yatay modda fader sürüklerken yüzen dB baloncuğu (#phFaderHud) */
+let phHudEl = null;
+function showPhFaderHud(track, db) {
+  const appEl = $('#app');
+  if (!appEl || !appEl.classList.contains('is-phone')) return;
+  if (!phHudEl) {
+    phHudEl = document.getElementById('phFaderHud');
+    if (!phHudEl) {
+      phHudEl = document.createElement('div');
+      phHudEl.id = 'phFaderHud';
+      phHudEl.className = 'hidden';
+      appEl.appendChild(phHudEl);
+    }
+  }
+  const strip = track.closest('.strip');
+  let label = '';
+  let isMuted = false;
+  if (strip) {
+    const chid = $('.chid', strip);
+    const sname = $('.sname', strip);
+    label = (chid && chid.textContent.trim()) || (sname && sname.textContent.trim()) || 'CH';
+    isMuted = strip.classList.contains('m');
+  } else if (track.id === 'mTrack') {
+    const badge = $('#mfBadge');
+    label = (badge && badge.textContent.trim()) || 'LR';
+    const mm = $('#mMute');
+    isMuted = !!(mm && mm.classList.contains('on'));
+  } else {
+    label = 'LVL';
+  }
+  const dbStr = db <= -80 ? '-∞' : `${db >= 0 ? '+' : ''}${db.toFixed(1)} dB`;
+  phHudEl.textContent = `${label} · ${dbStr}`;
+  phHudEl.classList.toggle('unity', !isMuted && Math.abs(db) < 0.05);
+  phHudEl.classList.toggle('muted', isMuted);
+  phHudEl.classList.remove('hidden');
+
+  const anchor = strip || track;
+  const r = anchor.getBoundingClientRect();
+  const cx = clamp(r.left + r.width * 0.5, 58, window.innerWidth - 58);
+  const topPx = Math.max(42, r.top - 2);
+  phHudEl.style.left = cx.toFixed(1) + 'px';
+  phHudEl.style.top = topPx.toFixed(1) + 'px';
+}
+function hidePhFaderHud() {
+  if (phHudEl) phHudEl.classList.add('hidden');
+}
+
 function bindFader(track, getDb, setDb, onDown, onEnd, capEl) {
   let activePtrId = null;
   let startY = 0;
@@ -720,8 +777,15 @@ function bindFader(track, getDb, setDb, onDown, onEnd, capEl) {
     }
     const qDb = Math.round(db * 10) / 10;
     if (qDb === lastDb) return;
+    const prevDb = lastDb;
     lastDb = qDb;
-    if (activePtrId !== null) moveCapGpu(dbToT(qDb));
+    if (activePtrId !== null && !Number.isNaN(prevDb) && ((prevDb < 0 && qDb >= 0) || (prevDb > 0 && qDb <= 0))) {
+      NG.haptic(8);
+    }
+    if (activePtrId !== null) {
+      moveCapGpu(dbToT(qDb));
+      showPhFaderHud(track, qDb);
+    }
     setDb(qDb);
   };
   const upd = (e) => {
@@ -754,6 +818,7 @@ function bindFader(track, getDb, setDb, onDown, onEnd, capEl) {
       lastDb = NaN;
       onDown && onDown();
       applyDb(0);
+      NG.haptic(8);
       commitCapTop();
       onEnd && onEnd(false);
       return;
@@ -773,9 +838,13 @@ function bindFader(track, getDb, setDb, onDown, onEnd, capEl) {
     rectTop = r.top;
     rectH = Math.max(40, r.height / (S.scale || 1));
     startY = e.clientY;
-    startT = dbToT(getDb());
-    if (dragEngaged) prepCapGpu();
-    lastDb = NaN;
+    const initDb = getDb();
+    startT = dbToT(initDb);
+    if (dragEngaged) {
+      prepCapGpu();
+      showPhFaderHud(track, initDb);
+    }
+    lastDb = initDb;
   });
   track.addEventListener('pointermove', e => {
     if (activePtrId === null || e.pointerId !== activePtrId) return;
@@ -785,8 +854,10 @@ function bindFader(track, getDb, setDb, onDown, onEnd, capEl) {
       dragEngaged = true;
       lastTapMoved = true;
       startY = e.clientY;
-      startT = dbToT(getDb());
+      const curDb = getDb();
+      startT = dbToT(curDb);
       prepCapGpu();
+      showPhFaderHud(track, curDb);
     } else if (dyAbs >= 6) {
       lastTapMoved = true;
     }
@@ -802,6 +873,7 @@ function bindFader(track, getDb, setDb, onDown, onEnd, capEl) {
     dragEngaged = false;
     if (activeFaderDragCount > 0) activeFaderDragCount--;
     lastDb = NaN;
+    hidePhFaderHud();
     if (hadDrag) commitCapTop();
     else if (capEl) delete capEl.dataset.dragging;
     onEnd && onEnd(wasTap);
@@ -815,6 +887,7 @@ function bindFader(track, getDb, setDb, onDown, onEnd, capEl) {
     if (!allowDbl) return;
     lastDb = NaN;
     applyDb(0);
+    NG.haptic(8);
     commitCapTop();
     onEnd && onEnd(false);
   });
@@ -976,6 +1049,7 @@ function buildStatic() {
   const mPaflPhBtn = $('#mPaflPh');
   const toggleMasterPafl = e => {
     if (e) e.stopPropagation();
+    if (NG.haptic) NG.haptic(12);
     const p = parseMasterTarget(G.mTarget);
     const idx = p.idx || 0;
     if (p.type === 'bus') {
@@ -1094,6 +1168,7 @@ function buildStatic() {
   }
   const mMuteEl = $('#mMute');
   if (mMuteEl) mMuteEl.onclick = () => {
+    if (NG.haptic) NG.haptic(12);
     const br = NG.MixerBridge;
     const p = parseMasterTarget(G.mTarget);
     if (p.type === 'main') {
@@ -7118,5 +7193,288 @@ NG._diagStats = {
   };
 
   if (/[?&]diag=1\b/.test(location.search)) setDiag(true);
+})();
+
+/* =========================================================
+   SAHNE KİLİDİ (TABLET & TELEFON) + 4 KADEMELİ GERİ TUŞU
+   ========================================================= */
+(() => {
+  S.stageLocked = !!S.stageLocked;
+  let lastLockToastTs = 0;
+
+  function syncStageLockUi() {
+    const btn = $('#stageLockBtn');
+    const appEl = $('#app');
+    if (btn) {
+      btn.classList.toggle('locked', !!S.stageLocked);
+      btn.textContent = S.stageLocked ? '🔒 KİLİT' : '🔓';
+    }
+    if (appEl) appEl.classList.toggle('stage-locked', !!S.stageLocked);
+  }
+
+  NG.setStageLocked = function(on) {
+    S.stageLocked = !!on;
+    syncStageLockUi();
+  };
+
+  const lockBtn = $('#stageLockBtn');
+  if (lockBtn) {
+    lockBtn.addEventListener('click', e => {
+      e.stopPropagation();
+      S.stageLocked = !S.stageLocked;
+      if (NG.haptic) NG.haptic(12);
+      syncStageLockUi();
+      if (NG.showToast) {
+        NG.showToast(S.stageLocked ? '🔒 Sahne Kilidi aktif' : '🔓 Sahne Kilidi açıldı');
+      }
+    });
+  }
+  syncStageLockUi();
+
+  const stageEl = $('#stage');
+  if (stageEl) {
+    const isAllowedWhileLocked = (target, evType) => {
+      if (!target || typeof target.closest !== 'function') return false;
+      if (target.closest('#stageLockBtn, #mixchip, #tabs, #modal')) return true;
+      // #strips üzerinde yatay kaydırmayı serbest bırak, ama fader/buton dokunuşlarını kilitle
+      if (target.closest('#strips')) {
+        if (evType === 'pointerdown' && !target.closest('.ftrack, .mute, .pafl, .spill-btn, .grp-edit-btn, .st-mixer, button')) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const guardStageLock = (e) => {
+      if (!S.stageLocked) return;
+      if (isAllowedWhileLocked(e.target, e.type)) return;
+      e.stopImmediatePropagation();
+      e.stopPropagation();
+      e.preventDefault();
+      const now = performance.now();
+      if (now - lastLockToastTs > 900) {
+        lastLockToastTs = now;
+        if (NG.showToast) NG.showToast('🔒 Sahne Kilidi aktif · Açmak için üstteki kilit tuşuna basın');
+      }
+    };
+
+    stageEl.addEventListener('pointerdown', guardStageLock, true);
+    stageEl.addEventListener('click', guardStageLock, true);
+    stageEl.addEventListener('touchstart', e => {
+      if (!S.stageLocked) return;
+      if (e.target && e.target.closest && e.target.closest('#strips .ftrack')) {
+        // bindFader'ın preventDefault() çağrısını durdur ki #strips yatay kaydırılabilsin
+        e.stopPropagation();
+      }
+    }, true);
+  }
+
+  /* ---- Tablet & Telefon Ortak 4 Kademeli Geri Tuşu ---- */
+  let lastBackPressTs = 0;
+
+  window.handleNativeBack = function() {
+    const appEl = $('#app');
+    const centerEl = $('#center');
+
+    // 1. Açık modal / popover / çekmece varsa kapat
+    const cprM = $('#cprModal');
+    if (cprM && !cprM.classList.contains('hidden')) {
+      closeCprModal();
+      return true;
+    }
+    const scM = $('#scPickModal');
+    if (scM && !scM.classList.contains('hidden')) {
+      scM.classList.add('hidden');
+      return true;
+    }
+    const mainM = $('#modal');
+    if (mainM && !mainM.classList.contains('hidden')) {
+      mainM.classList.add('hidden');
+      return true;
+    }
+    const iconP = $('#iconPop');
+    if (iconP && !iconP.classList.contains('hidden')) {
+      iconP.classList.add('hidden');
+      return true;
+    }
+    if (NG.ChannelLibrary && typeof NG.ChannelLibrary.close === 'function' && document.querySelector('.cl-back:not(.hidden)')) {
+      NG.ChannelLibrary.close();
+      return true;
+    }
+    if (NG.FxLibrary && typeof NG.FxLibrary.close === 'function' && document.querySelector('.fxl-back:not(.hidden)')) {
+      NG.FxLibrary.close();
+      return true;
+    }
+    const extraOverlays = document.querySelectorAll('.cpr-back:not(.hidden), .scpk-back:not(.hidden), #rtX32Modal:not(.hidden), #accessModal:not(.hidden), #devTestModal:not(.hidden)');
+    if (extraOverlays.length) {
+      extraOverlays.forEach(el => el.classList.add('hidden'));
+      return true;
+    }
+    const openMwin = Array.from(document.querySelectorAll('.mwin')).find(el => {
+      const p = el.parentElement;
+      return p && !p.classList.contains('hidden') && getComputedStyle(p).display !== 'none';
+    });
+    if (openMwin && openMwin.parentElement) {
+      openMwin.parentElement.classList.add('hidden');
+      return true;
+    }
+    if (appEl && appEl.classList.contains('ph-mix-open') && NG.Mobile && typeof NG.Mobile.closeMixDrawer === 'function') {
+      NG.Mobile.closeMixDrawer();
+      return true;
+    }
+
+    // 2. Alt görünümden ana Fader / Mixer görünümüne dön
+    const isPhone = !!(appEl && appEl.classList.contains('is-phone'));
+    if (S.screen === 'processing') {
+      if (isPhone) {
+        if (S.view === 'grpedit') {
+          closeGrpEdit();
+          return true;
+        }
+        if (NG.Mobile && typeof NG.Mobile.getPane === 'function' && NG.Mobile.getPane() === 'dsp') {
+          NG.Mobile.setPane('faders');
+          return true;
+        }
+      } else {
+        if (centerEl && centerEl.classList.contains('peq-expanded')) {
+          setPeqExpanded(false);
+          return true;
+        }
+        if (centerEl && centerEl.classList.contains('ax-expanded')) {
+          setAxExpanded(false);
+          return true;
+        }
+        if (S.view === 'grpedit') {
+          closeGrpEdit();
+          return true;
+        }
+        if (S.view && S.view !== 'mixer') {
+          setView('mixer');
+          return true;
+        }
+      }
+    }
+
+    // 3. Yan sekmedeyse ana ekrana (Processing) dön
+    if (S.screen !== 'processing') {
+      NG.setScreen('processing');
+      return true;
+    }
+
+    // 4. Ana ekranda çift dokunuşla arka plana al (canlı bağlıysa) veya çık (Demo/Çevrimdışı)
+    const now = performance.now();
+    const isLive = !!(NG.MixerBridge && NG.MixerBridge.connected && NG.MixerBridge.mode !== 'demo');
+    if (now - lastBackPressTs < 2200) {
+      lastBackPressTs = 0;
+      if (isLive) {
+        if (window.NativeApp && typeof window.NativeApp.moveToBackground === 'function') {
+          window.NativeApp.moveToBackground();
+        }
+      } else {
+        if (window.NativeApp && typeof window.NativeApp.exitApp === 'function') {
+          window.NativeApp.exitApp();
+        } else {
+          window.close();
+        }
+      }
+      return true;
+    }
+
+    lastBackPressTs = now;
+    if (NG.showToast) {
+      NG.showToast(isLive
+        ? '◀ Arka plana almak için tekrar geri basın (Bağlantı korunur)'
+        : '◀ Çıkmak için tekrar geri basın');
+    }
+    return true;
+  };
+
+  /* ---- Android Fiziksel Ses Tuşu İnce Fader Kontrolü (±0.5 dB) ---- */
+  window.onNativeVolumeKey = function(dir) {
+    if (S.stageLocked) {
+      if (NG.showToast) NG.showToast('🔒 Sahne Kilidi aktif · Fiziksel tuş kilitli');
+      return;
+    }
+    const tgt = getSelTarget();
+    if (!tgt) return;
+    const step = (Number(dir) >= 0) ? 0.5 : -0.5;
+    const calcNext = (curDb) => {
+      const base = (typeof curDb === 'number' && Number.isFinite(curDb)) ? curDb : -100;
+      let next = (base <= -99.5 && step > 0) ? -60 : clamp(base + step, -100, 10);
+      if (NG.Access && typeof NG.Access.clampFaderDb === 'function') {
+        next = NG.Access.clampFaderDb(next);
+      }
+      return Math.round(next * 10) / 10;
+    };
+
+    const br = NG.MixerBridge;
+    let prevDb = 0;
+    let nextDb = 0;
+    let changed = false;
+
+    if (tgt.kind === 'ch' && S.ch && S.ch[tgt.idx]) {
+      const c = S.ch[tgt.idx];
+      prevDb = c.db;
+      nextDb = calcNext(prevDb);
+      if (nextDb !== prevDb) {
+        const delta = nextDb - prevDb;
+        c.db = nextDb;
+        if (br) br.setStripFader('ch', tgt.idx, nextDb);
+        const partner = getLinkedPartnerTarget(tgt);
+        if (partner && partner.obj) {
+          let pNext = clamp((typeof partner.obj.db === 'number' ? partner.obj.db : -100) + delta, -100, 10);
+          if (NG.Access && typeof NG.Access.clampFaderDb === 'function') pNext = NG.Access.clampFaderDb(pNext);
+          partner.obj.db = Math.round(pNext * 10) / 10;
+          if (br) br.setStripFader('ch', partner.idx, partner.obj.db);
+        }
+        changed = true;
+      }
+    } else if (tgt.kind === 'bus' && G.busDb && tgt.idx < G.busDb.length) {
+      prevDb = G.busDb[tgt.idx];
+      nextDb = calcNext(prevDb);
+      if (nextDb !== prevDb) {
+        G.busDb[tgt.idx] = nextDb;
+        if (br) br.setStripFader('bus', tgt.idx, nextDb);
+        const partner = getLinkedPartnerTarget(tgt);
+        if (partner && partner.idx < G.busDb.length) {
+          G.busDb[partner.idx] = nextDb;
+          if (br) br.setStripFader('bus', partner.idx, nextDb);
+        }
+        changed = true;
+      }
+    } else if (tgt.kind === 'fx' && G.fxRetDb && tgt.idx < G.fxRetDb.length) {
+      prevDb = G.fxRetDb[tgt.idx];
+      nextDb = calcNext(prevDb);
+      if (nextDb !== prevDb) {
+        G.fxRetDb[tgt.idx] = nextDb;
+        if (br) br.setStripFader('fx', tgt.idx, nextDb);
+        changed = true;
+      }
+    } else if (tgt.kind === 'fxsend' && G.fxSendDb && tgt.idx < G.fxSendDb.length) {
+      prevDb = G.fxSendDb[tgt.idx];
+      nextDb = calcNext(prevDb);
+      if (nextDb !== prevDb) {
+        G.fxSendDb[tgt.idx] = nextDb;
+        if (br) br.setStripFader('fxsend', tgt.idx, nextDb);
+        changed = true;
+      }
+    } else if (tgt.kind === 'main') {
+      prevDb = G.mdb;
+      nextDb = calcNext(prevDb);
+      if (nextDb !== prevDb) {
+        G.mdb = nextDb;
+        if (br) br.setStripFader('main', 0, nextDb);
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      if ((prevDb < 0 && nextDb >= 0) || (prevDb > 0 && nextDb <= 0)) {
+        NG.haptic(8);
+      }
+      renderStrips();
+      renderMaster();
+    }
+  };
 })();
 })();

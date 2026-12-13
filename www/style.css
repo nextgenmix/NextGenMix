@@ -104,6 +104,21 @@ svg{display:block}
 #mixchip .mn-pill.st-demo{border-color:#1ec8ff;background:#061722}
 @keyframes ngLedPulse{0%,100%{opacity:1;transform:scale(1.15)}50%{opacity:.25;transform:scale(.85)}}
 
+/* Sahne Kilidi (Tablet & Telefon Ortak) */
+.stage-lock-btn{
+  flex:none;min-width:38px;padding:0 9px;border-radius:8px;
+  background:#0c131c;border:1px solid #1b2838;color:#8fa6bd;
+  font-size:11px;font-weight:400;letter-spacing:.2px;
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;
+  transition:background .15s,border-color .15s,color .15s,box-shadow .15s;
+}
+.stage-lock-btn:hover{background:#121c29;color:#dce8f5}
+.stage-lock-btn.locked{
+  background:linear-gradient(180deg,#3b1a07,#240f03);
+  border-color:var(--am);color:#ffd28a;
+  box-shadow:0 0 10px rgba(255,159,28,.32);
+}
+
 #tabs{flex:0 1 auto;display:flex;gap:5px}
 .tab{
   flex:0 1 114px;min-width:86px;border-radius:8px;background:#0c131c;border:1px solid #1b2838;color:#8299b0;

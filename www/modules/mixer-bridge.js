@@ -59,6 +59,8 @@ NG.MixerBridge = {
   _reconnectAttempts: 0,
   _manualDisconnect: false,
   _wantLive: false,
+  _sleeping: false,
+  _lastWakeTs: 0,
   _tcpReconnectTimer: null,
   _tcpReconnecting: false,
   _lastRebindTs: 0,
@@ -316,12 +318,16 @@ NG.MixerBridge = {
       }
     };
 
-    // Ekran kilidi açılışı, uygulama dönüşü veya Wi-Fi geri gelişi -> sıfır ekran atma, anında sessiz tazeleme!
+    // Ekran kilidi, arka plan uykusu (Smart Sleep) ve anında uyanma (Instant Wake)
     const wake = (src) => this._handleWakeup(src);
+    const sleep = (src) => this._handleSleep(src);
+    window.onNativeAppPause = () => sleep('android-pause');
     window.onNativeAppResume = () => wake('android-resume');
+    window.onNativeWifiChanged = (connected) => { if (connected) this._handleWakeup('wifi-bound'); };
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) wake('visibility');
+        if (document.hidden) sleep('visibility');
+        else wake('visibility');
       });
     }
     if (typeof window !== 'undefined') {
@@ -723,46 +729,78 @@ NG.MixerBridge = {
     }, delayMs);
   },
 
-  _handleWakeup(src) {
-    if (this._manualDisconnect || !this._wantLive || this.mode === 'demo') return;
+  _handleSleep(src) {
+    if (this._sleeping) return;
+    this._sleeping = true;
+    // Görsel metre/RTA ve normal watchdog döngülerini durdur (~%90 Wi-Fi/pil tasarrufu)
+    this._stopTimers();
+    this._stopQuUdpKeepAlive();
+
+    // Demo veya çevrimdışı modda hiçbir arka plan timer'ı çalıştırma (~0 pil tüketimi)
+    if (!this.connected || this.mode === 'demo' || this._manualDisconnect) return;
     const drv = this.getDriver();
     if (!drv) return;
-    const silenceSec = (performance.now() - this._lastRxTs) / 1000;
+
+    // Canlı mikser bağlantısını canlı tutacak en hafif kalp atışı
+    if (drv.transport === 'tcp') {
+      this._keepAliveTimer = setInterval(() => {
+        if (!this.connected || !this._sleeping) return;
+        const ka = drv.keepAliveCmd();
+        this._sendRaw(ka.address, ka.args, ka.rawBytes);
+      }, 4000);
+    } else if (this.mode === 'udp') {
+      this._keepAliveTimer = setInterval(() => {
+        if (!this.connected || !this._sleeping) return;
+        const ka = drv.keepAliveCmd();
+        this._sendRaw(ka.address, ka.args);
+      }, 8000);
+    }
+  },
+
+  _handleWakeup(src) {
+    const wasSleeping = this._sleeping;
+    this._sleeping = false;
+    if (this._manualDisconnect || !this._wantLive || this.mode === 'demo') return;
+    const now = performance.now();
+    if (!wasSleeping && (now - this._lastWakeTs) < 600) return;
+    this._lastWakeTs = now;
+
+    const drv = this.getDriver();
+    if (!drv) return;
+    const silenceSec = (now - this._lastRxTs) / 1000;
 
     if (drv.transport === 'tcp' && this._tcp) {
       if (!this.connected || (this._tcp.isConnected && !this._tcp.isConnected())) {
         this._clearTcpReconnect();
         this._scheduleTcpReconnect(`Geri dönüş (${src})`);
-      } else if (silenceSec >= 2.0) {
+      } else {
+        this._startTcpWatchdog();
         const ka = drv.keepAliveCmd();
         this._sendRaw(ka.address, ka.args, ka.rawBytes);
         const hi = drv.handshakeCmd();
         this._sendRaw(hi.address, hi.args, hi.rawBytes);
-      }
-      if (drv.id === 'qu24' && this.connected) {
-        if (this._tcp.isAuxConnected && !this._tcp.isAuxConnected()) {
-          this._startQuNativeCompanion(drv);
-        } else if (this._quUdpPort && this._udp && drv.buildNativeUdpKeepAlive) {
-          this._udp.send(this.host, this._quUdpPort, drv.buildNativeUdpKeepAlive());
+        if (drv.id === 'qu24') {
+          if (this._tcp.isAuxConnected && !this._tcp.isAuxConnected()) {
+            this._startQuNativeCompanion(drv);
+          } else if (this._quUdpPort && this._udp && drv.buildNativeUdpKeepAlive) {
+            this._startQuUdpKeepAlive(drv);
+          }
         }
       }
       return;
     }
 
-    // XR18 / X32 UDP: ekran dönüşü veya Wi-Fi geri gelince soketi tazele + hemen dürt!
+    // XR18 / X32 UDP: ekran dönüşü veya Wi-Fi geri gelince soketi tazele + watchdog & delta sync başlat
     if (this.mode === 'udp' && this._udp) {
       if (silenceSec >= 3.5 && typeof this._udp.rebindSocket === 'function') {
         this._udp.rebindSocket();
-        this._lastRebindTs = performance.now();
+        this._lastRebindTs = now;
       }
       if (this.connected) {
+        this._startWatchdog();
         const hi = drv.handshakeCmd();
         this._sendRaw(hi.address, hi.args);
-        const ka = drv.keepAliveCmd();
-        this._sendRaw(ka.address, ka.args);
-        const subs = drv.meterSubscribeCmds ? drv.meterSubscribeCmds() : [];
-        for (let i = 0; i < subs.length; i++) this._sendRaw(subs[i].address, subs[i].args);
-        if (silenceSec >= 3.0) this.requestDeltaSync();
+        this.requestDeltaSync();
       } else {
         this.connect(this.host, this.port, this.driverId, { silent: true });
       }

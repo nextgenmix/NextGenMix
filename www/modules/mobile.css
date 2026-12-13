@@ -12,6 +12,7 @@
 #app:not(.is-phone) #phoneMixBackdrop,
 #app:not(.is-phone) #phonePageBtn,
 #app:not(.is-phone) #phoneDspInBtn,
+#app:not(.is-phone) #phFaderHud,
 #app:not(.is-phone) .fx-phone-rail {
   display: none !important;
 }
@@ -48,6 +49,45 @@
   padding: 0 3px !important;
   white-space: nowrap !important;
   overflow: hidden !important;
+}
+#app.is-phone #stageLockBtn {
+  height: 36px !important;
+  min-width: 34px !important;
+  padding: 0 7px !important;
+  border-radius: 7px !important;
+  font-size: 9.5px !important;
+  font-weight: 400 !important;
+}
+/* Telefon yüzen fader dB baloncuğu */
+#phFaderHud {
+  position: fixed;
+  z-index: 165;
+  pointer-events: none;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(7, 15, 24, 0.94);
+  border: 1.2px solid var(--cy);
+  color: #e8f8ff;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.72);
+}
+#phFaderHud.unity {
+  border-color: var(--gr);
+  color: var(--gr);
+  background: rgba(6, 26, 15, 0.95);
+}
+#phFaderHud.muted {
+  border-color: var(--rd);
+  color: #ff8a92;
+  background: rgba(34, 8, 12, 0.95);
+}
+#phFaderHud.hidden {
+  display: none !important;
 }
 
 #app.is-phone #tabs {
