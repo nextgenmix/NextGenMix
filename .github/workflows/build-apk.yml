@@ -30,15 +30,14 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-          cache: gradle
-          cache-dependency-path: |
-            android/**/build.gradle*
-            android/**/settings.gradle*
-            android/**/gradle-wrapper.properties
 
       - name: Gradlew Çalıştırma İzni Ver
         working-directory: ./android
         run: chmod +x ./gradlew
+
+      - name: Gradle Sürümünü 8.11.1 Yap (Capacitor Uyumu)
+        working-directory: ./android
+        run: ./gradlew wrapper --gradle-version 8.11.1
 
       - name: Debug APK Derle
         working-directory: ./android
