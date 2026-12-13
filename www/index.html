@@ -535,15 +535,15 @@
               <div class="peq-sb-ctls">
                 <div class="peq-drag-ctl" id="peqSingleFreq" data-sp="f" title="Sürükle: Frekans">
                   <div class="peq-dc-hd"><span>FREQ</span><b id="peqSingleFreqVal">420 Hz</b></div>
-                  <div class="peq-dc-bar"><i id="peqSingleFreqFill"></i></div>
+                  <div class="peq-dc-bar"><span class="peq-dc-rail"><i id="peqSingleFreqFill"></i></span><b class="peq-thumb" id="peqSingleFreqThumb"></b></div>
                 </div>
                 <div class="peq-drag-ctl" id="peqSingleQ" data-sp="q" title="Sürükle: Q / Genişlik · Çift tık: 1.5">
                   <div class="peq-dc-hd"><span>Q / WIDTH</span><b id="peqSingleQVal">Q 1.4</b></div>
-                  <div class="peq-dc-bar"><i id="peqSingleQFill"></i></div>
+                  <div class="peq-dc-bar"><span class="peq-dc-rail"><i id="peqSingleQFill"></i></span><b class="peq-thumb" id="peqSingleQThumb"></b></div>
                 </div>
                 <div class="peq-drag-ctl" id="peqSingleGain" data-sp="g" title="Sürükle: Kazanç (dB) · Çift tık: 0 dB">
                   <div class="peq-dc-hd"><span>GAIN</span><b id="peqSingleGainVal">0.0 dB</b></div>
-                  <div class="peq-dc-bar peq-dc-bi"><s class="peq-dc-mid"></s><i id="peqSingleGainFill"></i></div>
+                  <div class="peq-dc-bar peq-dc-bi"><span class="peq-dc-rail"><s class="peq-dc-mid"></s><i id="peqSingleGainFill"></i></span><b class="peq-thumb" id="peqSingleGainThumb"></b></div>
                 </div>
               </div>
             </div>
@@ -925,7 +925,6 @@
       </div>
     </div>
     <div class="mm-foot">
-      <button class="mm-btn pafl" id="mPafl" title="Main LR PAFL Dinleme">PAFL</button>
       <button class="mm-btn sof" id="sendsFdr" title="Sends on Fader">SOF</button>
     </div>
   </aside>
@@ -954,6 +953,7 @@
       </div>
     </div>
     <div class="mread" id="mRead">0.0 dB · LR</div>
+    <button class="pafl mf-pafl" id="mPafl" title="Aktif Çıkış PAFL Dinleme">PAFL</button>
     <div class="mf-ph-foot">
       <button class="mm-btn pafl" id="mPaflPh" title="Main LR PAFL Dinleme">PAFL</button>
       <button class="mm-btn sof" id="sendsFdrPh" title="Sends on Fader">SOF</button>

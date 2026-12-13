@@ -1538,6 +1538,7 @@ NG.MixerBridge = {
         addCmd(drv.cmdHpfOn && drv.cmdHpfOn(i, !!c.lc));
         addCmd(drv.cmdHpfFreq && drv.cmdHpfFreq(i, c.lcFreq || 100));
         if (drv.cmdAutomixGroup) addCmd(drv.cmdAutomixGroup(i, c.amix || ''));
+        if (drv.cmdAutomixWeight && typeof c.amixW === 'number') addCmd(drv.cmdAutomixWeight(i, c.amixW));
         if (drv.cmdChMuteGroupMask && Array.isArray(c.mg)) addCmd(drv.cmdChMuteGroupMask(i, c.mg));
         if (c.gate) addCmd(drv.cmdGate && drv.cmdGate(i, c.gate));
         if (c.comp) addCmd(drv.cmdComp && drv.cmdComp('ch', i, c.comp));
@@ -1628,6 +1629,14 @@ NG.MixerBridge = {
     }
     if (Array.isArray(G.mgMute) && drv.cmdMuteGroup) {
       G.mgMute.forEach((m, mi) => addCmd(drv.cmdMuteGroup(mi, !!m)));
+    }
+    if (S.automix && drv.cmdAutomixEnable) {
+      if (activeFam === 'qu24') {
+        addCmd(drv.cmdAutomixEnable(!!S.automix.xOn));
+      } else {
+        addCmd(drv.cmdAutomixEnable('X', !!S.automix.xOn));
+        addCmd(drv.cmdAutomixEnable('Y', !!S.automix.yOn));
+      }
     }
 
     // Kontrollü aralıklarla (paket boğmadan) gönderim

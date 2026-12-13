@@ -161,11 +161,12 @@ const x32Driver = {
   keepAliveCmd: () => ({ address: '/xremote', args: [] }),
 
   meterSubscribeCmds() {
-    // X32: /meters/0 (giriş+bus+LR), /meters/1 (gate/comp GR), /meters/14 (100-bant RTA)
+    // X32: /meters/0 (giriş+bus+LR), /meters/1 (gate/comp GR), /meters/2 (bus+LR), /meters/15 (100-bant RTA)
     return [
       { address: '/meters', args: ['/meters/0', 0] },
       { address: '/meters', args: ['/meters/1', 0] },
-      { address: '/meters', args: ['/meters/14', 0] }
+      { address: '/meters', args: ['/meters/2', 0] },
+      { address: '/meters', args: ['/meters/15', 0] }
     ];
   },
 
@@ -534,15 +535,22 @@ const x32Driver = {
     }
     for (let i = 1; i <= 6; i++) wave1.push(`/config/mute/${i}`);
 
-    const wave2 = ['/main/st/eq/on', '/main/st/dyn/on'];
+    const wave2 = ['/main/st/eq/on', '/main/st/dyn/on', '/config/amixenable/X', '/config/amixenable/Y'];
     for (let i = 0; i < 32; i++) {
       const p = chPath(i);
       const ha = String(i).padStart(3, '0');
       wave2.push(`/headamp/${ha}/gain`, `/headamp/${ha}/phantom`, `${p}/preamp/invert`, `${p}/preamp/hpon`, `${p}/preamp/hpf`, `${p}/eq/on`, `${p}/gate/on`, `${p}/dyn/on`);
+      if (i < 8) wave2.push(`${p}/automix/group`, `${p}/automix/weight`);
       for (let b = 1; b <= 4; b++) wave2.push(`${p}/eq/${b}/type`, `${p}/eq/${b}/f`, `${p}/eq/${b}/g`, `${p}/eq/${b}/q`);
     }
     for (let i = 0; i < 4; i++) {
       wave2.push(`/fx/${i + 1}/type`, `${fxRetPath(i)}/mix/fader`, `${fxRetPath(i)}/mix/on`);
+    }
+    for (let ch = 1; ch <= 31; ch += 2) {
+      wave2.push(`/config/chlink/${ch}-${ch + 1}`);
+    }
+    for (let b = 1; b <= 15; b += 2) {
+      wave2.push(`/config/buslink/${b}-${b + 1}`);
     }
     return { wave1, wave2 };
   },
@@ -602,13 +610,28 @@ const x32Driver = {
       return true;
     }
 
-    if (address === '/meters/14') {
-      // X32 100-bant RTA
+    if (address === '/meters/2') {
+      // X32 /meters/2: 0..15=MixBus 1-16, 16..21=Matrix 1-6, 22..23=Main LR
+      for (let i = 0; i < 16 && i < count; i++) {
+        if (i < meters.bus.length) meters.bus[i] = linToDb(dv.getFloat32(4 + i * 4, true));
+      }
+      if (count >= 24) {
+        meters.lr[0] = linToDb(dv.getFloat32(4 + 22 * 4, true));
+        meters.lr[1] = linToDb(dv.getFloat32(4 + 23 * 4, true));
+      }
+      meters.live = true;
+      meters.lastMeterTs = performance.now();
+      return true;
+    }
+
+    if (address === '/meters/15' || (address.startsWith('/meters/') && count >= 100)) {
+      // X32 100-bant RTA (/meters/15)
       const n = Math.min(100, count);
       for (let i = 0; i < n; i++) {
         meters.rta[i] = linToDb(dv.getFloat32(4 + i * 4, true));
       }
       meters.live = true;
+      meters.lastMeterTs = performance.now();
       return true;
     }
     return false;
@@ -685,6 +708,34 @@ const x32Driver = {
       return true;
     }
 
+    // Channel Stereo Link (/config/chlink/1-2 .. 31-32)
+    const clM = addr.match(/^\/config\/chlink\/(\d+)-(\d+)$/);
+    if (clM) {
+      const a = +clM[1] - 1, b = +clM[2] - 1;
+      if (S.ch[a]) S.ch[a].link = !!val;
+      if (S.ch[b]) S.ch[b].link = !!val;
+      return true;
+    }
+
+    // Bus Stereo Link (/config/buslink/1-2 .. 15-16)
+    const blM = addr.match(/^\/config\/buslink\/(\d+)-(\d+)$/);
+    if (blM) {
+      const pIdx = Math.floor((+blM[1] - 1) / 2);
+      if (!Array.isArray(G.busLink)) G.busLink = Array(8).fill(false);
+      while (G.busLink.length <= pIdx) G.busLink.push(false);
+      G.busLink[pIdx] = !!val;
+      return true;
+    }
+
+    // Automix X / Y Global Enable (/config/amixenable/X|Y)
+    if (addr === '/config/amixenable/X' || addr === '/config/amixenable/Y') {
+      if (!S.automix) S.automix = { xOn: true, yOn: true, on: true, bank: 0 };
+      if (addr.endsWith('/X')) S.automix.xOn = !!val;
+      else S.automix.yOn = !!val;
+      S.automix.on = !!(S.automix.xOn || S.automix.yOn);
+      return true;
+    }
+
     // Headamps (/headamp/000..031)
     const haM = addr.match(/^\/headamp\/(\d{3})\/(gain|phantom)$/);
     if (haM) {
@@ -751,6 +802,17 @@ const x32Driver = {
         const mask = val | 0;
         for (let k = 0; k < c.mg.length; k++) c.mg[k] = (mask & (1 << k)) ? 1 : 0;
         return true;
+      }
+      if (!isAux && idx < 8) {
+        if (sub === 'automix/group') {
+          const gv = val | 0;
+          c.amix = gv === 1 ? 'X' : (gv === 2 ? 'Y' : '');
+          return true;
+        }
+        if (sub === 'automix/weight') {
+          c.amixW = conv.floatToAmixWeight(val);
+          return true;
+        }
       }
       if (sub === 'eq/on') { c.eq.on = !!val; return true; }
       const eqm = sub.match(/^eq\/([1-4])\/(type|f|g|q)$/);

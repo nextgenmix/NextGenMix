@@ -249,7 +249,23 @@ NG.S = {
     { id: 3, code: 'FX 4', xrTypeId: 32, name: 'DUAL GEQ 31',  sub: '31-BAND A/B',  color: '#ff9f1c', kind: 'geq',    dual: true,  active: true,  mute: false, main: 0,   p1: 0,  p2: 12000,p3: 100,damp: 0,  lc: 20,  width: 100, mode: 'INSERT', preset: 'MONITOR CUT', insertA: 'bus:0', insertB: 'bus:1', geqSide: 'A', geqLink: false, geqRta: true }
   ],
   clip: null, mixer: 'xr18', safeMute: false,
-  automix: { xOn: true, yOn: true, on: true, bank: 0 },
+  automix: {
+    xOn: true, yOn: true, on: true, bank: 0,
+    pro: {
+      followFader: false,
+      followThr: -30,
+      muteAutoOut: false,
+      chairmanOn: false,
+      chairmanChs: [0],
+      chairmanDropDb: -6,
+      savedWeights: null,
+      profiles: [
+        { name: 'KÜRSÜ', data: null },
+        { name: 'PANEL', data: null },
+        { name: 'SORU-CEVAP', data: null }
+      ]
+    }
+  },
   ch: [
     NG.mkCh(0, { name: 'KÜRSÜ 1', icon: '🎤', color: '#1ec8ff', db: 0, mg: [1, 0, 0, 0], v48: true, gain: 24, amix: 'X', amixW: 2, gate: { on: true, mode: 'GATE', thr: -42, range: 24, att: 10, hold: 140, rel: 420, keyOn: true, keyFreq: 180, fltType: 'HPF', keySrc: 'SELF' }, comp: { on: true, thr: -18, ratio: 3, makeup: 3.6, att: 30, rel: 160, hold: 181, mix: 100, knee: 'HARD', mode: 'COMP', scOn: 1, scType: 'HPF', scFreq: 447, det: 'RMS', env: 'LIN', type: 'DLV-DYN', key: 'SELF' }, dca: [1, 0, 0, 0] }),
     NG.mkCh(1, { name: 'TELSİZ 1', icon: '🎤', color: '#2ee673', db: -2.5, gain: 26, amix: 'X', amixW: 0 }),
@@ -307,6 +323,50 @@ NG.S = {
 NG.saveCustomLayers = function() {
   try {
     localStorage.setItem('ngmix_custom_layers_v1', JSON.stringify(NG.S.custom));
+  } catch (_) {}
+};
+
+// Kayıtlı PRO AMM tercihlerini ve 3 hızlı profili yükle / sakla (chairmanOn açılışta her zaman güvenli false başlar)
+(function loadSavedAutomixPro() {
+  try {
+    const raw = localStorage.getItem('ngmix_amix_pro_v1');
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    const pro = NG.S.automix && NG.S.automix.pro;
+    if (!pro || !saved || typeof saved !== 'object') return;
+    if (typeof saved.followFader === 'boolean') pro.followFader = saved.followFader;
+    if (typeof saved.followThr === 'number' && [-20, -30, -40].includes(saved.followThr)) pro.followThr = saved.followThr;
+    if (typeof saved.muteAutoOut === 'boolean') pro.muteAutoOut = saved.muteAutoOut;
+    if (Array.isArray(saved.chairmanChs)) {
+      pro.chairmanChs = saved.chairmanChs.filter(n => Number.isInteger(n) && n >= 0 && n < 16).slice(0, 2);
+      if (!pro.chairmanChs.length) pro.chairmanChs = [0];
+    }
+    if (saved.chairmanDropDb === -6 || saved.chairmanDropDb === -12) pro.chairmanDropDb = saved.chairmanDropDb;
+    if (Array.isArray(saved.profiles) && saved.profiles.length === 3) {
+      const defNames = ['KÜRSÜ', 'PANEL', 'SORU-CEVAP'];
+      pro.profiles = saved.profiles.map((p, i) => ({
+        name: (p && typeof p.name === 'string' && p.name.trim()) ? p.name.trim() : defNames[i],
+        data: (p && p.data && Array.isArray(p.data.channels)) ? p.data : null
+      }));
+    }
+    pro.chairmanOn = false;
+    pro.savedWeights = null;
+  } catch (_) {}
+})();
+
+NG.saveAutomixPro = function() {
+  try {
+    const pro = NG.S.automix && NG.S.automix.pro;
+    if (!pro) return;
+    const payload = {
+      followFader: !!pro.followFader,
+      followThr: pro.followThr,
+      muteAutoOut: !!pro.muteAutoOut,
+      chairmanChs: Array.isArray(pro.chairmanChs) ? pro.chairmanChs.slice(0, 2) : [0],
+      chairmanDropDb: pro.chairmanDropDb === -12 ? -12 : -6,
+      profiles: Array.isArray(pro.profiles) ? pro.profiles : []
+    };
+    localStorage.setItem('ngmix_amix_pro_v1', JSON.stringify(payload));
   } catch (_) {}
 };
 
@@ -407,6 +467,25 @@ NG.isSofTarget = function(mt) {
   return /^(bus|fx)\d+$/.test(mt || '');
 };
 
+NG.getLinkedChannelPartner = function(chIdx) {
+  const caps = NG.getMixerCaps();
+  if (typeof chIdx !== 'number' || chIdx < 0 || chIdx >= caps.monoCh) return -1;
+  const c = NG.S && NG.S.ch && NG.S.ch[chIdx];
+  if (!c || !c.link) return -1;
+  const partnerIdx = (chIdx % 2 === 0) ? (chIdx + 1) : (chIdx - 1);
+  return (partnerIdx >= 0 && partnerIdx < caps.monoCh && NG.S.ch[partnerIdx]) ? partnerIdx : -1;
+};
+
+NG.getLinkedBusPartner = function(busIdx) {
+  const caps = NG.getMixerCaps();
+  if (typeof busIdx !== 'number' || busIdx < 0 || busIdx >= caps.buses) return -1;
+  if (NG.S && NG.S.mixer === 'qu24' && busIdx >= 4) return -1;
+  const pairIdx = Math.floor(busIdx / 2);
+  if (!NG.G || !Array.isArray(NG.G.busLink) || !NG.G.busLink[pairIdx]) return -1;
+  const partnerIdx = (busIdx % 2 === 0) ? (busIdx + 1) : (busIdx - 1);
+  return (partnerIdx >= 0 && partnerIdx < caps.buses) ? partnerIdx : -1;
+};
+
 NG.getFaderMeta = function(id) {
   const bridge = NG.MixerBridge;
   if (id === 'blank') {
@@ -465,26 +544,48 @@ NG.getFaderMeta = function(id) {
           const s = getSendRef();
           if (s.num <= 6 && s.ref.tap === 'SUBGRP') return;
           s.ref.db = v;
-          if (s.num <= 6 && Array.isArray(NG.G.busLink) && NG.G.busLink[Math.floor((s.num - 1) / 2)]) {
-            const pairIdx = ((s.num - 1) % 2 === 0) ? s.num : (s.num - 2);
-            c.sends.bus[pairIdx].db = v;
-            if (bridge) bridge.setSendLevel(idx, pairIdx + 1, v);
+          const pairBus = NG.G.mTarget.startsWith('bus') ? NG.getLinkedBusPartner(s.num - 1) : -1;
+          if (pairBus >= 0 && c.sends.bus[pairBus]) {
+            c.sends.bus[pairBus].db = v;
+            if (bridge) bridge.setSendLevel(idx, pairBus + 1, v);
           }
           if (bridge) bridge.setSendLevel(idx, s.num, v);
           return;
         }
+        const prevDb = c.db;
         c.db = v;
         if (bridge) bridge.setStripFader('ch', idx, v);
+        if (typeof NG.onAutomixChannelEvent === 'function') NG.onAutomixChannelEvent('fader', idx);
+        const partnerIdx = NG.getLinkedChannelPartner(idx);
+        if (partnerIdx >= 0 && NG.S.ch[partnerIdx]) {
+          const partner = NG.S.ch[partnerIdx];
+          const delta = v - prevDb;
+          partner.db = NG.clamp(Math.round((partner.db + delta) * 10) / 10, -100, 10);
+          if (bridge) bridge.setStripFader('ch', partnerIdx, partner.db);
+          if (typeof NG.onAutomixChannelEvent === 'function') NG.onAutomixChannelEvent('fader', partnerIdx);
+        }
       },
       getMute: () => c.mute,
       toggleMute: () => {
         c.mute = !c.mute;
         if (bridge) bridge.setStripMute('ch', idx, c.mute);
+        if (typeof NG.onAutomixChannelEvent === 'function') NG.onAutomixChannelEvent('mute', idx);
+        const partnerIdx = NG.getLinkedChannelPartner(idx);
+        if (partnerIdx >= 0 && NG.S.ch[partnerIdx]) {
+          NG.S.ch[partnerIdx].mute = c.mute;
+          if (bridge) bridge.setStripMute('ch', partnerIdx, c.mute);
+          if (typeof NG.onAutomixChannelEvent === 'function') NG.onAutomixChannelEvent('mute', partnerIdx);
+        }
       },
       getPafl: () => c.pafl,
       togglePafl: () => {
         c.pafl = !c.pafl;
         if (bridge && bridge.setSolo) bridge.setSolo('ch', idx, c.pafl);
+        const partnerIdx = NG.getLinkedChannelPartner(idx);
+        if (partnerIdx >= 0 && NG.S.ch[partnerIdx]) {
+          NG.S.ch[partnerIdx].pafl = c.pafl;
+          if (bridge && bridge.setSolo) bridge.setSolo('ch', partnerIdx, c.pafl);
+        }
       }
     };
   }
@@ -495,18 +596,35 @@ NG.getFaderMeta = function(id) {
       id, kind: 'bus', busIdx: idx, code: NG.getBusCode(idx), name: bName, icon: (bo && bo.icon) || '', color: (bo && bo.color) || '#ff9f1c',
       getDb: () => NG.G.busDb[idx],
       setDb: v => {
+        const prevDb = NG.G.busDb[idx];
         NG.G.busDb[idx] = v;
         if (bridge) bridge.setStripFader('bus', idx, v);
+        const partnerBus = NG.getLinkedBusPartner(idx);
+        if (partnerBus >= 0) {
+          const delta = v - prevDb;
+          NG.G.busDb[partnerBus] = NG.clamp(Math.round((NG.G.busDb[partnerBus] + delta) * 10) / 10, -100, 10);
+          if (bridge) bridge.setStripFader('bus', partnerBus, NG.G.busDb[partnerBus]);
+        }
       },
       getMute: () => NG.G.busMute[idx],
       toggleMute: () => {
         NG.G.busMute[idx] = !NG.G.busMute[idx];
         if (bridge) bridge.setStripMute('bus', idx, NG.G.busMute[idx]);
+        const partnerBus = NG.getLinkedBusPartner(idx);
+        if (partnerBus >= 0) {
+          NG.G.busMute[partnerBus] = NG.G.busMute[idx];
+          if (bridge) bridge.setStripMute('bus', partnerBus, NG.G.busMute[partnerBus]);
+        }
       },
       getPafl: () => NG.G.busPafl[idx],
       togglePafl: () => {
         NG.G.busPafl[idx] = !NG.G.busPafl[idx];
         if (bridge && bridge.setSolo) bridge.setSolo('bus', idx, NG.G.busPafl[idx]);
+        const partnerBus = NG.getLinkedBusPartner(idx);
+        if (partnerBus >= 0) {
+          NG.G.busPafl[partnerBus] = NG.G.busPafl[idx];
+          if (bridge && bridge.setSolo) bridge.setSolo('bus', partnerBus, NG.G.busPafl[partnerBus]);
+        }
       }
     };
   }
@@ -614,6 +732,7 @@ NG.getFaderMeta = function(id) {
       toggleMute: () => {
         NG.G.mgMute[idx] = !NG.G.mgMute[idx];
         if (bridge) bridge.setMuteGroup(idx, NG.G.mgMute[idx]);
+        if (typeof NG.onAutomixChannelEvent === 'function') NG.onAutomixChannelEvent('mg', idx);
       },
       getPafl: () => false,
       togglePafl: () => {}

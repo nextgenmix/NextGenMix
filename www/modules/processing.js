@@ -25,6 +25,123 @@ function getSelTarget() {
   return S.selTarget || { kind: 'ch', idx: S.sel };
 }
 
+function getLinkedPartnerTarget(tgt) {
+  const t = tgt || getSelTarget();
+  if (!t) return null;
+  if (t.kind === 'ch' && typeof NG.getLinkedChannelPartner === 'function') {
+    const pi = NG.getLinkedChannelPartner(t.idx);
+    return (pi >= 0 && S.ch[pi]) ? { kind: 'ch', idx: pi, obj: S.ch[pi] } : null;
+  }
+  if (t.kind === 'bus' && typeof NG.getLinkedBusPartner === 'function') {
+    const pi = NG.getLinkedBusPartner(t.idx);
+    return (pi >= 0 && S.buses && S.buses[pi]) ? { kind: 'bus', idx: pi, obj: S.buses[pi] } : null;
+  }
+  return null;
+}
+
+const LINKABLE_DSP_TOP = new Set(['gain', 'trim', 'v48', 'pad', 'phase', 'lc', 'lcFreq', 'insOn', 'insSlot']);
+function isLinkableDspPath(path) {
+  if (!path || path === 'pan') return false;
+  if (LINKABLE_DSP_TOP.has(path)) return true;
+  return path.startsWith('eq.') || path.startsWith('gate.') || path.startsWith('comp.');
+}
+
+function mirrorControlToPartner(tgt, path, val) {
+  if (!isLinkableDspPath(path)) return;
+  const p = getLinkedPartnerTarget(tgt);
+  if (!p || !p.obj) return;
+  const parts = path.split('.');
+  let o = p.obj;
+  for (let i = 0; i < parts.length - 1; i++) {
+    if (!o[parts[i]]) return;
+    o = o[parts[i]];
+  }
+  o[parts[parts.length - 1]] = val;
+  if (NG.MixerBridge) NG.MixerBridge.syncControlPath(p.idx, path, val, p.kind);
+}
+
+function mirrorEqBandToPartner(tgt, bandIdx, patch, flush = false) {
+  const p = getLinkedPartnerTarget(tgt);
+  if (!p || !p.obj || !p.obj.eq || !p.obj.eq.bands || !p.obj.eq.bands[bandIdx]) return;
+  const srcB = cur() && cur().eq && cur().eq.bands[bandIdx];
+  const dstB = p.obj.eq.bands[bandIdx];
+  if (srcB) dstB.on = srcB.on;
+  if (patch.f !== undefined) dstB.f = patch.f;
+  if (patch.g !== undefined) dstB.g = patch.g;
+  if (patch.q !== undefined) dstB.q = patch.q;
+  if (patch.shape !== undefined) dstB.shape = patch.shape;
+  if (NG.MixerBridge) NG.MixerBridge.setEqBand(p.idx, bandIdx, patch, flush, p.kind);
+}
+
+function mirrorHpfToPartner(tgt, lcOn, lcFreq) {
+  const p = getLinkedPartnerTarget(tgt);
+  if (!p || p.kind !== 'ch' || !p.obj) return;
+  if (lcOn !== undefined) {
+    p.obj.lc = !!lcOn;
+    if (NG.MixerBridge) NG.MixerBridge.setHpfOn(p.idx, p.obj.lc);
+  }
+  if (lcFreq !== undefined) {
+    p.obj.lcFreq = lcFreq;
+    if (NG.MixerBridge) NG.MixerBridge.setHpfFreq(p.idx, lcFreq);
+  }
+}
+
+function mirrorInsertToPartner(tgt, on, slot) {
+  const p = getLinkedPartnerTarget(tgt);
+  if (!p || !p.obj) return;
+  p.obj.insOn = !!on;
+  p.obj.insSlot = slot;
+  if (NG.MixerBridge) NG.MixerBridge.setChannelInsert(p.idx, !!on, slot, p.kind);
+}
+
+function mirrorBlockToPartner(tgt, block) {
+  const p = getLinkedPartnerTarget(tgt);
+  const src = cur();
+  if (!p || !p.obj || !src) return;
+  if (block === 'eq' && src.eq) {
+    p.obj.eq = JSON.parse(JSON.stringify(src.eq));
+    if (NG.MixerBridge) {
+      NG.MixerBridge.setEqOn(p.idx, p.obj.eq.on, p.kind);
+      p.obj.eq.bands.forEach((b, k) => NG.MixerBridge.setEqBand(p.idx, k, { shape: b.shape || 'bell', f: b.f, g: b.g, q: b.q }, true, p.kind));
+    }
+  } else if (block === 'gate' && p.kind === 'ch' && src.gate) {
+    p.obj.gate = JSON.parse(JSON.stringify(src.gate));
+    if (NG.MixerBridge) NG.MixerBridge.setGate(p.idx, p.obj.gate, true);
+  } else if (block === 'comp' && src.comp) {
+    p.obj.comp = JSON.parse(JSON.stringify(src.comp));
+    if (NG.MixerBridge) NG.MixerBridge.setComp(p.idx, p.obj.comp, true, p.kind);
+  }
+}
+
+function syncLinkedBusPair(pairIdx) {
+  const oddK = pairIdx * 2, evenK = oddK + 1;
+  S.ch.forEach(ch => {
+    if (ch.sends && ch.sends.bus && ch.sends.bus[oddK] && ch.sends.bus[evenK]) {
+      ch.sends.bus[evenK].db = ch.sends.bus[oddK].db;
+      ch.sends.bus[evenK].on = ch.sends.bus[oddK].on;
+      ch.sends.bus[evenK].tap = ch.sends.bus[oddK].tap;
+    }
+  });
+  if (evenK < G.busDb.length) G.busDb[evenK] = G.busDb[oddK];
+  if (evenK < G.busMute.length) G.busMute[evenK] = G.busMute[oddK];
+  if (S.buses && S.buses[oddK] && S.buses[evenK]) {
+    S.buses[evenK].eq = JSON.parse(JSON.stringify(S.buses[oddK].eq));
+    S.buses[evenK].comp = JSON.parse(JSON.stringify(S.buses[oddK].comp));
+    S.buses[evenK].insOn = S.buses[oddK].insOn;
+    S.buses[evenK].insSlot = S.buses[oddK].insSlot;
+  }
+  const br = NG.MixerBridge;
+  if (br) {
+    br.setStripFader('bus', evenK, G.busDb[evenK]);
+    br.setStripMute('bus', evenK, G.busMute[evenK]);
+    if (S.buses && S.buses[evenK]) {
+      br.setEqOn(evenK, S.buses[evenK].eq.on, 'bus');
+      S.buses[evenK].eq.bands.forEach((b, k) => br.setEqBand(evenK, k, { shape: b.shape || 'bell', f: b.f, g: b.g, q: b.q }, true, 'bus'));
+      br.setComp(evenK, S.buses[evenK].comp, true, 'bus');
+    }
+  }
+}
+
 function isSofTarget(mt) {
   return /^(bus|fx)\d+$/.test(mt || '');
 }
@@ -470,6 +587,7 @@ NG.buildStrips = function() {
         e.stopPropagation();
         meta.togglePafl();
         renderStrips();
+        renderMaster();
       };
     }
     if (meta.kind === 'ch') {
@@ -856,19 +974,38 @@ function buildStatic() {
   rebuildMixRail();
   const mPaflBtn = $('#mPafl');
   const mPaflPhBtn = $('#mPaflPh');
-  const toggleMainPafl = e => {
+  const toggleMasterPafl = e => {
     if (e) e.stopPropagation();
-    G.mpafl = !G.mpafl;
-    if (NG.MixerBridge && NG.MixerBridge.setSolo) NG.MixerBridge.setSolo('main', 0, G.mpafl);
+    const p = parseMasterTarget(G.mTarget);
+    const idx = p.idx || 0;
+    if (p.type === 'bus') {
+      G.busPafl[idx] = !G.busPafl[idx];
+      if (NG.MixerBridge && NG.MixerBridge.setSolo) NG.MixerBridge.setSolo('bus', idx, G.busPafl[idx]);
+      const partnerBus = typeof NG.getLinkedBusPartner === 'function' ? NG.getLinkedBusPartner(idx) : -1;
+      if (partnerBus >= 0) {
+        G.busPafl[partnerBus] = G.busPafl[idx];
+        if (NG.MixerBridge && NG.MixerBridge.setSolo) NG.MixerBridge.setSolo('bus', partnerBus, G.busPafl[partnerBus]);
+      }
+    } else if (p.type === 'fxret') {
+      G.fxPafl[idx] = !G.fxPafl[idx];
+      if (NG.MixerBridge && NG.MixerBridge.setSolo) NG.MixerBridge.setSolo('fx', idx, G.fxPafl[idx]);
+    } else if (p.type === 'fx') {
+      if (!Array.isArray(G.fxSendPafl)) G.fxSendPafl = [false, false, false, false];
+      G.fxSendPafl[idx] = !G.fxSendPafl[idx];
+      if (NG.MixerBridge && NG.MixerBridge.setSolo) NG.MixerBridge.setSolo('fxsend', idx, G.fxSendPafl[idx]);
+    } else {
+      G.mpafl = !G.mpafl;
+      if (NG.MixerBridge && NG.MixerBridge.setSolo) NG.MixerBridge.setSolo('main', 0, G.mpafl);
+    }
     renderMaster();
     renderStrips();
   };
-  if (mPaflBtn) mPaflBtn.onclick = toggleMainPafl;
-  if (mPaflPhBtn) mPaflPhBtn.onclick = toggleMainPafl;
+  if (mPaflBtn) mPaflBtn.onclick = toggleMasterPafl;
+  if (mPaflPhBtn) mPaflPhBtn.onclick = toggleMasterPafl;
   const masterPanel = $('#master');
   if (masterPanel) {
     masterPanel.addEventListener('click', e => {
-      if (e.target.closest('#mMute,#mTrack,.mf-ph-foot')) return;
+      if (e.target.closest('#mMute,#mTrack,#mPafl,.mf-ph-foot')) return;
       openActiveMasterDsp();
     });
   }
@@ -893,14 +1030,7 @@ function buildStatic() {
       if (!Array.isArray(G.busLink)) G.busLink = [false, false, false];
       const pairIdx = Math.floor(t.idx / 2);
       G.busLink[pairIdx] = !G.busLink[pairIdx];
-      if (G.busLink[pairIdx]) {
-        const oddK = pairIdx * 2, evenK = oddK + 1;
-        S.ch.forEach(ch => {
-          ch.sends.bus[evenK].db = ch.sends.bus[oddK].db;
-          ch.sends.bus[evenK].on = ch.sends.bus[oddK].on;
-          ch.sends.bus[evenK].tap = ch.sends.bus[oddK].tap;
-        });
-      }
+      if (G.busLink[pairIdx]) syncLinkedBusPair(pairIdx);
       if (NG.MixerBridge) NG.MixerBridge.setBusLink(pairIdx, G.busLink[pairIdx]);
       NG.renderAll();
     };
@@ -935,8 +1065,15 @@ function buildStatic() {
       G.fxDb[p.idx] = v;
       if (br) br.setStripFader('fx', p.idx, v);
     } else {
+      const prevDb = G.busDb[p.idx];
       G.busDb[p.idx] = v;
       if (br) br.setStripFader('bus', p.idx, v);
+      const partnerBus = typeof NG.getLinkedBusPartner === 'function' ? NG.getLinkedBusPartner(p.idx) : -1;
+      if (partnerBus >= 0) {
+        const delta = v - prevDb;
+        G.busDb[partnerBus] = clamp(Math.round((G.busDb[partnerBus] + delta) * 10) / 10, -100, 10);
+        if (br) br.setStripFader('bus', partnerBus, G.busDb[partnerBus]);
+      }
     }
   };
 
@@ -971,6 +1108,11 @@ function buildStatic() {
     } else {
       G.busMute[p.idx] = !G.busMute[p.idx];
       if (br) br.setStripMute('bus', p.idx, G.busMute[p.idx]);
+      const partnerBus = typeof NG.getLinkedBusPartner === 'function' ? NG.getLinkedBusPartner(p.idx) : -1;
+      if (partnerBus >= 0) {
+        G.busMute[partnerBus] = G.busMute[p.idx];
+        if (br) br.setStripMute('bus', partnerBus, G.busMute[partnerBus]);
+      }
     }
     renderMaster(); renderStrips();
   };
@@ -1067,9 +1209,9 @@ function buildStatic() {
     NG.renderAll();
   };
   const insSlotsEl = $('#insSlots');
-  if (insSlotsEl) { insSlotsEl.innerHTML = ''; INSERT_FX.forEach((n, k) => { const b = document.createElement('button'); b.className = 'chipb'; b.innerHTML = `FX ${k + 1}<small>${n}</small>`; b.onclick = () => { const t = getSelTarget(); cur().insSlot = k; cur().insOn = true; if (NG.MixerBridge) NG.MixerBridge.setChannelInsert(t.idx, true, k, t.kind); NG.renderAll(); }; b.dataset.slot = k; insSlotsEl.appendChild(b); }); }
+  if (insSlotsEl) { insSlotsEl.innerHTML = ''; INSERT_FX.forEach((n, k) => { const b = document.createElement('button'); b.className = 'chipb'; b.innerHTML = `FX ${k + 1}<small>${n}</small>`; b.onclick = () => { const t = getSelTarget(); cur().insSlot = k; cur().insOn = true; if (NG.MixerBridge) NG.MixerBridge.setChannelInsert(t.idx, true, k, t.kind); mirrorInsertToPartner(t, true, k); NG.renderAll(); }; b.dataset.slot = k; insSlotsEl.appendChild(b); }); }
   const insClearEl = $('#insClear');
-  if (insClearEl) insClearEl.onclick = () => { const t = getSelTarget(); cur().insSlot = -1; cur().insOn = false; if (NG.MixerBridge) NG.MixerBridge.setChannelInsert(t.idx, false, -1, t.kind); NG.renderAll(); };
+  if (insClearEl) insClearEl.onclick = () => { const t = getSelTarget(); cur().insSlot = -1; cur().insOn = false; if (NG.MixerBridge) NG.MixerBridge.setChannelInsert(t.idx, false, -1, t.kind); mirrorInsertToPartner(t, false, -1); NG.renderAll(); };
 
   const outIns = $('#outInsSlots');
   if (outIns) {
@@ -1086,6 +1228,7 @@ function buildStatic() {
         cur().insSlot = k;
         cur().insOn = true;
         if (NG.MixerBridge) NG.MixerBridge.setChannelInsert(t.idx, true, k, t.kind);
+        mirrorInsertToPartner(t, true, k);
         NG.renderAll();
       };
       outIns.appendChild(b);
@@ -1097,6 +1240,7 @@ function buildStatic() {
     cur().insSlot = -1;
     cur().insOn = false;
     if (NG.MixerBridge) NG.MixerBridge.setChannelInsert(t.idx, false, -1, t.kind);
+    mirrorInsertToPartner(t, false, -1);
     NG.renderAll();
   };
   const outInsJmp = $('#outInsJump');
@@ -1108,7 +1252,7 @@ function buildStatic() {
 
   const gateModesEl = $('#gateModes');
   if (gateModesEl) [['EXP2', 'EXP 2:1'], ['EXP3', 'EXP 3:1'], ['EXP4', 'EXP 4:1'], ['GATE', 'GATE'], ['DUCK', 'DUCKER']].forEach(([v, l]) => {
-    const b = document.createElement('button'); b.textContent = l; b.dataset.m = v; b.onclick = () => { cur().gate.mode = v; if (NG.MixerBridge) NG.MixerBridge.setGate(S.sel, { mode: v }, true); NG.renderAll(); }; gateModesEl.appendChild(b);
+    const b = document.createElement('button'); b.textContent = l; b.dataset.m = v; b.onclick = () => { const t = getSelTarget(); cur().gate.mode = v; if (NG.MixerBridge) NG.MixerBridge.setGate(S.sel, { mode: v }, true); mirrorControlToPartner(t, 'gate.mode', v); NG.renderAll(); }; gateModesEl.appendChild(b);
   });
 
   const rebuildSendsPanel = () => {
@@ -1178,9 +1322,7 @@ function normalizeSendTap(tap, kind) {
   return tap || (kind === 'fx' ? 'POST-FD' : 'PRE-FD');
 }
 function getStereoPartnerIdx(chIdx) {
-  const c = S.ch[chIdx];
-  if (c && c.link && chIdx < 16) return (chIdx % 2 === 0) ? chIdx + 1 : chIdx - 1;
-  return -1;
+  return typeof NG.getLinkedChannelPartner === 'function' ? NG.getLinkedChannelPartner(chIdx) : -1;
 }
 function syncSendPartner(chIdx, kind, k, fields) {
   const pIdx = getStereoPartnerIdx(chIdx);
@@ -1395,18 +1537,9 @@ function initBusLinkPanPop() {
 
     $('.bpp-lnk', card).onclick = () => {
       G.busLink[p.idx] = !G.busLink[p.idx];
-      if (G.busLink[p.idx]) {
-        const oddK = p.idx * 2, evenK = oddK + 1;
-        S.ch.forEach(ch => {
-          if (ch.sends && ch.sends.bus && ch.sends.bus[oddK] && ch.sends.bus[evenK]) {
-            ch.sends.bus[evenK].db = ch.sends.bus[oddK].db;
-            ch.sends.bus[evenK].on = ch.sends.bus[oddK].on;
-            ch.sends.bus[evenK].tap = ch.sends.bus[oddK].tap;
-          }
-        });
-      }
+      if (G.busLink[p.idx]) syncLinkedBusPair(p.idx);
       if (NG.MixerBridge) NG.MixerBridge.setBusLink(p.idx, G.busLink[p.idx]);
-      renderSends();
+      NG.renderAll();
     };
 
     const tr = $('.bpp-track', card);
@@ -1588,6 +1721,7 @@ function openScPickModal(cfg) {
     setP(cfg.path, val);
     if (cfg.path && cfg.path.startsWith('ducker.')) syncQuDuckerGang(cur());
     if (NG.MixerBridge) NG.MixerBridge.syncControlPath(tgt.idx, cfg.path, val, tgt.kind);
+    mirrorControlToPartner(tgt, cfg.path, val);
     const lblEl = document.querySelector(cfg.lbl);
     if (lblEl) {
       const txt = cfg.noSelf ? getDuckerTriggerLabel(val) : (cfg.dynamicKey ? getKeySourceLabel(val) : val);
@@ -1712,6 +1846,7 @@ function wireControls() {
       if (el.dataset.ctl && el.dataset.ctl.startsWith('ducker.')) syncQuDuckerGang(cur());
       const tgt = getSelTarget();
       if (NG.MixerBridge) NG.MixerBridge.syncControlPath(tgt.idx, el.dataset.ctl, val, tgt.kind);
+      mirrorControlToPartner(tgt, el.dataset.ctl, val);
       NG.renderAll();
     };
     el.addEventListener('pointerdown', e => { if (el.classList.contains('pantrack')) e.stopPropagation(); dr = true; el.classList.add('drag'); el.setPointerCapture(e.pointerId); up(e); });
@@ -1738,11 +1873,54 @@ function wireControls() {
       if (p === 'link' && tgt.kind === 'ch' && tgt.idx >= monoCnt) return; // Stereo AUX / ST girişler donanımsal olarak sabit stereo
       const nv = !getP(p);
       setP(p, nv);
+      if (p === 'link' && tgt.kind === 'ch') {
+        const partnerIdx = (tgt.idx % 2 === 0) ? (tgt.idx + 1) : (tgt.idx - 1);
+        const chA = S.ch[tgt.idx];
+        const chB = (partnerIdx >= 0 && partnerIdx < monoCnt) ? S.ch[partnerIdx] : null;
+        if (chA) chA.link = nv;
+        if (chB) chB.link = nv;
+        if (nv && chA && chB) {
+          chB.db = chA.db;
+          chB.mute = chA.mute;
+          chB.gain = chA.gain;
+          chB.trim = chA.trim;
+          chB.v48 = chA.v48;
+          chB.pad = chA.pad;
+          chB.phase = chA.phase;
+          chB.lc = chA.lc;
+          chB.lcFreq = chA.lcFreq;
+          chB.eq = JSON.parse(JSON.stringify(chA.eq));
+          chB.gate = JSON.parse(JSON.stringify(chA.gate));
+          chB.comp = JSON.parse(JSON.stringify(chA.comp));
+          chB.sends = JSON.parse(JSON.stringify(chA.sends));
+          if ((chA.pan || 0) === 0 && (chB.pan || 0) === 0) {
+            const oddIdx = Math.min(tgt.idx, partnerIdx);
+            const evenIdx = Math.max(tgt.idx, partnerIdx);
+            S.ch[oddIdx].pan = -100;
+            S.ch[evenIdx].pan = 100;
+          }
+          if (NG.MixerBridge) {
+            NG.MixerBridge.syncControlPath(tgt.idx, 'link', true, 'ch');
+            NG.MixerBridge.setStripFader('ch', partnerIdx, chB.db);
+            NG.MixerBridge.setStripMute('ch', partnerIdx, chB.mute);
+            NG.MixerBridge.setPhantom(partnerIdx, chB.v48);
+            if (NG.MixerBridge.setUsbTrim) NG.MixerBridge.setUsbTrim(partnerIdx, chB.trim);
+            NG.MixerBridge.pushFullChannel(partnerIdx, chB, { pre: true, pan: true, peq: true, gate: true, comp: true, sends: true });
+            NG.MixerBridge.setPan(tgt.idx, chA.pan);
+            NG.MixerBridge.setPan(partnerIdx, chB.pan);
+          }
+        } else if (NG.MixerBridge) {
+          NG.MixerBridge.syncControlPath(tgt.idx, 'link', false, 'ch');
+        }
+        NG.renderAll();
+        return;
+      }
       if (p === 'pad' && tgt.kind === 'ch' && S.mixer === 'qu24') {
         const chObj = cur();
         if (chObj) {
           const nextG = clamp((Number(chObj.gain) || 0) + (nv ? -20 : 20), nv ? -15 : 5, nv ? 40 : 60);
           chObj.gain = Math.round(nextG);
+          mirrorControlToPartner(tgt, 'gain', chObj.gain);
         }
       }
       if (p === 'lrAssign') {
@@ -1750,6 +1928,7 @@ function wireControls() {
       } else if (NG.MixerBridge) {
         NG.MixerBridge.syncControlPath(tgt.idx, p, nv, tgt.kind);
       }
+      mirrorControlToPartner(tgt, p, nv);
       NG.renderAll();
       return;
     }
@@ -1768,6 +1947,7 @@ function wireControls() {
       else { setP(p, v); }
       if (p && p.startsWith('ducker.')) syncQuDuckerGang(cur());
       if (NG.MixerBridge) NG.MixerBridge.syncControlPath(tgt.idx, p, nextVal, tgt.kind);
+      mirrorControlToPartner(tgt, p, nextVal);
       NG.renderAll();
     }
   });
@@ -2220,10 +2400,20 @@ function renderMaster() {
     const mCompOn = (isMain && S.mainLr && S.mainLr.comp.on) || (isBus && S.buses && S.buses[idx] && S.buses[idx].comp.on);
     mCompWrap.classList.toggle('on', !!mCompOn);
   }
+  const activePafl = isMain ? !!G.mpafl
+    : (isBus ? !!G.busPafl[idx]
+    : (isFxRet ? !!G.fxPafl[idx]
+    : !!(G.fxSendPafl && G.fxSendPafl[idx])));
   const mPaflBtn = $('#mPafl');
-  if (mPaflBtn) mPaflBtn.classList.toggle('on', !!G.mpafl);
+  if (mPaflBtn) {
+    mPaflBtn.classList.toggle('on', activePafl);
+    mPaflBtn.title = `${label} PAFL Dinleme`;
+  }
   const mPaflPhBtn = $('#mPaflPh');
-  if (mPaflPhBtn) mPaflPhBtn.classList.toggle('on', !!G.mpafl);
+  if (mPaflPhBtn) {
+    mPaflPhBtn.classList.toggle('on', activePafl);
+    mPaflPhBtn.title = `${label} PAFL Dinleme`;
+  }
 
   const anyPafl = !!(G.mpafl || S.ch.some(ch => ch.pafl) || G.busPafl.some(Boolean) || G.fxPafl.some(Boolean) || (G.fxSendPafl && G.fxSendPafl.some(Boolean)));
   const srcLbl = $('#mmSrcLbl');
@@ -2897,15 +3087,25 @@ function pasteActiveBlock() {
   const entry = clipByBlock[S.view];
   if (!entry || entry.fromIdx === S.sel) return;
   const blk = CPR_LABELS[S.view] || S.view.toUpperCase();
+  const tgt = getSelTarget();
   if (S.view === 'gate') {
     cur().gate = JSON.parse(JSON.stringify(entry.data));
     if (NG.MixerBridge) NG.MixerBridge.setGate(S.sel, cur().gate, true);
+    mirrorBlockToPartner(tgt, 'gate');
   } else if (S.view === 'peq') {
     cur().eq = JSON.parse(JSON.stringify(entry.data));
-    if (NG.MixerBridge) NG.MixerBridge.pushFullChannel(S.sel, cur(), { peq: true });
+    if (NG.MixerBridge) {
+      if (tgt.kind === 'ch') NG.MixerBridge.pushFullChannel(S.sel, cur(), { peq: true });
+      else {
+        NG.MixerBridge.setEqOn(tgt.idx, cur().eq.on, tgt.kind);
+        cur().eq.bands.forEach((b, k) => NG.MixerBridge.setEqBand(tgt.idx, k, { shape: b.shape || 'bell', f: b.f, g: b.g, q: b.q }, true, tgt.kind));
+      }
+    }
+    mirrorBlockToPartner(tgt, 'eq');
   } else if (S.view === 'comp') {
     cur().comp = JSON.parse(JSON.stringify(entry.data));
-    if (NG.MixerBridge) NG.MixerBridge.setComp(S.sel, cur().comp, true);
+    if (NG.MixerBridge) NG.MixerBridge.setComp(tgt.idx, cur().comp, true, tgt.kind);
+    mirrorBlockToPartner(tgt, 'comp');
   }
   NG.renderAll();
   showCprToast(`✓ ${entry.from} → ${chCode(S.sel)} ${blk} yapıştırıldı`);
@@ -2914,9 +3114,11 @@ function pasteActiveBlock() {
 function resetActiveBlock() {
   if (!isCprAllowedView()) return;
   const blk = CPR_LABELS[S.view] || S.view.toUpperCase();
+  const tgt = getSelTarget();
   if (S.view === 'gate') {
     Object.assign(cur().gate, mkCh(S.sel).gate);
     if (NG.MixerBridge) NG.MixerBridge.setGate(S.sel, cur().gate, true);
+    mirrorBlockToPartner(tgt, 'gate');
   } else if (S.view === 'peq') {
     const defFreqs = [110, 420, 3200, 9500];
     cur().eq.on = true;
@@ -2927,10 +3129,18 @@ function resetActiveBlock() {
       b.g = 0;
       b.q = 1.5;
     });
-    if (NG.MixerBridge) NG.MixerBridge.pushFullChannel(S.sel, cur(), { peq: true });
+    if (NG.MixerBridge) {
+      if (tgt.kind === 'ch') NG.MixerBridge.pushFullChannel(S.sel, cur(), { peq: true });
+      else {
+        NG.MixerBridge.setEqOn(tgt.idx, cur().eq.on, tgt.kind);
+        cur().eq.bands.forEach((b, k) => NG.MixerBridge.setEqBand(tgt.idx, k, { shape: b.shape || 'bell', f: b.f, g: b.g, q: b.q }, true, tgt.kind));
+      }
+    }
+    mirrorBlockToPartner(tgt, 'eq');
   } else if (S.view === 'comp') {
     Object.assign(cur().comp, mkCh(S.sel).comp);
-    if (NG.MixerBridge) NG.MixerBridge.setComp(S.sel, cur().comp, true);
+    if (NG.MixerBridge) NG.MixerBridge.setComp(tgt.idx, cur().comp, true, tgt.kind);
+    mirrorBlockToPartner(tgt, 'comp');
   }
   NG.renderAll();
   showCprToast(`↺ ${chCode(S.sel)} ${blk} sıfırlandı`);
@@ -2987,11 +3197,14 @@ function setView(v) {
   S.view = v;
   closeCprModal();
   const isMixerView = (v === 'mixer');
-  // Başka ekrana geçince PEQ tam ekran / genişletilmiş modunu otomatik kapat
+  // Başka ekrana geçince PEQ / Automix genişletilmiş modlarını otomatik kapat
   const centerEl = $('#center');
   if (v !== 'peq' && centerEl) {
     if (centerEl.classList.contains('nobank')) centerEl.classList.remove('nobank');
     if (centerEl.classList.contains('peq-expanded')) setPeqExpanded(false);
+  }
+  if (v !== 'automix' && centerEl && centerEl.classList.contains('ax-expanded')) {
+    setAxExpanded(false);
   }
   $$('#panel .view').forEach(el => el.classList.toggle('on', !isMixerView && el.id === 'v-' + v));
   $$('#railTop .rb').forEach(b => b.classList.toggle('on', b.dataset.view === v));
@@ -3050,8 +3263,9 @@ NG.setScreen = function(s) {
   if (NG.Access && s !== 'access' && !NG.Access.canScreen(s)) {
     s = 'processing';
   }
-  if (s !== 'processing' && typeof setPeqExpanded === 'function') {
-    setPeqExpanded(false);
+  if (s !== 'processing') {
+    if (typeof setPeqExpanded === 'function') setPeqExpanded(false);
+    if (typeof setAxExpanded === 'function') setAxExpanded(false);
   }
   S.screen = s; app.dataset.screen = s;
   $$('#tabs .tab').forEach(t => t.classList.toggle('on', t.dataset.screen === s));
@@ -3449,6 +3663,7 @@ function applyPeqBandParam(bandIdx, param, tNorm, flush = false) {
       NG.MixerBridge.setHpfOn(tgt.idx, true);
       NG.MixerBridge.setHpfFreq(tgt.idx, f);
     }
+    mirrorHpfToPartner(tgt, true, f);
     updateQuMatrix(); drawPeq();
     return;
   }
@@ -3457,18 +3672,23 @@ function applyPeqBandParam(bandIdx, param, tNorm, flush = false) {
   selBand = bandIdx;
   selParam = param;
   b.on = true;
+  const patch = {};
   if (param === 'f') {
     b.f = Math.round(fromT(t, 20, 20000, true));
+    patch.f = b.f;
   } else if (param === 'q') {
     b.q = Math.round(fromT(t, 0.3, 10, true) * 10) / 10;
+    patch.q = b.q;
     if (S.mixer === 'qu24' && (bandIdx === 0 || bandIdx === cur().eq.bands.length - 1)) {
-      if (b.q <= 0.42) b.shape = bandIdx === 0 ? 'lshelf' : 'hshelf';
-      else if (b.shape === 'lshelf' || b.shape === 'hshelf') b.shape = 'bell';
+      if (b.q <= 0.42) { b.shape = bandIdx === 0 ? 'lshelf' : 'hshelf'; patch.shape = b.shape; }
+      else if (b.shape === 'lshelf' || b.shape === 'hshelf') { b.shape = 'bell'; patch.shape = b.shape; }
     }
   } else {
     b.g = Math.round((-15 + t * 30) * 10) / 10;
+    patch.g = b.g;
   }
-  if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, bandIdx, { [param]: b[param] }, flush, tgt.kind);
+  if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, bandIdx, patch, flush, tgt.kind);
+  mirrorEqBandToPartner(tgt, bandIdx, patch, flush);
   updateQuMatrix(); drawPeq();
 }
 
@@ -3503,6 +3723,7 @@ function bindPeqDragControl(el, getBandIdx, param) {
     if (bIdx >= 0 && cur().eq.bands[bIdx] && NG.MixerBridge) {
       const b = cur().eq.bands[bIdx];
       NG.MixerBridge.setEqBand(tgt.idx, bIdx, { [param]: b[param] }, true, tgt.kind);
+      mirrorEqBandToPartner(tgt, bIdx, { [param]: b[param] }, true);
     }
     NG.renderAll({ skipStrips: true, skipMaster: true });
   };
@@ -3516,15 +3737,18 @@ function bindPeqDragControl(el, getBandIdx, param) {
       if (param === 'f' && curPeqHasHpf) {
         cur().lcFreq = 100;
         if (NG.MixerBridge && tgt.kind === 'ch') NG.MixerBridge.setHpfFreq(tgt.idx, 100);
+        mirrorHpfToPartner(tgt, undefined, 100);
       }
     } else if (cur().eq.bands[bIdx]) {
       const b = cur().eq.bands[bIdx];
       if (param === 'g') {
         b.g = 0;
         if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, bIdx, { g: 0 }, true, tgt.kind);
+        mirrorEqBandToPartner(tgt, bIdx, { g: 0 }, true);
       } else if (param === 'q') {
         b.q = 1.5;
         if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, bIdx, { q: 1.5 }, true, tgt.kind);
+        mirrorEqBandToPartner(tgt, bIdx, { q: 1.5 }, true);
       }
     }
     updateQuMatrix(); drawPeq();
@@ -3558,9 +3782,9 @@ function buildPeqAllBandCards(n) {
       </div>
       <div class="peq-bc-shapes">${shpHtml}</div>
       <div class="peq-bc-ctls">
-        <div class="peq-bc-ctl" data-bp="f"><div class="peq-bc-row"><span>FRQ</span><b class="v-f">1 kHz</b></div><div class="peq-bc-bar"><i class="f-f"></i></div></div>
-        <div class="peq-bc-ctl" data-bp="q"><div class="peq-bc-row"><span>Q</span><b class="v-q">1.4</b></div><div class="peq-bc-bar"><i class="f-q"></i></div></div>
-        <div class="peq-bc-ctl" data-bp="g"><div class="peq-bc-row"><span>dB</span><b class="v-g">0.0 dB</b></div><div class="peq-bc-bar bi"><s class="peq-dc-mid"></s><i class="f-g"></i></div></div>
+        <div class="peq-bc-ctl" data-bp="f"><div class="peq-bc-row"><span>FRQ</span><b class="v-f">1 kHz</b></div><div class="peq-bc-bar"><span class="peq-bc-rail"><i class="f-f"></i></span><b class="peq-thumb t-f"></b></div></div>
+        <div class="peq-bc-ctl" data-bp="q"><div class="peq-bc-row"><span>Q</span><b class="v-q">1.4</b></div><div class="peq-bc-bar"><span class="peq-bc-rail"><i class="f-q"></i></span><b class="peq-thumb t-q"></b></div></div>
+        <div class="peq-bc-ctl" data-bp="g"><div class="peq-bc-row"><span>dB</span><b class="v-g">0.0 dB</b></div><div class="peq-bc-bar bi"><span class="peq-bc-rail"><s class="peq-dc-mid"></s><i class="f-g"></i></span><b class="peq-thumb t-g"></b></div></div>
       </div>`;
     wrap.appendChild(card);
 
@@ -3578,6 +3802,7 @@ function buildPeqAllBandCards(n) {
       band.g = 0;
       const tgt = getSelTarget();
       if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, b, { g: 0 }, true, tgt.kind);
+      mirrorEqBandToPartner(tgt, b, { g: 0 }, true);
       updateQuMatrix(); drawPeq();
     };
     $$('.peq-bc-shp', card).forEach(btn => {
@@ -3590,6 +3815,7 @@ function buildPeqAllBandCards(n) {
         band.on = true;
         const tgt = getSelTarget();
         if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, b, { shape: band.shape }, true, tgt.kind);
+        mirrorEqBandToPartner(tgt, b, { shape: band.shape }, true);
         updateQuMatrix(); drawPeq();
       };
     });
@@ -3952,6 +4178,7 @@ function buildPeq() {
       b.shape = map[btn.dataset.shape] || 'bell'; b.on = true;
       const tgt = getSelTarget();
       if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, selBand, { shape: b.shape }, true, tgt.kind);
+      mirrorEqBandToPartner(tgt, selBand, { shape: b.shape }, true);
       updateQuMatrix(); drawPeq();
     };
   });
@@ -3976,11 +4203,13 @@ function buildPeq() {
       if (selBand < 0 && curPeqHasHpf) {
         cur().lcFreq = 100;
         if (NG.MixerBridge && tgt.kind === 'ch') NG.MixerBridge.setHpfFreq(tgt.idx, 100);
+        mirrorHpfToPartner(tgt, undefined, 100);
       } else {
         const b = cur().eq.bands[selBand];
         if (!b) return;
         b.g = 0;
         if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, selBand, { g: 0 }, true, tgt.kind);
+        mirrorEqBandToPartner(tgt, selBand, { g: 0 }, true);
       }
       updateQuMatrix(); NG.renderAll({ skipStrips: true, skipMaster: true });
     };
@@ -4002,15 +4231,18 @@ function buildPeq() {
       if (selBand < 0) {
         cur().lcFreq = 100;
         if (NG.MixerBridge && tgt.kind === 'ch') NG.MixerBridge.setHpfFreq(tgt.idx, 100);
+        mirrorHpfToPartner(tgt, undefined, 100);
       } else {
         const b = cur().eq.bands[selBand];
         if (!b) return;
         if (selParam === 'q') {
           b.q = 1.5;
           if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, selBand, { q: 1.5 }, true, tgt.kind);
+          mirrorEqBandToPartner(tgt, selBand, { q: 1.5 }, true);
         } else {
           b.g = 0;
           if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, selBand, { g: 0 }, true, tgt.kind);
+          mirrorEqBandToPartner(tgt, selBand, { g: 0 }, true);
         }
       }
       updateQuMatrix(); NG.renderAll();
@@ -4028,22 +4260,26 @@ function buildPeq() {
         cur().lcFreq = f;
         cur().lc = true;
         if (NG.MixerBridge && tgt.kind === 'ch') { NG.MixerBridge.setHpfOn(tgt.idx, true); NG.MixerBridge.setHpfFreq(tgt.idx, f); }
+        mirrorHpfToPartner(tgt, true, f);
         updateQuMatrix(); drawPeq();
         return;
       }
       const b = cur().eq.bands[selBand];
       if (!b) return;
-      if (selParam === 'f') b.f = Math.round(fromT(t, 20, 20000, true));
+      const patch = {};
+      if (selParam === 'f') { b.f = Math.round(fromT(t, 20, 20000, true)); patch.f = b.f; }
       else if (selParam === 'q') {
         b.q = Math.round(fromT(t, 0.3, 10, true) * 10) / 10;
+        patch.q = b.q;
         // Qu-24 gerçek davranışı: LF veya HF genişliği en sona alınınca otomatik SHELF olur
         if (S.mixer === 'qu24' && (selBand === 0 || selBand === cur().eq.bands.length - 1)) {
-          if (b.q <= 0.42) b.shape = selBand === 0 ? 'lshelf' : 'hshelf';
-          else if (b.shape === 'lshelf' || b.shape === 'hshelf') b.shape = 'bell';
+          if (b.q <= 0.42) { b.shape = selBand === 0 ? 'lshelf' : 'hshelf'; patch.shape = b.shape; }
+          else if (b.shape === 'lshelf' || b.shape === 'hshelf') { b.shape = 'bell'; patch.shape = b.shape; }
         }
       }
-      else b.g = Math.round((-15 + t * 30) * 10) / 10;
-      if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, selBand, { [selParam]: b[selParam] }, false, tgt.kind);
+      else { b.g = Math.round((-15 + t * 30) * 10) / 10; patch.g = b.g; }
+      if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, selBand, patch, false, tgt.kind);
+      mirrorEqBandToPartner(tgt, selBand, patch, false);
       updateQuMatrix(); drawPeq();
     };
     sl.addEventListener('pointerdown', e => { sDrag = true; sl.setPointerCapture(e.pointerId); applySl(e); });
@@ -4120,6 +4356,7 @@ function buildPeq() {
         b.on = true;
         const tgt = getSelTarget();
         if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, pinchState.bandIdx, { q: b.q }, false, tgt.kind);
+        mirrorEqBandToPartner(tgt, pinchState.bandIdx, { q: b.q }, false);
         updateQuMatrix(); drawPeq();
       }
       return;
@@ -4132,6 +4369,7 @@ function buildPeq() {
       const f = clamp(Math.round(fromT(x / PW, 20, 20000, true)), 20, getHpfMaxFreq());
       cur().lcFreq = f; cur().lc = true;
       if (NG.MixerBridge && tgt.kind === 'ch') { NG.MixerBridge.setHpfOn(tgt.idx, true); NG.MixerBridge.setHpfFreq(tgt.idx, f); }
+      mirrorHpfToPartner(tgt, true, f);
       updateQuMatrix(); drawPeq();
       return;
     }
@@ -4146,6 +4384,7 @@ function buildPeq() {
     }
     b.on = true;
     if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, drag, { f: b.f, g: b.g }, false, tgt.kind);
+    mirrorEqBandToPartner(tgt, drag, { f: b.f, g: b.g }, false);
     updateQuMatrix(); drawPeq();
   });
   svg.addEventListener('dblclick', e => {
@@ -4155,9 +4394,11 @@ function buildPeq() {
     if (idx === -1 && curPeqHasHpf) {
       cur().lc = !cur().lc;
       if (NG.MixerBridge && tgt.kind === 'ch') NG.MixerBridge.setHpfOn(tgt.idx, cur().lc);
+      mirrorHpfToPartner(tgt, cur().lc, undefined);
     } else if (cur().eq.bands[idx]) {
       cur().eq.bands[idx].g = 0;
       if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, idx, { g: 0 }, true, tgt.kind);
+      mirrorEqBandToPartner(tgt, idx, { g: 0 }, true);
     }
     updateQuMatrix(); NG.renderAll();
   });
@@ -4167,6 +4408,7 @@ function buildPeq() {
       const b = cur().eq.bands[pinchState.bandIdx];
       const tgt = getSelTarget();
       if (b && NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, pinchState.bandIdx, { q: b.q }, true, tgt.kind);
+      if (b) mirrorEqBandToPartner(tgt, pinchState.bandIdx, { q: b.q }, true);
       pinchState = null;
       NG.renderAll();
     }
@@ -4191,6 +4433,7 @@ function buildPeq() {
       b.q = nextQ; b.on = true;
       const tgt = getSelTarget();
       if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, bIdx, { q: b.q }, false, tgt.kind);
+      mirrorEqBandToPartner(tgt, bIdx, { q: b.q }, false);
       updateQuMatrix(); drawPeq();
     }
   }, { passive: false });
@@ -4200,6 +4443,7 @@ function buildPeq() {
     cur().eq.bands.forEach((b, k) => {
       b.g = 0; b.shape = 'bell';
       if (NG.MixerBridge) NG.MixerBridge.setEqBand(tgt.idx, k, { g: 0, shape: 'bell' }, true, tgt.kind);
+      mirrorEqBandToPartner(tgt, k, { g: 0, shape: 'bell' }, true);
     });
     updateQuMatrix(); NG.renderAll();
   };
@@ -4305,32 +4549,38 @@ function updateQuMatrix() {
     if (sZero) sZero.textContent = isHpf ? '100 Hz' : '0 dB';
 
     const fEl = $('#peqSingleFreq'), qEl = $('#peqSingleQ'), gEl = $('#peqSingleGain');
-    const fVal = $('#peqSingleFreqVal'), fFill = $('#peqSingleFreqFill');
-    const qVal = $('#peqSingleQVal'), qFill = $('#peqSingleQFill');
-    const gVal = $('#peqSingleGainVal'), gFill = $('#peqSingleGainFill');
+    const fVal = $('#peqSingleFreqVal'), fFill = $('#peqSingleFreqFill'), fThumb = $('#peqSingleFreqThumb');
+    const qVal = $('#peqSingleQVal'), qFill = $('#peqSingleQFill'), qThumb = $('#peqSingleQThumb');
+    const gVal = $('#peqSingleGainVal'), gFill = $('#peqSingleGainFill'), gThumb = $('#peqSingleGainThumb');
     if (isHpf) {
       const ft = clamp(toT(c.lcFreq, 20, getHpfMaxFreq(), true), 0, 1);
       if (fEl) fEl.classList.remove('disabled');
       if (fVal) fVal.textContent = hz(c.lcFreq);
       if (fFill) fFill.style.width = (ft * 100) + '%';
+      if (fThumb) { fThumb.style.left = clamp(ft * 100, 4, 96) + '%'; fThumb.classList.remove('hidden'); }
       if (qEl) qEl.classList.add('disabled');
       if (qVal) qVal.textContent = isQu ? '18 dB/o' : '12 dB/o';
       if (qFill) qFill.style.width = '0%';
+      if (qThumb) qThumb.classList.add('hidden');
       if (gEl) gEl.classList.add('disabled');
       if (gVal) gVal.textContent = c.lc ? 'IN' : 'OFF';
       if (gFill) { gFill.style.left = '50%'; gFill.style.width = '0%'; }
+      if (gThumb) gThumb.classList.add('hidden');
     } else if (sb) {
       const ft = clamp(toT(sb.f, 20, 20000, true), 0, 1);
       const qt = clamp(toT(sb.q, 0.3, 10, true), 0, 1);
+      const gt = clamp(((sb.g + 15) / 30) * 100, 4, 96);
       const isCut = (shp === 'lcut' || shp === 'hcut');
       if (fEl) fEl.classList.remove('disabled');
       if (fVal) fVal.textContent = hz(sb.f);
       if (fFill) fFill.style.width = (ft * 100) + '%';
+      if (fThumb) { fThumb.style.left = clamp(ft * 100, 4, 96) + '%'; fThumb.classList.remove('hidden'); }
       if (qEl) qEl.classList.toggle('disabled', isCut);
       if (qVal) qVal.textContent = isQu
         ? ((shp === 'lshelf' || shp === 'hshelf') ? 'SHELF' : qToQuOct(sb.q))
         : ('Q ' + sb.q.toFixed(1));
       if (qFill) qFill.style.width = (qt * 100) + '%';
+      if (qThumb) { qThumb.style.left = clamp(qt * 100, 4, 96) + '%'; qThumb.classList.toggle('hidden', isCut); }
       if (gEl) gEl.classList.toggle('disabled', isCut);
       if (gVal) gVal.textContent = isCut ? 'CUT' : ((sb.g > 0 ? '+' : '') + sb.g.toFixed(1) + ' dB');
       if (gFill) {
@@ -4338,6 +4588,7 @@ function updateQuMatrix() {
         gFill.style.left = (sb.g >= 0 ? 50 : 50 - half) + '%';
         gFill.style.width = (isCut ? 0 : half) + '%';
       }
+      if (gThumb) { gThumb.style.left = gt + '%'; gThumb.classList.toggle('hidden', isCut); }
     }
   }
 
@@ -4352,26 +4603,35 @@ function updateQuMatrix() {
       if (!b) return;
       const bShp = b.shape || 'bell';
       const bCut = (bShp === 'lcut' || bShp === 'hcut');
+      const ft = clamp(toT(b.f, 20, 20000, true), 0, 1);
+      const qt = clamp(toT(b.q, 0.3, 10, true), 0, 1);
+      const gt = clamp(((b.g + 15) / 30) * 100, 4, 96);
       card.classList.toggle('sel', selBand === k);
       card.classList.toggle('off', !b.on);
       const nameEl = $('.peq-bc-name', card);
       if (nameEl) nameEl.textContent = getBandShort(k, count);
       $$('.peq-bc-shp', card).forEach(sBtn => sBtn.classList.toggle('on', sBtn.dataset.shape === bShp));
-      const vf = $('.v-f', card), ff = $('.f-f', card);
-      const vq = $('.v-q', card), fq = $('.f-q', card);
-      const vg = $('.v-g', card), fg = $('.f-g', card);
+      const qCtl = $('[data-bp="q"]', card), gCtl = $('[data-bp="g"]', card);
+      if (qCtl) qCtl.classList.toggle('disabled', bCut);
+      if (gCtl) gCtl.classList.toggle('disabled', bCut);
+      const vf = $('.v-f', card), ff = $('.f-f', card), tf = $('.t-f', card);
+      const vq = $('.v-q', card), fq = $('.f-q', card), tq = $('.t-q', card);
+      const vg = $('.v-g', card), fg = $('.f-g', card), tg = $('.t-g', card);
       if (vf) vf.textContent = hz(b.f);
-      if (ff) ff.style.width = (clamp(toT(b.f, 20, 20000, true), 0, 1) * 100) + '%';
+      if (ff) ff.style.width = (ft * 100) + '%';
+      if (tf) tf.style.left = clamp(ft * 100, 4, 96) + '%';
       if (vq) vq.textContent = isQu
         ? ((bShp === 'lshelf' || bShp === 'hshelf') ? 'SHELF' : qToQuOct(b.q))
         : ('Q ' + b.q.toFixed(1));
-      if (fq) fq.style.width = (clamp(toT(b.q, 0.3, 10, true), 0, 1) * 100) + '%';
+      if (fq) fq.style.width = (qt * 100) + '%';
+      if (tq) { tq.style.left = clamp(qt * 100, 4, 96) + '%'; tq.classList.toggle('hidden', bCut); }
       if (vg) vg.textContent = bCut ? 'CUT' : ((b.g > 0 ? '+' : '') + b.g.toFixed(1) + ' dB');
       if (fg) {
         const half = clamp(Math.abs(b.g) / 15, 0, 1) * 50;
         fg.style.left = (b.g >= 0 ? 50 : 50 - half) + '%';
         fg.style.width = (bCut ? 0 : half) + '%';
       }
+      if (tg) { tg.style.left = gt + '%'; tg.classList.toggle('hidden', bCut); }
     });
   }
   updatePeqJumpBar();
@@ -5233,21 +5493,21 @@ function openX32SrcModal(mode) {
       </button>`;
     }).join('');
     modal.innerHTML = `
-      <div class="scpk-win">
+      <div class="scpk-win wide-x32">
         <div class="scpk-head">
           <div>
             <b>⇄ X32 FİZİKSEL KAYNAK SWAP · ${esc(curChTitle)} (${x32SrcLabel(curSrc)})</b>
             <small>Kablo sökmeden hangi kanalla giriş kaynağını yer değiştirmek istediğinizi seçin</small>
           </div>
-          <button type="button" class="scpk-close">✕</button>
+          <button type="button" class="scpk-x">✕</button>
         </div>
         <div class="scpk-body">
-          <div class="scpk-sec">HEDEF KANAL (CH 1–32 · AUX 1–8)</div>
-          <div class="scpk-grid chs">${chBtns}</div>
+          <div class="scpk-sub">HEDEF KANAL (CH 1–32 · AUX 1–8)</div>
+          <div class="scpk-chgrid x32-src-grid">${chBtns}</div>
         </div>
       </div>`;
     modal.classList.remove('hidden');
-    $('.scpk-close', modal).onclick = () => modal.classList.add('hidden');
+    $('.scpk-x', modal).onclick = () => modal.classList.add('hidden');
     $$('[data-x32sw]', modal).forEach(b => b.onclick = () => {
       const oi = +b.dataset.x32sw;
       const other = S.ch[oi];
@@ -5278,29 +5538,29 @@ function openX32SrcModal(mode) {
   const fxBtns = Array.from({ length: 8 }, (_, i) => mkBtn(41 + i, 'FX Return')).join('');
 
   modal.innerHTML = `
-    <div class="scpk-win">
+    <div class="scpk-win wide-x32">
       <div class="scpk-head">
         <div>
           <b>X32 INPUT SOURCE · ${esc(curChTitle)}</b>
           <small>/ch/XX/config/source · Herhangi bir fiziksel girişi, AUX veya USB kaynağını bu kanala atayın</small>
         </div>
-        <button type="button" class="scpk-close">✕</button>
+        <button type="button" class="scpk-x">✕</button>
       </div>
       <div class="scpk-body">
         <div class="scpk-toprow">
           <button type="button" class="scpk-self${curSrc === 0 ? ' on' : ''}" data-x32s="0">✕ OFF (KAYNAK YOK)</button>
           <button type="button" class="scpk-self" data-x32s="${tgt.idx < 32 ? tgt.idx + 1 : 33 + (tgt.idx - 32)}">↺ 1:1 VARSAYILAN (${x32SrcLabel(tgt.idx < 32 ? tgt.idx + 1 : 33 + (tgt.idx - 32))})</button>
         </div>
-        <div class="scpk-sec">PHYSICAL INPUTS (IN 01–32)</div>
-        <div class="scpk-grid chs">${inBtns}</div>
-        <div class="scpk-sec">AUX IN (1–6) &amp; USB RECORDER (L/R)</div>
-        <div class="scpk-grid chs">${auxBtns}</div>
-        <div class="scpk-sec">FX RETURNS (FX 1L – 4R)</div>
-        <div class="scpk-grid chs">${fxBtns}</div>
+        <div class="scpk-sub">PHYSICAL INPUTS (IN 01–32)</div>
+        <div class="scpk-chgrid x32-src-grid">${inBtns}</div>
+        <div class="scpk-sub">AUX IN (1–6) &amp; USB RECORDER (L/R)</div>
+        <div class="scpk-chgrid x32-src-grid">${auxBtns}</div>
+        <div class="scpk-sub">FX RETURNS (FX 1L – 4R)</div>
+        <div class="scpk-chgrid x32-src-grid">${fxBtns}</div>
       </div>
     </div>`;
   modal.classList.remove('hidden');
-  $('.scpk-close', modal).onclick = () => modal.classList.add('hidden');
+  $('.scpk-x', modal).onclick = () => modal.classList.add('hidden');
   $$('[data-x32s]', modal).forEach(b => b.onclick = () => {
     const id = +b.dataset.x32s;
     chObj.x32Src = id;
@@ -5463,8 +5723,10 @@ function wireNav() {
   updateCopyPasteBar();
   if ($('#gateReset')) {
     $('#gateReset').onclick = () => {
+      const tgt = getSelTarget();
       Object.assign(cur().gate, mkCh(S.sel).gate);
       if (NG.MixerBridge) NG.MixerBridge.setGate(S.sel, cur().gate, true);
+      mirrorBlockToPartner(tgt, 'gate');
       NG.renderAll();
     };
   }
@@ -5472,6 +5734,7 @@ function wireNav() {
     const tgt = getSelTarget();
     Object.assign(cur().comp, mkCh(S.sel).comp);
     if (NG.MixerBridge) NG.MixerBridge.setComp(tgt.idx, cur().comp, true, tgt.kind);
+    mirrorBlockToPartner(tgt, 'comp');
     NG.renderAll();
   };
   const quGatePresetMap = {
@@ -5484,8 +5747,10 @@ function wireNav() {
     btn.onclick = () => {
       const p = quGatePresetMap[btn.dataset.qugpre];
       if (!p) return;
+      const tgt = getSelTarget();
       Object.assign(cur().gate, p, { mode: 'GATE' });
       if (NG.MixerBridge) NG.MixerBridge.setGate(S.sel, cur().gate, true);
+      mirrorBlockToPartner(tgt, 'gate');
       NG.renderAll();
       showCprToast(`✓ Qu-24 Gate Preset: ${btn.dataset.qugpre.toUpperCase()}`);
     };
@@ -5732,11 +5997,282 @@ function ensureAutomixState() {
   if (typeof S.automix.xOn !== 'boolean') S.automix.xOn = S.automix.on !== false;
   if (typeof S.automix.yOn !== 'boolean') S.automix.yOn = S.automix.on !== false;
   S.automix.on = !!(S.automix.xOn || S.automix.yOn);
+  if (!S.automix.pro || typeof S.automix.pro !== 'object') {
+    S.automix.pro = {
+      followFader: false,
+      followThr: -30,
+      muteAutoOut: false,
+      chairmanOn: false,
+      chairmanChs: [0],
+      chairmanDropDb: -6,
+      savedWeights: null,
+      profiles: [
+        { name: 'KÜRSÜ', data: null },
+        { name: 'PANEL', data: null },
+        { name: 'SORU-CEVAP', data: null }
+      ]
+    };
+  }
+  const pro = S.automix.pro;
+  if (typeof pro.followFader !== 'boolean') pro.followFader = false;
+  if (![-20, -30, -40].includes(pro.followThr)) pro.followThr = -30;
+  if (typeof pro.muteAutoOut !== 'boolean') pro.muteAutoOut = false;
+  if (typeof pro.chairmanOn !== 'boolean') pro.chairmanOn = false;
+  if (!Array.isArray(pro.chairmanChs)) pro.chairmanChs = [0];
+  if (pro.chairmanDropDb !== -6 && pro.chairmanDropDb !== -12) pro.chairmanDropDb = -6;
+  if (!Array.isArray(pro.profiles) || pro.profiles.length !== 3) {
+    const defNames = ['KÜRSÜ', 'PANEL', 'SORU-CEVAP'];
+    pro.profiles = defNames.map((nm, i) => (pro.profiles && pro.profiles[i]) ? pro.profiles[i] : { name: nm, data: null });
+  }
   S.ch.forEach((c, idx) => {
     if (typeof c.amixW !== 'number') c.amixW = 0;
     if (idx < 16 && !c.color) c.color = AX_COLS[idx % AX_COLS.length];
   });
   return S.automix;
+}
+
+function getAmixLimit() {
+  return S.mixer === 'x32' ? 8 : 16;
+}
+
+function getAmixMaxWeight() {
+  return S.mixer === 'qu24' ? 15 : 12;
+}
+
+function setAxExpanded(on) {
+  const c = $('#center');
+  if (!c) return;
+  const want = !!on && !app.classList.contains('is-phone') && S.view === 'automix';
+  const was = c.classList.contains('ax-expanded');
+  if (was !== want) c.classList.toggle('ax-expanded', want);
+  const btn = $('#axProBtn');
+  if (btn) {
+    const lbl = $('.ax-pro-lbl', btn);
+    if (lbl) lbl.textContent = want ? '▴ FADERLAR' : '▾ PRO';
+    btn.classList.toggle('exp', want);
+    btn.title = want ? 'Normal 50/50 fader düzenine dön' : 'PRO AMM otomasyon, moderatör ve profil panelini aç';
+  }
+}
+
+/* ---- Olay Tabanlı PRO AMM Motoru (tick() içi 0 yük) ---- */
+function evalAutomixAutoOutForCh(chIdx) {
+  const limit = getAmixLimit();
+  if (chIdx < 0 || chIdx >= limit) return false;
+  const c = S.ch[chIdx];
+  if (!c) return false;
+  const pro = ensureAutomixState().pro;
+  const mutedCond = !!(pro.muteAutoOut && isChMutedForAmix(c));
+  const faderDb = typeof c.db === 'number' ? c.db : 0;
+  const faderCond = !!(pro.followFader && faderDb <= (pro.followThr ?? -30));
+  const shouldSuspend = mutedCond || faderCond;
+
+  if (shouldSuspend) {
+    if (c.amix) {
+      c._amixSuspendedGrp = c.amix;
+      c.amix = '';
+      if (NG.MixerBridge) NG.MixerBridge.setAutomixGroup(chIdx, '');
+      return true;
+    }
+    return false;
+  }
+  if (!c.amix && c._amixSuspendedGrp) {
+    const restGrp = c._amixSuspendedGrp;
+    c._amixSuspendedGrp = '';
+    c.amix = restGrp;
+    if (NG.MixerBridge) NG.MixerBridge.setAutomixGroup(chIdx, restGrp);
+    return true;
+  }
+  return false;
+}
+
+function evalAllAutomixAutoOut() {
+  const limit = getAmixLimit();
+  let changed = false;
+  for (let i = 0; i < limit; i++) {
+    if (evalAutomixAutoOutForCh(i)) changed = true;
+  }
+  if (changed && S.screen === 'processing' && S.view === 'automix') {
+    NG.syncAutomixUi();
+  }
+  return changed;
+}
+
+NG.onAutomixChannelEvent = function(kind, idx) {
+  const pro = ensureAutomixState().pro;
+  if (!pro.followFader && !pro.muteAutoOut) return;
+  let changed = false;
+  if (kind === 'mg') {
+    const limit = getAmixLimit();
+    for (let i = 0; i < limit; i++) {
+      const c = S.ch[i];
+      if (c && c.mg && c.mg[idx]) {
+        if (evalAutomixAutoOutForCh(i)) changed = true;
+      }
+    }
+  } else {
+    changed = evalAutomixAutoOutForCh(idx);
+  }
+  if (changed && S.screen === 'processing' && S.view === 'automix') {
+    NG.syncAutomixUi();
+  }
+};
+
+function applyChairmanWeights() {
+  const ax = ensureAutomixState();
+  const pro = ax.pro;
+  const limit = getAmixLimit();
+  const maxW = getAmixMaxWeight();
+  const isQu24 = S.mixer === 'qu24';
+  const chairs = (pro.chairmanChs || []).filter(i => i >= 0 && i < limit).slice(0, 2);
+  if (!chairs.length) return false;
+
+  const chairSet = new Set(chairs);
+  const chairPools = new Set();
+  chairs.forEach(ci => {
+    const ch = S.ch[ci];
+    if (ch && ch.amix) chairPools.add(isQu24 ? 'X' : ch.amix);
+  });
+  const dropDb = pro.chairmanDropDb === -12 ? -12 : -6;
+
+  for (let i = 0; i < limit; i++) {
+    const c = S.ch[i];
+    if (!c) continue;
+    let targetW = null;
+    if (chairSet.has(i)) {
+      targetW = maxW;
+    } else if (c.amix) {
+      const pool = isQu24 ? 'X' : c.amix;
+      if (chairPools.size === 0 || chairPools.has(pool)) {
+        targetW = dropDb;
+      } else if (pro.savedWeights && typeof pro.savedWeights[i] === 'number') {
+        targetW = pro.savedWeights[i];
+      }
+    } else if (pro.savedWeights && typeof pro.savedWeights[i] === 'number') {
+      targetW = pro.savedWeights[i];
+    }
+    if (targetW !== null && Math.abs((c.amixW || 0) - targetW) > 0.01) {
+      c.amixW = targetW;
+      if (NG.MixerBridge) NG.MixerBridge.setAutomixWeight(i, targetW);
+    }
+  }
+  return true;
+}
+
+function setChairmanMode(wantOn) {
+  const ax = ensureAutomixState();
+  const pro = ax.pro;
+  const limit = getAmixLimit();
+
+  if (wantOn) {
+    const chairs = (pro.chairmanChs || []).filter(i => i >= 0 && i < limit).slice(0, 2);
+    if (!chairs.length) {
+      showCprToast('⚠ Önce en az 1 moderatör kanalı seçin');
+      return;
+    }
+    if (!pro.chairmanOn) {
+      const backup = {};
+      for (let i = 0; i < limit; i++) {
+        if (S.ch[i]) backup[i] = typeof S.ch[i].amixW === 'number' ? S.ch[i].amixW : 0;
+      }
+      pro.savedWeights = backup;
+      pro.chairmanOn = true;
+    }
+    applyChairmanWeights();
+    showCprToast(`🎙 Chairman aktif (${chairs.map(i => chCode(i)).join(' & ')})`);
+  } else {
+    pro.chairmanOn = false;
+    if (pro.savedWeights && typeof pro.savedWeights === 'object') {
+      for (let i = 0; i < limit; i++) {
+        const c = S.ch[i];
+        if (!c || typeof pro.savedWeights[i] !== 'number') continue;
+        const orig = pro.savedWeights[i];
+        if (Math.abs((c.amixW || 0) - orig) > 0.01) {
+          c.amixW = orig;
+          if (NG.MixerBridge) NG.MixerBridge.setAutomixWeight(i, orig);
+        }
+      }
+    }
+    pro.savedWeights = null;
+    showCprToast('🎙 Chairman kapatıldı · ağırlıklar geri yüklendi');
+  }
+  NG.syncAutomixUi();
+}
+
+function saveAutomixProfile(slotIdx) {
+  const ax = ensureAutomixState();
+  const pro = ax.pro;
+  const prof = pro.profiles[slotIdx];
+  if (!prof) return;
+  const limit = getAmixLimit();
+  const channels = [];
+  for (let i = 0; i < limit; i++) {
+    const c = S.ch[i];
+    const grp = c ? (c.amix || c._amixSuspendedGrp || '') : '';
+    const w = (pro.chairmanOn && pro.savedWeights && typeof pro.savedWeights[i] === 'number')
+      ? pro.savedWeights[i]
+      : (c ? (c.amixW || 0) : 0);
+    channels.push({ amix: grp, amixW: w });
+  }
+  prof.data = {
+    xOn: !!ax.xOn,
+    yOn: !!ax.yOn,
+    limit,
+    channels,
+    savedAt: Date.now()
+  };
+  if (typeof NG.saveAutomixPro === 'function') NG.saveAutomixPro();
+  const cnt = channels.filter(x => x.amix).length;
+  showCprToast(`💾 ${prof.name} profili kaydedildi (${cnt} CH)`);
+  NG.syncAutomixUi();
+}
+
+function loadAutomixProfile(slotIdx) {
+  const ax = ensureAutomixState();
+  const pro = ax.pro;
+  const prof = pro.profiles[slotIdx];
+  if (!prof || !prof.data || !Array.isArray(prof.data.channels)) {
+    showCprToast(`⚠ ${prof ? prof.name : 'Profil'} slotu henüz boş`);
+    return;
+  }
+  if (pro.chairmanOn) {
+    pro.chairmanOn = false;
+    pro.savedWeights = null;
+  }
+  const d = prof.data;
+  const isQu24 = S.mixer === 'qu24';
+  const limit = getAmixLimit();
+  const maxW = getAmixMaxWeight();
+
+  if (ax.xOn !== !!d.xOn) {
+    ax.xOn = !!d.xOn;
+    if (NG.MixerBridge) NG.MixerBridge.setAutomixGroupEnable('X', ax.xOn);
+  }
+  if (!isQu24 && ax.yOn !== !!d.yOn) {
+    ax.yOn = !!d.yOn;
+    if (NG.MixerBridge) NG.MixerBridge.setAutomixGroupEnable('Y', ax.yOn);
+  }
+  ax.on = !!(ax.xOn || ax.yOn);
+
+  for (let i = 0; i < limit; i++) {
+    const c = S.ch[i];
+    if (!c) continue;
+    c._amixSuspendedGrp = '';
+    const item = d.channels[i] || { amix: '', amixW: 0 };
+    const newGrp = isQu24 ? (item.amix ? 'X' : '') : (item.amix || '');
+    const newW = clamp(Number(item.amixW) || 0, -maxW, maxW);
+    if ((c.amix || '') !== newGrp) {
+      c.amix = newGrp;
+      if (NG.MixerBridge) NG.MixerBridge.setAutomixGroup(i, newGrp);
+    }
+    if (Math.abs((c.amixW || 0) - newW) > 0.01) {
+      c.amixW = newW;
+      if (NG.MixerBridge) NG.MixerBridge.setAutomixWeight(i, newW);
+    }
+  }
+  if (pro.followFader || pro.muteAutoOut) evalAllAutomixAutoOut();
+  showCprToast(`✓ ${prof.name} AMM profili yüklendi`);
+  NG.syncAutomixUi();
+  NG.renderControls();
 }
 
 function isChMutedForAmix(c) {
@@ -5896,6 +6432,95 @@ NG.syncAutomixUi = function() {
       applyWeightBarVisual(wBox, clamp(c.amixW || 0, -maxW, maxW), maxW);
     }
   });
+
+  // PRO AMM buton göstergesi ve genişletilmiş panel senkronu
+  const pro = ax.pro;
+  const proBtn = $('#axProBtn', host);
+  if (proBtn) {
+    const exp = !!($('#center') && $('#center').classList.contains('ax-expanded') && !app.classList.contains('is-phone'));
+    const hasAuto = !!(pro.followFader || pro.muteAutoOut);
+    const hasChair = !!pro.chairmanOn;
+    proBtn.classList.toggle('exp', exp);
+    proBtn.classList.toggle('has-auto', hasAuto && !hasChair);
+    proBtn.classList.toggle('has-chair', hasChair);
+    const lbl = $('.ax-pro-lbl', proBtn);
+    if (lbl) lbl.textContent = exp ? '▴ FADERLAR' : '▾ PRO';
+  }
+
+  const proPanel = $('#axProPanel', host);
+  if (proPanel) {
+    const fBtn = $('#axProFollow', proPanel);
+    if (fBtn) {
+      fBtn.classList.toggle('on', !!pro.followFader);
+      fBtn.textContent = pro.followFader ? '● FOLLOW FADER: AÇIK' : '○ FOLLOW FADER: KAPALI';
+    }
+    $$('[data-axthr]', proPanel).forEach(b => {
+      b.classList.toggle('on', Number(b.dataset.axthr) === pro.followThr);
+      b.classList.toggle('dim', !pro.followFader);
+    });
+    const mBtn = $('#axProMuteOut', proPanel);
+    if (mBtn) {
+      mBtn.classList.toggle('on', !!pro.muteAutoOut);
+      mBtn.textContent = pro.muteAutoOut ? '● MUTE → AUTO-OUT: AÇIK' : '○ MUTE → AUTO-OUT: KAPALI';
+    }
+    const autoBadge = $('#axProAutoState', proPanel);
+    if (autoBadge) {
+      const anyAuto = !!(pro.followFader || pro.muteAutoOut);
+      autoBadge.textContent = anyAuto ? 'AKTİF' : 'KAPALI';
+      autoBadge.classList.toggle('on', anyAuto);
+    }
+
+    const cBtn = $('#axProChairBtn', proPanel);
+    if (cBtn) {
+      cBtn.classList.toggle('on', !!pro.chairmanOn);
+      cBtn.textContent = pro.chairmanOn
+        ? `● CHAIRMAN AKTİF (+${maxW} / ${pro.chairmanDropDb} dB)`
+        : `○ CHAIRMAN KAPALI (+${maxW} dB)`;
+    }
+    $$('[data-axdrop]', proPanel).forEach(b => {
+      b.classList.toggle('on', Number(b.dataset.axdrop) === pro.chairmanDropDb);
+    });
+
+    const chWrap = $('#axProChairChs', proPanel);
+    if (chWrap) {
+      if (Number(chWrap.dataset.limit) !== amixLimit) {
+        chWrap.dataset.limit = String(amixLimit);
+        chWrap.classList.toggle('lim8', amixLimit <= 8);
+        chWrap.innerHTML = Array.from({ length: amixLimit }, (_, ci) =>
+          `<button type="button" class="axp-ch" data-chairch="${ci}">CH${ci + 1}</button>`
+        ).join('');
+      }
+      const validChairs = (pro.chairmanChs || []).filter(i => i >= 0 && i < amixLimit).slice(0, 2);
+      $$('.axp-ch', chWrap).forEach(b => {
+        const ci = Number(b.dataset.chairch);
+        const isSel = validChairs.includes(ci);
+        b.classList.toggle('on', isSel);
+        const nm = (S.ch[ci] && S.ch[ci].name) ? S.ch[ci].name : ('CH' + (ci + 1));
+        b.title = `CH${ci + 1} · ${nm}`;
+      });
+    }
+
+    // 3 Hızlı AMM Profili özeti
+    (pro.profiles || []).forEach((pf, pi) => {
+      const row = $(`.axp-prof[data-pslot="${pi}"]`, proPanel);
+      if (!row) return;
+      const meta = $('.axp-pmeta', row);
+      const loadBtn = $('[data-axpload]', row);
+      const hasData = !!(pf && pf.data && Array.isArray(pf.data.channels));
+      if (meta) {
+        if (!hasData) {
+          meta.textContent = 'BOŞ';
+          meta.classList.remove('has');
+        } else {
+          const chs = pf.data.channels.slice(0, amixLimit);
+          const cnt = chs.filter(x => x && x.amix).length;
+          meta.textContent = `${cnt} CH`;
+          meta.classList.add('has');
+        }
+      }
+      if (loadBtn) loadBtn.disabled = !hasData;
+    });
+  }
 };
 
 NG.renderAutomixInto = function(sel) {
@@ -5924,6 +6549,7 @@ NG.renderAutomixInto = function(sel) {
             <button type="button" class="ax-bank" data-axbank="1">CH 9–16</button>
           </div>
           <div class="ax-stat" id="axStat"></div>
+          <button type="button" class="ax-btn ax-pro-btn" id="axProBtn" title="PRO AMM otomasyon, moderatör ve profil panelini aç"><i class="ax-pro-dot"></i><span class="ax-pro-lbl">▾ PRO</span></button>
         </div>
       </div>
       <div class="ax-grid">
@@ -5958,6 +6584,53 @@ NG.renderAutomixInto = function(sel) {
           </div>
         `).join('')}
       </div>
+      <div class="ax-pro-panel" id="axProPanel">
+        <div class="axp-col">
+          <div class="axp-hd"><span>OTOMASYON</span><em class="axp-badge" id="axProAutoState">KAPALI</em></div>
+          <div class="axp-row">
+            <button type="button" class="axp-tog" id="axProFollow">○ FOLLOW FADER: KAPALI</button>
+          </div>
+          <div class="axp-thr-row">
+            <span class="axp-lbl">EŞİK</span>
+            <button type="button" class="axp-seg" data-axthr="-20">-20 dB</button>
+            <button type="button" class="axp-seg" data-axthr="-30">-30 dB</button>
+            <button type="button" class="axp-seg" data-axthr="-40">-40 dB</button>
+          </div>
+          <div class="axp-row">
+            <button type="button" class="axp-tog" id="axProMuteOut">○ MUTE → AUTO-OUT: KAPALI</button>
+          </div>
+          <div class="axp-note">Fader eşik altına inince veya kanal/MG susturulunca AMM'den çıkarır, açılınca geri alır.</div>
+        </div>
+        <div class="axp-col">
+          <div class="axp-hd">
+            <span>MODERATÖR (CHAIRMAN)</span>
+            <div class="axp-drop-grp">
+              <button type="button" class="axp-seg" data-axdrop="-6">-6 dB</button>
+              <button type="button" class="axp-seg" data-axdrop="-12">-12 dB</button>
+            </div>
+          </div>
+          <button type="button" class="axp-chair-btn" id="axProChairBtn">○ CHAIRMAN KAPALI (+12 dB)</button>
+          <div class="axp-ch-grid" id="axProChairChs"></div>
+          <div class="axp-note">Maks. 2 moderatör kanalı · Kapatınca önceki ağırlıklar eksiksiz geri yüklenir.</div>
+        </div>
+        <div class="axp-col">
+          <div class="axp-hd"><span>HIZLI AMM PROFİLLERİ</span><em class="axp-badge">SADECE AMM</em></div>
+          <div class="axp-profs">
+            ${(ax.pro.profiles || []).map((pf, pi) => `
+              <div class="axp-prof" data-pslot="${pi}">
+                <div class="axp-pinfo">
+                  <span class="axp-pname">${pf.name}</span>
+                  <span class="axp-pmeta">BOŞ</span>
+                </div>
+                <div class="axp-pacts">
+                  <button type="button" class="axp-pbtn load" data-axpload="${pi}" disabled>YÜKLE</button>
+                  <button type="button" class="axp-pbtn save" data-axpsave="${pi}">KAYDET</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </div>
     </div>
   `;
   host.dataset.axBuilt = '1';
@@ -5978,6 +6651,7 @@ NG.renderAutomixInto = function(sel) {
   $('#axAllX', host).onclick = () => {
     const startIdx = ax.bank === 0 ? 0 : 8;
     for (let k = startIdx; k < startIdx + 8; k++) {
+      S.ch[k]._amixSuspendedGrp = '';
       S.ch[k].amix = 'X';
       if (NG.MixerBridge) NG.MixerBridge.setAutomixGroup(k, 'X');
     }
@@ -5993,6 +6667,7 @@ NG.renderAutomixInto = function(sel) {
     const startIdx = ax.bank === 0 ? 0 : 8;
     for (let k = 0; k < 8; k++) {
       const g = k < 4 ? 'X' : 'Y';
+      S.ch[startIdx + k]._amixSuspendedGrp = '';
       S.ch[startIdx + k].amix = g;
       if (NG.MixerBridge) NG.MixerBridge.setAutomixGroup(startIdx + k, g);
     }
@@ -6009,6 +6684,7 @@ NG.renderAutomixInto = function(sel) {
   $('#axAllOff', host).onclick = () => {
     const startIdx = ax.bank === 0 ? 0 : 8;
     for (let k = startIdx; k < startIdx + 8; k++) {
+      S.ch[k]._amixSuspendedGrp = '';
       S.ch[k].amix = '';
       if (NG.MixerBridge) NG.MixerBridge.setAutomixGroup(k, '');
     }
@@ -6029,6 +6705,79 @@ NG.renderAutomixInto = function(sel) {
     NG.syncAutomixUi();
   });
 
+  // PRO AMM genişletme butonu ve 3 kolonlu PRO panel olayları
+  const proBtn = $('#axProBtn', host);
+  if (proBtn) {
+    proBtn.onclick = () => {
+      const c = $('#center');
+      setAxExpanded(!(c && c.classList.contains('ax-expanded')));
+      NG.syncAutomixUi();
+    };
+  }
+  const proPanel = $('#axProPanel', host);
+  if (proPanel) {
+    const fBtn = $('#axProFollow', proPanel);
+    if (fBtn) fBtn.onclick = () => {
+      const pro = ensureAutomixState().pro;
+      pro.followFader = !pro.followFader;
+      if (typeof NG.saveAutomixPro === 'function') NG.saveAutomixPro();
+      evalAllAutomixAutoOut();
+      NG.syncAutomixUi();
+    };
+    $$('[data-axthr]', proPanel).forEach(b => b.onclick = () => {
+      const pro = ensureAutomixState().pro;
+      pro.followThr = Number(b.dataset.axthr) || -30;
+      if (typeof NG.saveAutomixPro === 'function') NG.saveAutomixPro();
+      if (pro.followFader) evalAllAutomixAutoOut();
+      NG.syncAutomixUi();
+    });
+    const mBtn = $('#axProMuteOut', proPanel);
+    if (mBtn) mBtn.onclick = () => {
+      const pro = ensureAutomixState().pro;
+      pro.muteAutoOut = !pro.muteAutoOut;
+      if (typeof NG.saveAutomixPro === 'function') NG.saveAutomixPro();
+      evalAllAutomixAutoOut();
+      NG.syncAutomixUi();
+    };
+    const cBtn = $('#axProChairBtn', proPanel);
+    if (cBtn) cBtn.onclick = () => {
+      const pro = ensureAutomixState().pro;
+      setChairmanMode(!pro.chairmanOn);
+    };
+    $$('[data-axdrop]', proPanel).forEach(b => b.onclick = () => {
+      const pro = ensureAutomixState().pro;
+      pro.chairmanDropDb = Number(b.dataset.axdrop) === -12 ? -12 : -6;
+      if (typeof NG.saveAutomixPro === 'function') NG.saveAutomixPro();
+      if (pro.chairmanOn) applyChairmanWeights();
+      NG.syncAutomixUi();
+    });
+    const chWrap = $('#axProChairChs', proPanel);
+    if (chWrap) {
+      chWrap.onclick = e => {
+        const btn = e.target.closest('.axp-ch');
+        if (!btn) return;
+        const ci = Number(btn.dataset.chairch);
+        const pro = ensureAutomixState().pro;
+        const limit = getAmixLimit();
+        let list = (pro.chairmanChs || []).filter(i => i >= 0 && i < limit);
+        const pos = list.indexOf(ci);
+        if (pos >= 0) {
+          if (list.length > 1) list.splice(pos, 1);
+          else showCprToast('⚠ En az 1 moderatör kanalı seçili kalmalıdır');
+        } else {
+          if (list.length >= 2) list.shift();
+          list.push(ci);
+        }
+        pro.chairmanChs = list;
+        if (typeof NG.saveAutomixPro === 'function') NG.saveAutomixPro();
+        if (pro.chairmanOn) applyChairmanWeights();
+        NG.syncAutomixUi();
+      };
+    }
+    $$('[data-axpload]', proPanel).forEach(b => b.onclick = () => loadAutomixProfile(Number(b.dataset.axpload)));
+    $$('[data-axpsave]', proPanel).forEach(b => b.onclick = () => saveAutomixProfile(Number(b.dataset.axpsave)));
+  }
+
   // 8 sabit kart slotuna olay bağlama (banka değişince dinamik ch indeksini okur)
   $$('.ax-card', host).forEach(card => {
     const getIdx = () => +card.dataset.ch;
@@ -6043,6 +6792,7 @@ NG.renderAutomixInto = function(sel) {
     $$('.ax-gbtn', card).forEach(btn => btn.onclick = () => {
       const idx = getIdx();
       const g = btn.dataset.axgrp;
+      S.ch[idx]._amixSuspendedGrp = '';
       S.ch[idx].amix = S.ch[idx].amix === g ? '' : g;
       if (NG.MixerBridge) NG.MixerBridge.setAutomixGroup(idx, S.ch[idx].amix);
       NG.syncAutomixUi();
@@ -6052,6 +6802,7 @@ NG.renderAutomixInto = function(sel) {
     $('.ax-tog', card).onclick = () => {
       const idx = getIdx();
       const c = S.ch[idx];
+      c._amixSuspendedGrp = '';
       const effGrp = S.mixer === 'qu24' ? (c.amix ? 'X' : '') : (c.amix || '');
       if (!effGrp) {
         c.amix = 'X';

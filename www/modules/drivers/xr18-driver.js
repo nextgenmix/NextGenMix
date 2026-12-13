@@ -199,13 +199,25 @@ function stripPrefix(kind, idx0) {
   return `/ch/${chPad(idx0 + 1)}`;
 }
 
-/** XR18 /meters/* ikili blob paketini çözer (4-byte count + N x int16 LE / 256.0 dB) */
+function linToDb(v) {
+  if (!v || v <= 1e-6) return -90;
+  return Math.max(-90, Math.min(6, 20 * Math.log10(v)));
+}
+
+/** XR18 /meters/* ikili blob paketini çözer (32-bit float LE veya int16 LE / 256.0 dB otomatik algılama) */
 function parseMeterBlob(blob) {
   if (!(blob instanceof Uint8Array) || blob.length < 8) return null;
   const dv = new DataView(blob.buffer, blob.byteOffset, blob.byteLength);
-  const maxItems = Math.floor((blob.length - 4) / 2);
   const cLE = dv.getUint32(0, true);
   const cBE = dv.getUint32(0, false);
+  if (cLE > 0 && 4 + cLE * 4 === blob.length) {
+    const vals = new Float32Array(cLE);
+    for (let i = 0; i < cLE; i++) {
+      vals[i] = linToDb(dv.getFloat32(4 + i * 4, true));
+    }
+    return vals;
+  }
+  const maxItems = Math.floor((blob.length - 4) / 2);
   const n = (cLE > 0 && cLE <= maxItems) ? cLE : ((cBE > 0 && cBE <= maxItems) ? cBE : maxItems);
   const vals = new Float32Array(n);
   for (let i = 0; i < n; i++) {
@@ -231,10 +243,11 @@ const xr18Driver = {
   handshakeCmd() { return { address: '/xinfo', args: [] }; },
   /** Keep-alive paketi (2.5 sn'de bir) */
   keepAliveCmd() { return { address: '/xremote', args: [] }; },
-  /** Canlı metre abonelik paketleri (4.5 sn'de bir) — /meters/4 = RTA100 */
+  /** Canlı metre abonelik paketleri (4.5 sn'de bir) — /meters/2 = Bus+LR, /meters/4 = RTA100 */
   meterSubscribeCmds() {
     return [
       { address: '/meters', args: [{ type: 's', value: '/meters/1' }] },
+      { address: '/meters', args: [{ type: 's', value: '/meters/2' }] },
       { address: '/meters', args: [{ type: 's', value: '/meters/4' }] },
       { address: '/meters', args: [{ type: 's', value: '/meters/6' }] },
       { address: '/meters', args: [{ type: 's', value: '/meters/7' }] }
@@ -683,7 +696,19 @@ const xr18Driver = {
       return true;
     }
 
-    if (address === '/meters/4' || (address !== '/meters/1' && address !== '/meters/6' && address !== '/meters/7' && vals.length >= 100)) {
+    if (address === '/meters/2') {
+      // /meters/2: 0..5 Bus 1..6, 10..11 Main L/R
+      for (let b = 0; b < 6 && b < vals.length; b++) meters.bus[b] = vals[b];
+      if (vals.length >= 12) {
+        meters.lr[0] = vals[10];
+        meters.lr[1] = vals[11];
+      }
+      meters.live = true;
+      meters.lastMeterTs = performance.now();
+      return true;
+    }
+
+    if (address === '/meters/4' || (address !== '/meters/1' && address !== '/meters/2' && address !== '/meters/6' && address !== '/meters/7' && vals.length >= 100)) {
       const len = Math.min(100, vals.length);
       for (let i = 0; i < len; i++) meters.rta[i] = vals[i];
       meters.live = true;
@@ -691,7 +716,7 @@ const xr18Driver = {
       return true;
     }
 
-    // /meters/1: 0..15 Ch, 16..17 Aux L/R (tek stereo AUX IN şeridi), 18..25 FX Rtn 1..4 L/R, 26..31 Bus 1..6, 32..33 Main L/R
+    // /meters/1: 0..15 Ch, 16..17 Aux L/R (tek stereo AUX IN şeridi), 18..25 FX Rtn 1..4 L/R, 26..31 Bus 1..6, 36..37 Main L/R
     for (let i = 0; i < 16 && i < vals.length; i++) meters.ch[i] = vals[i];
     if (vals.length >= 18) {
       meters.ch[16] = Math.max(vals[16], vals[17]);
@@ -704,9 +729,9 @@ const xr18Driver = {
     for (let b = 0; b < 6; b++) {
       if (vals.length > 26 + b) meters.bus[b] = vals[26 + b];
     }
-    if (vals.length >= 34) {
-      meters.lr[0] = vals[32];
-      meters.lr[1] = vals[33];
+    if (vals.length >= 38) {
+      meters.lr[0] = vals[36];
+      meters.lr[1] = vals[37];
     }
     meters.live = true;
     meters.lastMeterTs = performance.now();
