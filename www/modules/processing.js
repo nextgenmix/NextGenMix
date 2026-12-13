@@ -7277,6 +7277,10 @@ NG._diagStats = {
     const centerEl = $('#center');
 
     // 1. Açık modal / popover / çekmece varsa kapat
+    if (NG.MixKing && typeof NG.MixKing.isOpen === 'function' && NG.MixKing.isOpen()) {
+      NG.MixKing.close();
+      return true;
+    }
     const cprM = $('#cprModal');
     if (cprM && !cprM.classList.contains('hidden')) {
       closeCprModal();

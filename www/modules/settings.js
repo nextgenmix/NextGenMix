@@ -715,7 +715,7 @@
             ` : ""}
 
             <div class="ng-meta-pair" style="margin-top:auto;">
-              <div class="ng-meta-cell ok"><span>MOTOR</span><b>NextGen OS 1.0</b></div>
+              <div class="ng-meta-cell ok st-easter-target" data-stact="ngmix-easter" title="NG MIX · NextGen OS 1.0"><span>NG MIX · MOTOR</span><b>NextGen OS 1.0</b></div>
               <div class="ng-meta-cell"><span>AKTİF ROL</span><b>${esc(u.name)} (${u.level})</b></div>
             </div>
           </div>
@@ -2209,6 +2209,36 @@
       case "devtest-open":
         if (NG.DevTest && typeof NG.DevTest.open === "function") NG.DevTest.open();
         return;
+
+      case "ngmix-easter": {
+        const now = Date.now();
+        if (!ST._mkTapTs || (now - ST._mkTapTs) > 1800) {
+          ST._mkTapCount = 1;
+        } else {
+          ST._mkTapCount = (ST._mkTapCount || 0) + 1;
+        }
+        ST._mkTapTs = now;
+        if (ST._mkTapCount >= 5 && ST._mkTapCount < 7) {
+          toast(`🕹 ${7 - ST._mkTapCount}...`);
+        }
+        if (ST._mkTapCount >= 7) {
+          ST._mkTapCount = 0;
+          ST._mkTapTs = 0;
+          const liveConnected = Boolean(
+            NG.MixerBridge && NG.MixerBridge.connected && NG.MixerBridge.mode !== "demo"
+          );
+          if (liveConnected) {
+            const ok = window.confirm(
+              "Canlı mikser bağlantısı aktif! MIX KING arcade modunu yine de açmak istiyor musunuz?\n(Mikser bağlantısı arka planda korunur.)"
+            );
+            if (!ok) return;
+          }
+          if (NG.MixKing && typeof NG.MixKing.open === "function") {
+            NG.MixKing.open();
+          }
+        }
+        return;
+      }
 
       case "lic-clear":
         if (isAdmin() && NG.License) {

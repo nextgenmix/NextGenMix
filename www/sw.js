@@ -1,5 +1,5 @@
 /* NextGen Mix — service worker (network-first, offline shell fallback) */
-const CACHE = 'ngmix-shell-v124';
+const CACHE = 'ngmix-shell-v131';
 const SHELL = [
   './',
   './index.html',
@@ -32,6 +32,10 @@ const SHELL = [
   './modules/settings.js',
   './modules/mobile.css',
   './modules/mobile.js',
+  './modules/mix-king/mix-king.css',
+  './modules/mix-king/mix-king-sprites.js',
+  './modules/mix-king/mix-king-audio.js',
+  './modules/mix-king/mix-king.js',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png'

@@ -1,0 +1,347 @@
+/* =========================================================
+   NEXTGEN MIX · modules/mix-king/mix-king.css
+   İzole 2.5D Strikers / Tron Arcade Stilleri (v131)
+   - Bold'suz tipografi kuralına tam uyumlu (yalnızca 400 / 500)
+   ========================================================= */
+
+.mk-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9950;
+  background: #03050b;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  font-family: Roboto, 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-weight: 400;
+}
+.mk-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.mk-top-ctrl {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
+  display: flex;
+  gap: 8px;
+  z-index: 3;
+}
+.mk-icon-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid rgba(0, 240, 255, 0.45);
+  background: rgba(8, 16, 30, 0.78);
+  color: #e6f8ff;
+  font-size: 16px;
+  font-weight: 400;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.mk-icon-btn.mk-close {
+  border-color: rgba(255, 59, 92, 0.55);
+  color: #ff8aa0;
+}
+.mk-icon-btn.mk-on {
+  border-color: #00f0ff;
+  background: rgba(0, 240, 255, 0.22);
+  color: #ffffff;
+}
+/* Opsiyonel 4 Yönlü Sanal D-Pad (v131) */
+.mk-dpad {
+  position: absolute;
+  bottom: max(88px, calc(env(safe-area-inset-bottom) + 74px));
+  left: max(18px, env(safe-area-inset-left));
+  width: 132px;
+  height: 132px;
+  display: none;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 4px;
+  z-index: 4;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.mk-dpad-btn {
+  border-radius: 10px;
+  border: 1px solid rgba(0, 240, 255, 0.42);
+  background: rgba(8, 18, 34, 0.52);
+  color: rgba(214, 244, 255, 0.85);
+  font-size: 14px;
+  font-weight: 400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transition: background 0.08s ease, border-color 0.08s ease, color 0.08s ease;
+}
+.mk-dpad-btn.is-lit {
+  border-color: #00f0ff;
+  background: rgba(0, 240, 255, 0.3);
+  color: #ffffff;
+}
+.mk-dpad-mid {
+  border-radius: 50%;
+  border: 1px solid rgba(0, 240, 255, 0.2);
+  background: rgba(0, 240, 255, 0.06);
+  margin: 8px;
+  pointer-events: none;
+}
+.mk-act-btn {
+  position: absolute;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  width: 96px;
+  height: 58px;
+  border-radius: 12px;
+  background: rgba(8, 16, 30, 0.62);
+  color: #eaf7ff;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  z-index: 4;
+  touch-action: none;
+}
+.mk-act-btn.mk-bomb {
+  left: max(18px, env(safe-area-inset-left));
+  border: 1.5px solid rgba(255, 59, 92, 0.72);
+}
+.mk-act-btn.mk-shield {
+  right: max(18px, env(safe-area-inset-right));
+  border: 1.5px solid rgba(44, 255, 154, 0.72);
+}
+.mk-act-btn.mk-dim {
+  opacity: 0.36;
+}
+.mk-act-btn.mk-on {
+  background: rgba(44, 255, 154, 0.24);
+  border-color: #2cff9a;
+}
+.mk-act-lbl {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.6px;
+}
+.mk-act-val {
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.mk-modal {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(3, 6, 14, 0.62);
+}
+.mk-card {
+  width: min(520px, 94vw);
+  background: rgba(8, 15, 28, 0.94);
+  border: 1.5px solid rgba(0, 240, 255, 0.55);
+  border-radius: 14px;
+  padding: 20px 22px;
+  text-align: center;
+  color: #e8f6ff;
+}
+.mk-card.mk-victory {
+  border-color: rgba(255, 191, 46, 0.85);
+}
+.mk-card.mk-over {
+  border-color: rgba(255, 59, 92, 0.75);
+}
+.mk-kicker {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 1.8px;
+  color: #00f0ff;
+  margin-bottom: 6px;
+}
+.mk-card.mk-victory .mk-kicker {
+  color: #ffbf2e;
+}
+.mk-card.mk-over .mk-kicker {
+  color: #ff6b86;
+}
+.mk-title {
+  font-size: 30px;
+  font-weight: 500;
+  letter-spacing: 2.2px;
+  color: #ffffff;
+  margin-bottom: 4px;
+}
+.mk-sub {
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.8px;
+  color: #9bb8d6;
+  margin-bottom: 12px;
+}
+.mk-boss-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.mk-boss-strip span {
+  font-size: 10px;
+  font-weight: 500;
+  padding: 3px 8px;
+  border-radius: 99px;
+  border: 1px solid rgba(0, 240, 255, 0.32);
+  background: rgba(0, 240, 255, 0.08);
+  color: #cceeff;
+}
+.mk-hi {
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: #ffbf2e;
+  margin-bottom: 10px;
+}
+.mk-hint {
+  font-size: 11px;
+  font-weight: 400;
+  color: #88a4c2;
+  margin-bottom: 16px;
+}
+.mk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+.mk-btn {
+  min-width: 124px;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 9px;
+  border: 1px solid rgba(155, 184, 214, 0.45);
+  background: rgba(16, 28, 46, 0.9);
+  color: #e6f4ff;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.6px;
+  cursor: pointer;
+}
+.mk-btn.primary {
+  border-color: #00f0ff;
+  background: rgba(0, 240, 255, 0.18);
+  color: #ffffff;
+}
+.mk-card.mk-victory .mk-btn.primary {
+  border-color: #ffbf2e;
+  background: rgba(255, 191, 46, 0.22);
+}
+
+/* Çok Dilli Espirili Zorluk Seçici (v129) */
+.mk-diff-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  margin: 0 0 12px;
+}
+.mk-diff-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 7px 6px;
+  border-radius: 9px;
+  border: 1px solid rgba(155, 184, 214, 0.28);
+  background: rgba(12, 22, 38, 0.78);
+  color: #a8c2dc;
+  cursor: pointer;
+  font-family: inherit;
+  font-weight: 400;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+.mk-diff-btn .mk-diff-tag {
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 1px;
+  opacity: 0.85;
+}
+.mk-diff-btn .mk-diff-name {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.22;
+  color: #d6ecff;
+}
+.mk-diff-btn .mk-diff-perk {
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.45px;
+  padding: 2px 6px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #9ec2e6;
+  margin-top: 2px;
+  white-space: nowrap;
+}
+.mk-diff-btn.is-active[data-mkdiff="easy"] .mk-diff-perk {
+  background: rgba(44, 255, 154, 0.2);
+  color: #2cff9a;
+}
+.mk-diff-btn.is-active[data-mkdiff="normal"] .mk-diff-perk {
+  background: rgba(0, 240, 255, 0.2);
+  color: #00f0ff;
+}
+.mk-diff-btn.is-active[data-mkdiff="hard"] .mk-diff-perk {
+  background: rgba(255, 191, 46, 0.22);
+  color: #ffbf2e;
+}
+.mk-diff-btn.is-active[data-mkdiff="easy"] {
+  border-color: #2cff9a;
+  background: rgba(44, 255, 154, 0.15);
+  color: #2cff9a;
+}
+.mk-diff-btn.is-active[data-mkdiff="normal"] {
+  border-color: #00f0ff;
+  background: rgba(0, 240, 255, 0.15);
+  color: #00f0ff;
+}
+.mk-diff-btn.is-active[data-mkdiff="hard"] {
+  border-color: #ffbf2e;
+  background: rgba(255, 191, 46, 0.16);
+  color: #ffbf2e;
+}
+.mk-diff-btn.is-active .mk-diff-name {
+  color: #ffffff;
+}
+@media (max-height: 440px) {
+  .mk-card {
+    padding: 12px 16px;
+  }
+  .mk-title {
+    font-size: 24px;
+  }
+  .mk-boss-strip {
+    margin-bottom: 8px;
+  }
+  .mk-diff-row {
+    margin-bottom: 8px;
+  }
+  .mk-diff-btn {
+    padding: 5px 4px;
+  }
+  .mk-diff-btn .mk-diff-name {
+    font-size: 10px;
+  }
+  .mk-hint {
+    margin-bottom: 10px;
+  }
+}

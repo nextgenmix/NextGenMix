@@ -5449,3 +5449,16 @@ svg{display:block}
   letter-spacing: 0.15px !important;
   line-height: 38px !important;
 }
+
+/* =========================================================
+   v125 · MIX KING (2.5D Tron Arcade) & Gizli 7-Dokunuş Hedefi
+   ========================================================= */
+.st-easter-target {
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+.st-easter-target:active {
+  opacity: 0.82;
+}
