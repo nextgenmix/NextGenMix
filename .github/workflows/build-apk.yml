@@ -8,7 +8,10 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15 # 15 dakikayı aşarsa sunucuyu zorla kapatır
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ./android # <-- Buraya gradlew dosyasının bulunduğu gerçek klasör adını yaz
 
     steps:
       - name: Kodu İndir (Checkout)
@@ -20,6 +23,10 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
           cache: gradle
+          cache-dependency-path: |
+            **/build.gradle*
+            **/settings.gradle*
+            **/gradle-wrapper.properties
 
       - name: Gradlew Çalıştırma İzni Ver
         run: chmod +x ./gradlew
@@ -31,4 +38,4 @@ jobs:
         uses: actions/upload-artifact@v5
         with:
           name: app-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: android/app/build/outputs/apk/debug/*.apk # <-- Klasör adını buraya da ekle
