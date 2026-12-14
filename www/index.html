@@ -197,6 +197,18 @@
                     <div class="lab2">LR ASSIGN</div>
                     <button class="pillbtn green" data-tog="lrAssign" data-on="LR · ASSIGNED" data-off="LR · OFF"></button>
                   </div>
+                  <div class="pre-out-lr" id="xrSoloBox" style="display:none;flex-direction:column;gap:6px;margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,.08)">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+                      <span class="lab2" style="margin:0">🎧 SOLO / KULAKLIK</span>
+                      <span id="xrSoloLvVal" style="font:700 11px var(--mono);color:#1ec8ff">0.0 dB</span>
+                    </div>
+                    <input type="range" id="xrSoloLv" min="-60" max="10" step="0.5" value="0" style="width:100%;accent-color:#1ec8ff;touch-action:none">
+                    <div style="display:flex;gap:5px;flex-wrap:wrap">
+                      <button type="button" class="pillbtn" id="xrSoloSrcBtn" style="flex:1;min-width:92px;height:28px;font-size:10px">SRC: LR PFL</button>
+                      <button type="button" class="pillbtn amber" id="xrSoloDimBtn" style="height:28px;padding:0 10px;font-size:10px">DIM</button>
+                      <button type="button" class="pillbtn cyan" id="xrSoloMonoBtn" style="height:28px;padding:0 10px;font-size:10px">MONO</button>
+                    </div>
+                  </div>
                   <div class="pre-out-buslink" id="preOutBusLinkBox">
                     <div class="lab2">BUS STEREO LINK · <em id="preOutBusPair">BUS 1–2</em></div>
                     <button type="button" class="pillbtn green" id="preOutBusLinkBtn">LINK · OFF</button>
@@ -438,6 +450,7 @@
           <!-- ÜST: Geniş Grafik + 31-Bant RTA + HPF & 4-Bant Sürüklenebilir Eğri -->
           <div class="qu-graph-wrap">
             <div class="qu-rta-lbl" id="peqPeak">RTA Source: CH01 · PEAK: 400 Hz</div>
+            <button type="button" id="rtaPosBtn" title="XR18 RTA Konumu (PRE / POST EQ)" style="display:none;position:absolute;top:6px;right:8px;z-index:8;height:22px;padding:0 8px;border-radius:4px;border:1px solid rgba(30,200,255,.45);background:rgba(10,18,28,.85);color:#7ee6ff;font:700 9.5px var(--mono);cursor:pointer">RTA: POST</button>
             <canvas id="peqRtaCanvas" class="peq-rta-cv" aria-hidden="true"></canvas>
             <svg id="peqSvg" viewBox="0 0 800 260" preserveAspectRatio="none"></svg>
           </div>

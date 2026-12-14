@@ -1962,16 +1962,9 @@
       /* --- SHOW & BACKUP --- */
       case "show-export": {
         const payload = buildFullShowPayload();
-        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
         const safeName = (ST.show.currentName || "NextGen_Show").replace(/[^a-zA-Z0-9_-]/g, "_");
-        a.download = `${safeName}.json`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        ST.show.lastSaved = "Az önce JSON indirildi";
-        toast("⬇ Tam Show JSON indirildi");
+        NG.downloadTextFile(`${safeName}.json`, JSON.stringify(payload, null, 2), "application/json");
+        ST.show.lastSaved = "Az önce JSON kaydedildi";
         break;
       }
 

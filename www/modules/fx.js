@@ -34,16 +34,27 @@ const FX_CATALOG = [
   { id: 18, cat: 'dlymod', kind: 'mod',    vis: 'rotary',  tap: false, name: 'ROTARY SPKR',   sub: 'LESLIE CABINET', dual: false, color: '#ff9f1c', defMode: 'INSERT' },
   { id: 19, cat: 'dlymod', kind: 'mod',    vis: 'tremolo', tap: true,  name: 'TREMOLO / PAN', sub: 'AUTO PANNER',    dual: false, color: '#ffb830', defMode: 'INSERT' },
   { id: 20, cat: 'dlymod', kind: 'mod',    vis: 'suboct',  tap: false, name: 'SUB OCTAVER',   sub: 'BASS SUB GEN',   dual: false, color: '#ff6b74', defMode: 'INSERT' },
+  { id: 21, cat: 'dlymod', kind: 'delay',  vis: 'delay',   tap: true,  name: 'MOD DELAY',     sub: 'CHORUS DELAY',   dual: false, color: '#2ee673', defMode: 'SEND' },
   { id: 22, cat: 'dlymod', kind: 'mod',    vis: 'pitch',   tap: false, name: 'PITCH SHIFT',   sub: 'STEREO DETUNE',  dual: false, color: '#c97aff', defMode: 'SEND' },
   { id: 23, cat: 'dlymod', kind: 'mod',    vis: 'pitch',   tap: false, name: 'DUAL PITCH',    sub: 'A/B DETUNE',     dual: true,  color: '#b47aff', defMode: 'SEND' },
+  { id: 24, cat: 'dlymod', kind: 'delay',  vis: 'delay',   tap: true,  name: 'DELAY+CHAMBER', sub: 'COMBO DLY/VERB', dual: false, color: '#38d4ff', defMode: 'SEND' },
+  { id: 25, cat: 'dlymod', kind: 'mod',    vis: 'chorus',  tap: false, name: 'CHORUS+CHAMB',  sub: 'COMBO CHO/VERB', dual: false, color: '#5ce1e6', defMode: 'SEND' },
+  { id: 26, cat: 'dlymod', kind: 'mod',    vis: 'flanger', tap: false, name: 'FLANG+CHAMBER', sub: 'COMBO FLG/VERB', dual: false, color: '#45b7ff', defMode: 'SEND' },
+  { id: 27, cat: 'dlymod', kind: 'delay',  vis: 'delay',   tap: true,  name: 'DELAY+CHORUS',  sub: 'COMBO DLY/CHO',  dual: false, color: '#26d98c', defMode: 'SEND' },
+  { id: 28, cat: 'dlymod', kind: 'delay',  vis: 'delay',   tap: true,  name: 'DELAY+FLANGER', sub: 'COMBO DLY/FLG',  dual: false, color: '#47e866', defMode: 'SEND' },
+  { id: 29, cat: 'dlymod', kind: 'delay',  vis: 'filter',  tap: true,  name: 'MODFLT+DELAY',  sub: 'FILTERED DELAY', dual: false, color: '#9c7aff', defMode: 'SEND' },
 
-  // GEQ & EQ (INSERT)
+  // GEQ & VINTAGE EQ (INSERT)
+  { id: 31, cat: 'geq',    kind: 'dyn',    vis: 'vu',      tap: false, name: 'XTEC EQ1',      sub: 'PULTEC EQP-1A',  dual: false, color: '#ff9f1c', defMode: 'INSERT', dynStyle: 'la2a' },
   { id: 32, cat: 'geq',    kind: 'geq',    vis: 'geq',     tap: false, name: 'DUAL GEQ 31',   sub: '31-BAND A/B',    dual: true,  color: '#ff9f1c', defMode: 'INSERT' },
   { id: 33, cat: 'geq',    kind: 'geq',    vis: 'geq',     tap: false, name: 'STEREO GEQ 31', sub: '31-BAND STEREO', dual: false, color: '#ffb830', defMode: 'INSERT' },
   { id: 34, cat: 'geq',    kind: 'geq',    vis: 'geq',     tap: false, name: 'DUAL TruEQ',    sub: '31-B PHASE LIN', dual: true,  color: '#ffa93a', defMode: 'INSERT' },
   { id: 35, cat: 'geq',    kind: 'geq',    vis: 'geq',     tap: false, name: 'STEREO TruEQ',  sub: '31-B PHASE LIN', dual: false, color: '#ffc252', defMode: 'INSERT' },
+  { id: 38, cat: 'geq',    kind: 'dyn',    vis: 'vu',      tap: false, name: 'XTEC EQ5',      sub: 'PULTEC MEQ-5',   dual: false, color: '#ffb830', defMode: 'INSERT', dynStyle: 'la2a' },
+  { id: 39, cat: 'geq',    kind: 'dyn',    vis: 'vu',      tap: false, name: 'DUAL XTEC EQ5', sub: 'A/B PULTEC EQ5', dual: true,  color: '#ffa93a', defMode: 'INSERT', dynStyle: 'la2a' },
 
   // DYNAMICS & ENHANCER (INSERT)
+  { id: 30, cat: 'dyn',    kind: 'dyn',    vis: 'fet',     tap: false, name: 'WAVE DESIGNER', sub: 'TRANSIENT SHP',  dual: false, color: '#ff7b3b', defMode: 'INSERT', dynStyle: '1176' },
   { id: 56, cat: 'dyn',    kind: 'dyn',    vis: 'vu',      tap: false, name: 'LEISURE LA-2A', sub: 'OPTICAL COMP',   dual: false, color: '#ff9f1c', defMode: 'INSERT', dynStyle: 'la2a' },
   { id: 57, cat: 'dyn',    kind: 'dyn',    vis: 'vu',      tap: false, name: 'DUAL LA-2A',    sub: 'A/B OPTICAL',    dual: true,  color: '#ff9f1c', defMode: 'INSERT', dynStyle: 'la2a' },
   { id: 58, cat: 'dyn',    kind: 'dyn',    vis: 'fet',     tap: false, name: 'ULTIMO 1176',   sub: 'FET LIMITER',    dual: false, color: '#ff6b74', defMode: 'INSERT', dynStyle: '1176' },
@@ -51,12 +62,21 @@ const FX_CATALOG = [
   { id: 53, cat: 'dyn',    kind: 'dyn',    vis: 'comb',    tap: false, name: 'COMBINATOR',    sub: '5-BAND MASTER',  dual: false, color: '#1ec8ff', defMode: 'INSERT', dynStyle: 'comb' },
   { id: 52, cat: 'dyn',    kind: 'dyn',    vis: 'lim',     tap: false, name: 'PRECISION LIM', sub: 'BRICKWALL LIM',  dual: false, color: '#ff5460', defMode: 'INSERT', dynStyle: 'lim' },
   { id: 54, cat: 'dyn',    kind: 'dyn',    vis: 'vu',      tap: false, name: 'FAIR COMP',     sub: 'TUBE VARI-MU',   dual: false, color: '#e6b800', defMode: 'INSERT', dynStyle: 'la2a' },
+  { id: 55, cat: 'dyn',    kind: 'dyn',    vis: 'vu',      tap: false, name: 'M/S FAIR COMP', sub: 'MID/SIDE TUBE',  dual: true,  color: '#e6b800', defMode: 'INSERT', dynStyle: 'la2a' },
   { id: 36, cat: 'dyn',    kind: 'dyn',    vis: 'deess',   tap: false, name: 'DUAL DeEsser',  sub: 'A/B S-CONTROL',  dual: true,  color: '#2ee673', defMode: 'INSERT', dynStyle: 'deess' },
   { id: 37, cat: 'dyn',    kind: 'dyn',    vis: 'deess',   tap: false, name: 'STEREO DeEsser',sub: 'VOCAL S-CUT',    dual: false, color: '#2ee673', defMode: 'INSERT', dynStyle: 'deess' },
+  { id: 40, cat: 'dyn',    kind: 'dyn',    vis: 'comb',    tap: false, name: 'MULTIBAND PRO', sub: '5-BAND X-AIR',   dual: false, color: '#38bdf8', defMode: 'INSERT', dynStyle: 'comb' },
   { id: 41, cat: 'dyn',    kind: 'dyn',    vis: 'gonio',   tap: false, name: 'ENHANCER',      sub: 'BASS/HI SHINE',  dual: false, color: '#38d4ff', defMode: 'INSERT', dynStyle: 'enh' },
+  { id: 42, cat: 'dyn',    kind: 'dyn',    vis: 'gonio',   tap: false, name: 'DUAL ENHANCER', sub: 'A/B ENHANCER',   dual: true,  color: '#38d4ff', defMode: 'INSERT', dynStyle: 'enh' },
   { id: 43, cat: 'dyn',    kind: 'dyn',    vis: 'gonio',   tap: false, name: 'EXCITER',       sub: 'HARMONIC AIR',   dual: false, color: '#5ce1e6', defMode: 'INSERT', dynStyle: 'enh' },
+  { id: 44, cat: 'dyn',    kind: 'dyn',    vis: 'comb',    tap: false, name: 'DUAL MULTIBAND',sub: 'A/B 5-BAND DYN', dual: true,  color: '#5ce1e6', defMode: 'INSERT', dynStyle: 'comb' },
   { id: 45, cat: 'dyn',    kind: 'dyn',    vis: 'gonio',   tap: false, name: 'STEREO IMAGER', sub: 'M/S WIDTH',      dual: false, color: '#c97aff', defMode: 'INSERT', dynStyle: 'enh' },
-  { id: 48, cat: 'dyn',    kind: 'dyn',    vis: 'amp',     tap: false, name: 'DUAL GTR AMP',  sub: 'TUBE CAB SIM',   dual: true,  color: '#ff7b3b', defMode: 'INSERT', dynStyle: 'amp' }
+  { id: 46, cat: 'dyn',    kind: 'dyn',    vis: 'gonio',   tap: false, name: 'EDISON EX1',    sub: 'SPATIAL WIDEN',  dual: false, color: '#a882ff', defMode: 'INSERT', dynStyle: 'enh' },
+  { id: 47, cat: 'dyn',    kind: 'dyn',    vis: 'gonio',   tap: false, name: 'SOUND MAXER',   sub: 'SONIC CLARITY',  dual: false, color: '#2ee673', defMode: 'INSERT', dynStyle: 'enh' },
+  { id: 48, cat: 'dyn',    kind: 'dyn',    vis: 'amp',     tap: false, name: 'DUAL GTR AMP',  sub: 'TUBE CAB SIM',   dual: true,  color: '#ff7b3b', defMode: 'INSERT', dynStyle: 'amp' },
+  { id: 49, cat: 'dyn',    kind: 'dyn',    vis: 'amp',     tap: false, name: 'STEREO GTR AMP',sub: 'CLASSIC AMP',    dual: false, color: '#ff7b3b', defMode: 'INSERT', dynStyle: 'amp' },
+  { id: 50, cat: 'dyn',    kind: 'dyn',    vis: 'amp',     tap: false, name: 'DUAL TUBE STG', sub: 'A/B WARM DRIVE', dual: true,  color: '#ff9f1c', defMode: 'INSERT', dynStyle: 'amp' },
+  { id: 51, cat: 'dyn',    kind: 'dyn',    vis: 'amp',     tap: false, name: 'STEREO TUBE',   sub: 'ANALOG WARMTH',  dual: false, color: '#ff9f1c', defMode: 'INSERT', dynStyle: 'amp' }
 ];
 
 const GEQ_FREQS = [

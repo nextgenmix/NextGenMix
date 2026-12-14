@@ -132,6 +132,7 @@ function renderBotRail() {
       <button class="rb cyan ${S.rt.ioSub === 'inputs' ? 'on' : ''}" data-iosub="inputs">INPUTS<br>(1–16·AUX)</button>
       <button class="rb ${S.rt.ioSub === 'outputs' ? 'on' : ''}" data-iosub="outputs">AUX / MAIN<br>OUTPUTS</button>
       <button class="rb ${S.rt.ioSub === 'usb' ? 'on' : ''}" data-iosub="usb">USB 18x18<br>SENDS</button>
+      <button class="rb amber ${S.rt.ioSub === 'p16' ? 'on' : ''}" data-iosub="p16">ULTRANET<br>P16 (1–16)</button>
       <div class="grow"></div>
       <button class="rb amber o2" id="rtMacroAnalog">1:1<br>ANALOG</button>
       <button class="rb cyan o2" id="rtMacroVsc">VIRTUAL<br>S.CHECK</button>`;
@@ -1155,8 +1156,8 @@ function renderIoScreen(center) {
     <section class="rt-card cyan-b rt-io-top">
       <div class="rt-head">
         <div class="rt-title">
-          <b>${S.rt.ioSub === 'inputs' ? 'INPUT PATCH · ANALOG SAHNE ↔ USB VIRTUAL SOUNDCHECK' : S.rt.ioSub === 'outputs' ? 'AUX / MAIN OUTPUT PATCH · FİZİKSEL XLR ÇIKIŞLARI' : 'USB 18x18 & ULTRANET P16 ROUTING'}</b>
-          <span>${ioV === 'dots' ? 'Standart Noktalı Matris: LOCAL XLR (Kırmızı) ↔ USB B (Mavi) tek dokunuşla seçin' : (ioV === 'matrix' ? 'X-Point Çapraz Nokta Matrisi: Kesişim kutusuna dokunarak port atayın' : 'Hızlı Kanal Patch: Her kanal için fiziksel XLR veya USB kaynağını seçin')}</span>
+          <b>${S.rt.ioSub === 'inputs' ? 'INPUT PATCH · ANALOG SAHNE ↔ USB VIRTUAL SOUNDCHECK' : S.rt.ioSub === 'outputs' ? 'AUX / MAIN OUTPUT PATCH · FİZİKSEL XLR ÇIKIŞLARI' : S.rt.ioSub === 'p16' ? 'ULTRANET P16 (1–16) · KİŞİSEL MONİTÖR DAĞITIMI' : 'USB 18x18 SENDS · ÇOK KANALLI KAYIT ÇIKIŞI'}</b>
+          <span>${S.rt.ioSub === 'inputs' ? (ioV === 'dots' ? 'Standart Noktalı Matris: LOCAL XLR (Kırmızı) ↔ USB B (Mavi) tek dokunuşla seçin' : (ioV === 'matrix' ? 'X-Point Çapraz Nokta Matrisi: Kesişim kutusuna dokunarak port atayın' : 'Hızlı Kanal Patch: Her kanal için fiziksel XLR veya USB kaynağını seçin')) : (S.rt.ioSub === 'p16' ? 'Her P16 kanalının kaynağını ve tap noktasını dokunarak değiştirin' : 'Kaynak ve tap noktasını dokunarak değiştirin')}</span>
         </div>
         <div class="rt-head-tools">
           ${S.rt.ioSub === 'inputs' ? patchLockBtnHtml() : ''}
@@ -1221,6 +1222,8 @@ function renderIoScreen(center) {
     else renderInputList(body);
   } else if (S.rt.ioSub === 'outputs') {
     renderOutputList(body);
+  } else if (S.rt.ioSub === 'p16') {
+    renderP16List(body);
   } else {
     renderUsbList(body);
   }
@@ -1293,26 +1296,73 @@ function renderInputMatrix(body) {
   body.appendChild(wrap);
 }
 
+const XR_OUT_SRCS = [
+  ...Array.from({ length: 16 }, (_, i) => ({ idx: i, lbl: 'CH ' + String(i + 1).padStart(2, '0') })),
+  { idx: 16, lbl: 'AUX L' }, { idx: 17, lbl: 'AUX R' },
+  { idx: 18, lbl: 'FX1 L' }, { idx: 19, lbl: 'FX1 R' },
+  { idx: 20, lbl: 'FX2 L' }, { idx: 21, lbl: 'FX2 R' },
+  { idx: 22, lbl: 'FX3 L' }, { idx: 23, lbl: 'FX3 R' },
+  { idx: 24, lbl: 'FX4 L' }, { idx: 25, lbl: 'FX4 R' },
+  { idx: 26, lbl: 'BUS 1' }, { idx: 27, lbl: 'BUS 2' }, { idx: 28, lbl: 'BUS 3' },
+  { idx: 29, lbl: 'BUS 4' }, { idx: 30, lbl: 'BUS 5' }, { idx: 31, lbl: 'BUS 6' },
+  { idx: 36, lbl: 'MAIN L' }, { idx: 37, lbl: 'MAIN R' },
+  { idx: 38, lbl: 'MON L' }, { idx: 39, lbl: 'MON R' }
+];
+const XR_MAIN_SRCS = [
+  { idx: 0, lbl: 'MAIN L' }, { idx: 1, lbl: 'MAIN R' },
+  { idx: 2, lbl: 'MON L' }, { idx: 3, lbl: 'MON R' }
+];
+function xrSrcLabel(idx) {
+  const f = XR_OUT_SRCS.find(x => x.idx === (idx | 0));
+  return f ? f.lbl : ('SRC ' + (idx | 0));
+}
+function ensureXrIoState() {
+  if (!S.xrIo) {
+    S.xrIo = {
+      mainSrc: [0, 1],
+      auxSrc: [26, 27, 28, 29, 30, 31],
+      usbSrc: Array.from({ length: 18 }, (_, i) => i),
+      p16Src: Array.from({ length: 16 }, (_, i) => i),
+      p16Pos: Array.from({ length: 16 }, () => 3)
+    };
+  }
+  return S.xrIo;
+}
+
 function renderOutputList(body) {
+  const io = ensureXrIoState();
   const grid = document.createElement('div');
   grid.className = 'rt-io-grid';
   if (!Array.isArray(S.outTaps) || S.outTaps.length < 6) {
     S.outTaps = ['POST-FD', 'POST-FD', 'POST-FD', 'POST-FD', 'POST-FD', 'POST-FD'];
   }
-  const tapList = OUT_TAPS || ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD', 'POST-FD+M'];
+  const tapList = ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD', 'POST-FD+M'];
   const outs = [
-    ...BUS_NAMES.map((n, k) => ({ auxNum: k + 1, out: `AUX OUT ${k + 1} (XLR)`, src: `BUS ${k + 1} · ${n}`, tap: S.outTaps[k] || 'POST-FD' })),
-    { auxNum: 0, out: 'MAIN OUT L (XLR)', src: 'MAIN LR · LEFT', tap: 'MAIN LR · POST-FD' },
-    { auxNum: 0, out: 'MAIN OUT R (XLR)', src: 'MAIN LR · RIGHT', tap: 'MAIN LR · POST-FD' }
+    ...BUS_NAMES.map((n, k) => ({ auxNum: k + 1, mainNum: 0, out: `AUX OUT ${k + 1} (XLR)`, sub: `Varsayılan: BUS ${k + 1} · ${n}`, tap: S.outTaps[k] || 'POST-FD' })),
+    { auxNum: 0, mainNum: 1, out: 'MAIN OUT L (XLR)', sub: 'Ana Çıkış Sol', tap: 'POST-FD' },
+    { auxNum: 0, mainNum: 2, out: 'MAIN OUT R (XLR)', sub: 'Ana Çıkış Sağ', tap: 'POST-FD' }
   ];
   outs.forEach(o => {
     const row = document.createElement('div');
     row.className = 'rt-io-row';
     if (o.auxNum > 0) {
+      const srcIdx = io.auxSrc[o.auxNum - 1] ?? (25 + o.auxNum);
       row.innerHTML = `
-        <div class="rt-io-ch"><b>${o.out}</b><span>${o.src}</span></div>
-        <div class="rt-io-sw"><button class="rt-ptbtn on-xlr" title="Çıkış tap noktasını değiştir">${o.tap}</button></div>`;
-      row.querySelector('button').onclick = e => {
+        <div class="rt-io-ch"><b>${o.out}</b><span>${o.sub}</span></div>
+        <div class="rt-io-sw" style="gap:6px">
+          <button type="button" class="rt-ptbtn on-usb" data-role="src" title="Çıkış kaynağını değiştir">${xrSrcLabel(srcIdx)}</button>
+          <button type="button" class="rt-ptbtn on-xlr" data-role="tap" title="Çıkış tap noktasını değiştir">${o.tap}</button>
+        </div>`;
+      row.querySelector('[data-role="src"]').onclick = e => {
+        if (isPatchLockedGuard()) return;
+        const curPos = Math.max(0, XR_OUT_SRCS.findIndex(x => x.idx === (io.auxSrc[o.auxNum - 1] ?? (25 + o.auxNum))));
+        const next = XR_OUT_SRCS[(curPos + 1) % XR_OUT_SRCS.length];
+        io.auxSrc[o.auxNum - 1] = next.idx;
+        e.target.textContent = next.lbl;
+        if (NG.MixerBridge && NG.MixerBridge.setAuxOutSrc) NG.MixerBridge.setAuxOutSrc(o.auxNum, next.idx);
+      };
+      row.querySelector('[data-role="tap"]').onclick = e => {
+        if (isPatchLockedGuard()) return;
         const idx = tapList.indexOf(S.outTaps[o.auxNum - 1] || 'POST-FD');
         const nextTap = tapList[(idx + 1) % tapList.length];
         S.outTaps[o.auxNum - 1] = nextTap;
@@ -1320,12 +1370,58 @@ function renderOutputList(body) {
         if (NG.MixerBridge) NG.MixerBridge.setAuxOutTap(o.auxNum, nextTap);
       };
     } else {
+      const mIdx = io.mainSrc[o.mainNum - 1] ?? (o.mainNum - 1);
+      const mObj = XR_MAIN_SRCS.find(x => x.idx === mIdx) || XR_MAIN_SRCS[0];
       row.innerHTML = `
-        <div class="rt-io-ch"><b>${o.out}</b><span>${o.src}</span></div>
-        <div class="rt-io-sw"><span class="rt-ptbtn fixed-out">${o.tap}</span></div>`;
+        <div class="rt-io-ch"><b>${o.out}</b><span>${o.sub}</span></div>
+        <div class="rt-io-sw"><button type="button" class="rt-ptbtn on-xlr" data-role="msrc" title="Main XLR kaynağını değiştir">${mObj.lbl}</button></div>`;
+      row.querySelector('[data-role="msrc"]').onclick = e => {
+        if (isPatchLockedGuard()) return;
+        const curPos = Math.max(0, XR_MAIN_SRCS.findIndex(x => x.idx === (io.mainSrc[o.mainNum - 1] ?? 0)));
+        const next = XR_MAIN_SRCS[(curPos + 1) % XR_MAIN_SRCS.length];
+        io.mainSrc[o.mainNum - 1] = next.idx;
+        e.target.textContent = next.lbl;
+        if (NG.MixerBridge && NG.MixerBridge.setMainOutSrc) NG.MixerBridge.setMainOutSrc(o.mainNum, next.idx);
+      };
     }
     grid.appendChild(row);
   });
+  body.appendChild(grid);
+}
+
+function renderP16List(body) {
+  const io = ensureXrIoState();
+  const grid = document.createElement('div');
+  grid.className = 'rt-io-grid';
+  const P16_TAPS = ['IN/LC', 'IN/LC+M', 'PRE-EQ', 'PRE-EQ+M', 'POST-EQ', 'POST-EQ+M', 'PRE-FD', 'PRE-FD+M', 'POST-FD', 'POST-FD+M'];
+  for (let i = 0; i < 16; i++) {
+    const srcIdx = io.p16Src[i] ?? i;
+    const posIdx = Math.max(0, Math.min(P16_TAPS.length - 1, io.p16Pos[i] ?? 3));
+    const row = document.createElement('div');
+    row.className = 'rt-io-row';
+    row.innerHTML = `
+      <div class="rt-io-ch"><b>P16 CH ${String(i + 1).padStart(2, '0')}</b><span>Ultranet Monitör Kanalı</span></div>
+      <div class="rt-io-sw" style="gap:6px">
+        <button type="button" class="rt-ptbtn on-usb" data-role="src">${xrSrcLabel(srcIdx)}</button>
+        <button type="button" class="rt-ptbtn on-xlr" data-role="pos">${P16_TAPS[posIdx]}</button>
+      </div>`;
+    row.querySelector('[data-role="src"]').onclick = e => {
+      if (isPatchLockedGuard()) return;
+      const curPos = Math.max(0, XR_OUT_SRCS.findIndex(x => x.idx === (io.p16Src[i] ?? i)));
+      const next = XR_OUT_SRCS[(curPos + 1) % XR_OUT_SRCS.length];
+      io.p16Src[i] = next.idx;
+      e.target.textContent = next.lbl;
+      if (NG.MixerBridge && NG.MixerBridge.setP16Out) NG.MixerBridge.setP16Out(i + 1, next.idx, undefined);
+    };
+    row.querySelector('[data-role="pos"]').onclick = e => {
+      if (isPatchLockedGuard()) return;
+      const nextPos = ((io.p16Pos[i] ?? 3) + 1) % P16_TAPS.length;
+      io.p16Pos[i] = nextPos;
+      e.target.textContent = P16_TAPS[nextPos];
+      if (NG.MixerBridge && NG.MixerBridge.setP16Out) NG.MixerBridge.setP16Out(i + 1, undefined, nextPos);
+    };
+    grid.appendChild(row);
+  }
   body.appendChild(grid);
 }
 

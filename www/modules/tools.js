@@ -1318,8 +1318,13 @@
       if (!rta.freeze) {
         let tgt = 0;
         if (lm) {
-          const ri = Math.min(99, Math.floor((i / RTA_N) * 100));
-          tgt = clamp((lm.rta[ri] + 75) / 70, 0.02, 0.96);
+          const rStart = Math.min(99, Math.floor((i / RTA_N) * 100));
+          const rEnd = Math.min(100, Math.max(rStart + 1, Math.floor(((i + 1) / RTA_N) * 100)));
+          let binDb = -90;
+          for (let ri = rStart; ri < rEnd; ri++) {
+            if (lm.rta[ri] > binDb) binDb = lm.rta[ri];
+          }
+          tgt = binDb <= -88 ? 0 : clamp((binDb + 66) / 60, 0.015, 1.0);
         } else {
           // Gerçekçi sahne spektrumu (yana kaymayan, yerinde dikey sıçrayan müzik + hafif 2.0 kHz feedback tepe)
           const logF = Math.log10(f);

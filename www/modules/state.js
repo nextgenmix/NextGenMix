@@ -940,4 +940,44 @@ NG.dbToT = function(db) { for (let i = 0; i < FM.length - 1; i++) { const [d0, t
 NG.tToDb = function(t) { for (let i = 0; i < FM.length - 1; i++) { const [d0, t0] = FM[i], [d1, t1] = FM[i + 1]; if (t >= t0 && t <= t1) return d0 + (d1 - d0) * (t - t0) / (t1 - t0); } return -100; };
 NG.topCss = t => `calc(14px + (100% - 28px) * ${t})`;
 NG.dbTxt = db => db <= -99 ? '-∞ dB' : NG.sgn(db, 1).replace('+0.0', '0.0') + ' dB';
+
+// Android WebView (NativeFiles -> Downloads/NextGenMix) + Tarayıcı ortak TXT/JSON indirme yardımcısı
+NG.downloadTextFile = function(filename, content, mimeType) {
+  const safeName = String(filename || 'nextgen_export.txt').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const mime = mimeType || (safeName.endsWith('.json') ? 'application/json;charset=utf-8' : 'text/plain;charset=utf-8');
+  const text = String(content == null ? '' : content);
+  if (window.NativeFiles && typeof window.NativeFiles.saveTextFile === 'function') {
+    try {
+      const res = String(window.NativeFiles.saveTextFile(safeName, text, mime.split(';')[0]) || '');
+      if (res.startsWith('OK:')) {
+        const savedPath = res.slice(3);
+        if (typeof NG.showToast === 'function') NG.showToast(`⬇ Kaydedildi: ${savedPath}`);
+        return { ok: true, native: true, path: savedPath };
+      }
+      if (typeof NG.showToast === 'function') NG.showToast(`⚠ Kayıt hatası: ${res}`);
+      return { ok: false, native: true, error: res };
+    } catch (e) {
+      if (typeof NG.showToast === 'function') NG.showToast(`⚠ Kayıt hatası: ${e.message || e}`);
+      return { ok: false, native: true, error: String(e) };
+    }
+  }
+  try {
+    const blob = new Blob([text], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = safeName;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      try { document.body.removeChild(a); } catch (_) {}
+      URL.revokeObjectURL(url);
+    }, 1200);
+    if (typeof NG.showToast === 'function') NG.showToast(`⬇ İndirildi: ${safeName}`);
+    return { ok: true, native: false, path: safeName };
+  } catch (e) {
+    if (typeof NG.showToast === 'function') NG.showToast(`⚠ İndirme hatası: ${e.message || e}`);
+    return { ok: false, native: false, error: String(e) };
+  }
+};
 })();

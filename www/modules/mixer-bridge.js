@@ -38,7 +38,9 @@ NG.MixerBridge = {
     ch: new Float32Array(40).fill(-90),
     bus: new Float32Array(16).fill(-90),
     fx: new Float32Array(4).fill(-90),
+    fxSend: new Float32Array(4).fill(-90),
     lr: new Float32Array(2).fill(-90),
+    solo: new Float32Array(2).fill(-90),
     rta: new Float32Array(100).fill(-90),
     rta31: new Float32Array(31).fill(-90),
     gateGr: new Float32Array(32).fill(0),
@@ -219,6 +221,25 @@ NG.MixerBridge = {
         if (res.events && res.events.length) {
           this._logTraffic('RX', '/qu24/native', [res.events.join(' · ')]);
         }
+        if (res.gotDump06 && typeof drv.buildNativeLibraryRequests === 'function') {
+          const qu = NG.S && NG.S.qu24;
+          const needLibs = !qu || !Array.isArray(qu.hwFxLib) || !qu.hwFxLib.length;
+          if (needLibs && !this._quLibTimer) {
+            this._quLibTimer = setTimeout(() => {
+              this._quLibTimer = null;
+              if (this._tcp && this._tcp.isAuxConnected && this._tcp.isAuxConnected()) {
+                drv.buildNativeLibraryRequests().forEach((pkt, i) => {
+                  setTimeout(() => {
+                    if (this._tcp && this._tcp.isAuxConnected && this._tcp.isAuxConnected()) {
+                      this._tcp.sendAux(pkt);
+                    }
+                  }, i * 180);
+                });
+              }
+            }, 600);
+          }
+        }
+        const auxHandled = !!(res.handled || res.changed || (res.events && res.events.length));
         if (this._rxTap) {
           try {
             this._rxTap({
@@ -226,7 +247,7 @@ NG.MixerBridge = {
               events: res.events || [],
               frames: res.frames || [],
               raw: u8,
-              handled: !!res.changed || !!(res.events && res.events.length)
+              handled: auxHandled
             });
           } catch (_) {}
         }
@@ -277,6 +298,7 @@ NG.MixerBridge = {
           if (res.events && res.events.length) {
             this._logTraffic('RX', '/qu24/midi', [res.events.join(' · ')]);
           }
+          const midiHandled = !!(res.handled || res.changed || (res.events && res.events.length));
           if (this._rxTap) {
             try {
               this._rxTap({
@@ -284,7 +306,7 @@ NG.MixerBridge = {
                 events: res.events || [],
                 frames: res.frames || [],
                 raw: u8,
-                handled: !!res.changed || !!(res.events && res.events.length)
+                handled: midiHandled
               });
             } catch (_) {}
           }
@@ -1073,6 +1095,8 @@ NG.MixerBridge = {
         if (opts && opts.native51326) {
           if (this._tcp.isAuxConnected && this._tcp.isAuxConnected()) {
             this._tcp.sendAux(rawBytes);
+          } else if (opts.fallbackBytes && this._tcp.isConnected && this._tcp.isConnected()) {
+            this._tcp.send(opts.fallbackBytes);
           }
         } else if (this._tcp.isConnected && this._tcp.isConnected()) {
           this._tcp.send(rawBytes);
@@ -1154,13 +1178,16 @@ NG.MixerBridge = {
     }
     this._localTouchTs[address] = performance.now();
     if (opts.throttleKey) {
-      this._throttlePending[opts.throttleKey] = { address, args, rawBytes: opts.rawBytes || null, native51326: !!opts.native51326 };
+      this._throttlePending[opts.throttleKey] = {
+        address, args, rawBytes: opts.rawBytes || null,
+        native51326: !!opts.native51326, fallbackBytes: opts.fallbackBytes || null
+      };
       if (!this._throttleTimers[opts.throttleKey]) {
         const flush = () => {
           const item = this._throttlePending[opts.throttleKey];
           delete this._throttlePending[opts.throttleKey];
           if (item) {
-            this._sendRaw(item.address, item.args, item.rawBytes, item.native51326 ? { native51326: true } : null);
+            this._sendRaw(item.address, item.args, item.rawBytes, item.native51326 ? { native51326: true, fallbackBytes: item.fallbackBytes } : null);
             this._throttleTimers[opts.throttleKey] = setTimeout(flush, FADER_THROTTLE_MS);
           } else {
             delete this._throttleTimers[opts.throttleKey];
@@ -1170,7 +1197,7 @@ NG.MixerBridge = {
       }
       return;
     }
-    this._sendRaw(address, args, opts.rawBytes || null, opts.native51326 ? { native51326: true } : null);
+    this._sendRaw(address, args, opts.rawBytes || null, opts.native51326 ? { native51326: true, fallbackBytes: opts.fallbackBytes || null } : null);
   },
 
   _execCmd(cmd, opts) {
@@ -1179,12 +1206,22 @@ NG.MixerBridge = {
       for (let i = 0; i < cmd.length; i++) {
         const c = cmd[i];
         if (c) {
-          const extra = Object.assign({}, opts, c.rawBytes ? { rawBytes: c.rawBytes } : null, c.native51326 ? { native51326: true } : null);
+          const extra = Object.assign(
+            {}, opts,
+            c.rawBytes ? { rawBytes: c.rawBytes } : null,
+            c.native51326 ? { native51326: true } : null,
+            c.fallbackBytes ? { fallbackBytes: c.fallbackBytes } : null
+          );
           this.send(c.address, c.args, extra);
         }
       }
     } else {
-      const extra = Object.assign({}, opts, cmd.rawBytes ? { rawBytes: cmd.rawBytes } : null, cmd.native51326 ? { native51326: true } : null);
+      const extra = Object.assign(
+        {}, opts,
+        cmd.rawBytes ? { rawBytes: cmd.rawBytes } : null,
+        cmd.native51326 ? { native51326: true } : null,
+        cmd.fallbackBytes ? { fallbackBytes: cmd.fallbackBytes } : null
+      );
       this.send(cmd.address, cmd.args, extra);
     }
   },
@@ -1707,6 +1744,12 @@ NG.MixerBridge = {
   },
 
   setRtaSource(kind, idx0)          { const d = this.getDriver(); if (d && d.cmdRtaSource) this._execCmd(d.cmdRtaSource(kind, idx0)); },
+  setRtaPos(isPost)                 { const d = this.getDriver(); if (d && d.cmdRtaPos) this._execCmd(d.cmdRtaPos(!!isPost)); },
+  setSolo(params)                   { const d = this.getDriver(); if (d && d.cmdSolo) this._execCmd(d.cmdSolo(params)); },
+  setUsbSendSrc(usb1To18, srcIdx)   { const d = this.getDriver(); if (d && d.cmdUsbSendSrc) this._execCmd(d.cmdUsbSendSrc(usb1To18, srcIdx)); },
+  setAuxOutSrc(aux1To6, srcIdx)     { const d = this.getDriver(); if (d && d.cmdAuxOutSrc) this._execCmd(d.cmdAuxOutSrc(aux1To6, srcIdx)); },
+  setMainOutSrc(out1To2, srcIdx)    { const d = this.getDriver(); if (d && d.cmdMainOutSrc) this._execCmd(d.cmdMainOutSrc(out1To2, srcIdx)); },
+  setP16Out(p16_1To16, src, pos)    { const d = this.getDriver(); if (d && d.cmdP16Out) this._execCmd(d.cmdP16Out(p16_1To16, src, pos)); },
   setSampleRate(srStr)              { const d = this.getDriver(); if (d && d.cmdSampleRate) this._execCmd(d.cmdSampleRate(srStr)); }
 };
 

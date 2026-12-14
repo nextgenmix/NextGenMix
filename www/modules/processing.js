@@ -2664,6 +2664,27 @@ NG.renderControls = function() {
   }
   if ($('#preIdentTitle')) $('#preIdentTitle').textContent = caps.isOutput ? 'OUTPUT LABEL, ICON & COLOR' : 'CHANNEL LABEL, ICON & ASSIGN';
   if ($('#preOutLrBox')) $('#preOutLrBox').style.display = (caps.isOutput && caps.hasLrAssign) ? 'flex' : 'none';
+  const soloBox = $('#xrSoloBox');
+  if (soloBox) {
+    const showSolo = (S.mixer === 'xr18' && tgt.kind === 'main');
+    soloBox.style.display = showSolo ? 'flex' : 'none';
+    if (showSolo) {
+      if (!S.solo) S.solo = { active: false, keySolo: false, levelDb: 0, source: 3, sourceTrimDb: 0, dim: false, dimAttDb: -20, mono: false };
+      const XR_SOLO_SRCS = ['OFF', 'LR', 'LR+PFL', 'LR AFL', 'AUX', 'BUS 1', 'BUS 2', 'BUS 3', 'BUS 4', 'BUS 5', 'BUS 6', 'BUS 1-2', 'BUS 3-4', 'BUS 5-6', 'USB 17/18'];
+      const lv = Math.max(-60, Math.min(10, Number(S.solo.levelDb) || 0));
+      if ($('#xrSoloLv')) $('#xrSoloLv').value = lv;
+      if ($('#xrSoloLvVal')) $('#xrSoloLvVal').textContent = (lv <= -59.5 ? '-∞ dB' : (lv > 0 ? '+' : '') + lv.toFixed(1) + ' dB');
+      if ($('#xrSoloSrcBtn')) $('#xrSoloSrcBtn').textContent = 'SRC: ' + (XR_SOLO_SRCS[S.solo.source | 0] || 'LR AFL');
+      if ($('#xrSoloDimBtn')) $('#xrSoloDimBtn').classList.toggle('on', !!S.solo.dim);
+      if ($('#xrSoloMonoBtn')) $('#xrSoloMonoBtn').classList.toggle('on', !!S.solo.mono);
+    }
+  }
+  const rtaPosBtn = $('#rtaPosBtn');
+  if (rtaPosBtn) {
+    const showRtaPos = (S.mixer === 'xr18' && G.rta);
+    rtaPosBtn.style.display = showRtaPos ? 'inline-flex' : 'none';
+    if (showRtaPos) rtaPosBtn.textContent = (G.rtaPost !== false) ? 'RTA: POST' : 'RTA: PRE';
+  }
   if ($('#btnReset')) $('#btnReset').textContent = caps.isOutput ? '↺ RESET OUT' : '↺ RESET CH';
 
   const panVal = Math.round(c.pan || 0);
@@ -5496,8 +5517,15 @@ function tick(now) {
       let tgt = 0;
       if (G.rta) {
         if (isLiveUdp && lm && lm.live) {
-          const rIdx = Math.min(99, Math.floor((i / nBars) * 100));
-          tgt = clamp((lm.rta[rIdx] + 75) / 70, 0.02, 0.96);
+          // 100-bin XR18 RTA'yı 64-bant PEQ alanına tepe-korumalı (max-pool) eşle;
+          // X-Air Edit ölçeği: -66 dBFS taban, -6 dBFS tavan (0 dB PEQ çizgisini rahatça aşar)
+          const rStart = Math.min(99, Math.floor((i / nBars) * 100));
+          const rEnd = Math.min(100, Math.max(rStart + 1, Math.floor(((i + 1) / nBars) * 100)));
+          let binDb = -90;
+          for (let ri = rStart; ri < rEnd; ri++) {
+            if (lm.rta[ri] > binDb) binDb = lm.rta[ri];
+          }
+          tgt = binDb <= -88 ? 0 : clamp((binDb + 66) / 60, 0.015, 1.0);
         } else {
           const f = 20 * Math.pow(1000, (i + 0.5) / nBars);
           const logF = Math.log10(f);
@@ -5721,6 +5749,54 @@ function wireNav() {
     if (NG.MixerBridge) NG.MixerBridge.clearSolo();
     renderStrips();
   };
+  const ensureSolo = () => {
+    if (!S.solo) S.solo = { active: false, keySolo: false, levelDb: 0, source: 3, sourceTrimDb: 0, dim: false, dimAttDb: -20, mono: false };
+    return S.solo;
+  };
+  const xrSoloLvEl = $('#xrSoloLv');
+  if (xrSoloLvEl) {
+    xrSoloLvEl.oninput = e => {
+      const s = ensureSolo();
+      s.levelDb = Number(e.target.value);
+      if ($('#xrSoloLvVal')) $('#xrSoloLvVal').textContent = (s.levelDb <= -59.5 ? '-∞ dB' : (s.levelDb > 0 ? '+' : '') + s.levelDb.toFixed(1) + ' dB');
+      if (NG.MixerBridge && NG.MixerBridge.setSolo) NG.MixerBridge.setSolo({ levelDb: s.levelDb <= -59.5 ? -100 : s.levelDb });
+    };
+  }
+  const xrSoloSrcBtn = $('#xrSoloSrcBtn');
+  if (xrSoloSrcBtn) {
+    xrSoloSrcBtn.onclick = () => {
+      const s = ensureSolo();
+      s.source = ((s.source | 0) + 1) % 15;
+      if (NG.MixerBridge && NG.MixerBridge.setSolo) NG.MixerBridge.setSolo({ source: s.source });
+      renderControls();
+    };
+  }
+  const xrSoloDimBtn = $('#xrSoloDimBtn');
+  if (xrSoloDimBtn) {
+    xrSoloDimBtn.onclick = () => {
+      const s = ensureSolo();
+      s.dim = !s.dim;
+      if (NG.MixerBridge && NG.MixerBridge.setSolo) NG.MixerBridge.setSolo({ dim: s.dim });
+      renderControls();
+    };
+  }
+  const xrSoloMonoBtn = $('#xrSoloMonoBtn');
+  if (xrSoloMonoBtn) {
+    xrSoloMonoBtn.onclick = () => {
+      const s = ensureSolo();
+      s.mono = !s.mono;
+      if (NG.MixerBridge && NG.MixerBridge.setSolo) NG.MixerBridge.setSolo({ mono: s.mono });
+      renderControls();
+    };
+  }
+  const rtaPosBtnEl = $('#rtaPosBtn');
+  if (rtaPosBtnEl) {
+    rtaPosBtnEl.onclick = () => {
+      G.rtaPost = (G.rtaPost === false);
+      if (NG.MixerBridge && NG.MixerBridge.setRtaPos) NG.MixerBridge.setRtaPos(G.rtaPost);
+      renderControls();
+    };
+  }
   $('#safeMute').onclick = () => { S.safeMute = !S.safeMute; $('#safeMute').classList.toggle('on', S.safeMute); renderStrips(); };
   if ($('#btnReset')) {
     $('#btnReset').onclick = () => {

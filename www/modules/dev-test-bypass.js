@@ -20,7 +20,7 @@
   const state = {
     unlocked: false,
     modalOpen: false,
-    tab: 'audit', // 'audit' | 'scrape' | 'gap' | 'raw'
+    tab: 'audit', // 'audit' | 'scrape' | 'gap' | 'fx' | 'raw'
     probing: false,
     probeMode: 'full', // 'quick' | 'full'
     cancelRequested: false,
@@ -32,6 +32,12 @@
     scrapeStepIdx: 0,
     freezeUi: false,
     scrapeMap: {}, // mixerId -> bucket
+    fxSlot: 4,
+    fxScanning: false,
+    fxStopReq: false,
+    fxListening: false,
+    fxProgress: '',
+    fxMap: {}, // mixerId -> { types: Map, liveLog: [], quFrames: [], designNotes: [] }
     rawLog: [],
     pinError: ''
   };
@@ -455,8 +461,92 @@
     ];
   }
 
+  function getFxBucket(mixerId) {
+    if (!state.fxMap[mixerId]) {
+      state.fxMap[mixerId] = {
+        mixerId,
+        capturedAt: new Date().toISOString(),
+        activeTypes: {}, // slot1..8 -> typeId
+        slotMeta: {},    // slot1..8 -> { type, insert, srcL, srcR }
+        types: new Map(), // typeId -> { typeId, insert, srcL, srcR, pars: {}, designNote: '', updatedAt: '' }
+        liveLog: [],
+        quFrames: [],
+        designNotes: []
+      };
+    }
+    return state.fxMap[mixerId];
+  }
+
   /* ---------------- Canlı Paket Dinleyici (_rxTap) ---------------- */
   let probeCollector = null;
+  let fxSweepCollector = null;
+
+  function recordFxPacket(pkt, mId, nowIso) {
+    const fxb = getFxBucket(mId);
+    if (pkt.transport === 'osc') {
+      const addr = pkt.address || '';
+      const isFxAddr = /^\/fx\/|^\/rtn\/[1-4]\/|^\/fxsend\/|^\/(ch|bus|lr|main)\/.*\/insert\//.test(addr);
+      if (!isFxAddr) return;
+      const arg0 = Array.isArray(pkt.args) ? pkt.args[0] : undefined;
+      if (fxSweepCollector) {
+        fxSweepCollector.set(addr, { args: pkt.args || [], val: arg0, ts: performance.now() });
+      }
+      const mSlot = addr.match(/^\/fx\/([1-8])\/(type|insert|source\/l|source\/r|par\/(\d{2}))$/);
+      if (mSlot) {
+        const sNum = +mSlot[1];
+        const kind = mSlot[2];
+        if (!fxb.slotMeta[sNum]) fxb.slotMeta[sNum] = { type: null, insert: null, srcL: null, srcR: null };
+        if (kind === 'type' && typeof arg0 === 'number') {
+          const tid = arg0 | 0;
+          fxb.activeTypes[sNum] = tid;
+          fxb.slotMeta[sNum].type = tid;
+          if (!fxb.types.has(tid)) {
+            fxb.types.set(tid, { typeId: tid, insert: fxb.slotMeta[sNum].insert, srcL: null, srcR: null, pars: {}, designNote: '', updatedAt: nowIso });
+          }
+        } else if (kind === 'insert' && typeof arg0 === 'number') {
+          fxb.slotMeta[sNum].insert = arg0 | 0;
+          const tid = fxb.activeTypes[sNum];
+          if (tid != null && fxb.types.has(tid)) fxb.types.get(tid).insert = arg0 | 0;
+        } else if (kind === 'source/l' && typeof arg0 === 'number') {
+          fxb.slotMeta[sNum].srcL = arg0 | 0;
+        } else if (kind === 'source/r' && typeof arg0 === 'number') {
+          fxb.slotMeta[sNum].srcR = arg0 | 0;
+        } else if (mSlot[3]) {
+          const pNum = +mSlot[3];
+          const tid = fxb.activeTypes[sNum];
+          if (tid != null && typeof arg0 === 'number' && !Number.isNaN(arg0)) {
+            if (!fxb.types.has(tid)) {
+              fxb.types.set(tid, { typeId: tid, insert: fxb.slotMeta[sNum].insert, srcL: null, srcR: null, pars: {}, designNote: '', updatedAt: nowIso });
+            }
+            const tRec = fxb.types.get(tid);
+            const isInt = Number.isInteger(arg0) && (arg0 === 0 || arg0 === 1 || arg0 > 1);
+            const prevP = tRec.pars[pNum] || { val: arg0, rawType: isInt ? 'int' : 'float', min: arg0, max: arg0, count: 0 };
+            prevP.val = arg0;
+            if (!Number.isInteger(arg0)) prevP.rawType = 'float';
+            if (arg0 < prevP.min) prevP.min = arg0;
+            if (arg0 > prevP.max) prevP.max = arg0;
+            prevP.count += 1;
+            tRec.pars[pNum] = prevP;
+            tRec.updatedAt = nowIso;
+          }
+        }
+      }
+      if (state.fxListening || state.fxScanning) {
+        fxb.liveLog.push(`[${nowIso}] ${addr} = ${fmtOscArgs(pkt.args)}`);
+        if (fxb.liveLog.length > 400) fxb.liveLog.shift();
+      }
+    } else if ((pkt.transport === 'qu-native' || pkt.transport === 'qu-midi') && (state.fxListening || state.fxScanning)) {
+      const evTxt = (pkt.events && pkt.events.join(' | ')) || '';
+      const rawHex = hexStr(pkt.raw, 64);
+      const isQuFx = /fx|7f 06|7f 07|7f 1b|f7|reverb|delay|chorus|flang|phaser|adt/i.test(evTxt + ' ' + rawHex);
+      if (isQuFx || pkt.transport === 'qu-midi') {
+        fxb.quFrames.push(`[${nowIso}] (${pkt.transport}) ${evTxt || 'raw'} :: ${rawHex}`);
+        if (fxb.quFrames.length > 250) fxb.quFrames.shift();
+        fxb.liveLog.push(`[${nowIso}] (${pkt.transport}) ${evTxt || rawHex}`);
+        if (fxb.liveLog.length > 400) fxb.liveLog.shift();
+      }
+    }
+  }
 
   function recordEntry(bucket, key, valDesc, rawArgs, transport, handled, hexPreview) {
     if (!key) return;
@@ -510,6 +600,7 @@
     const mId = activeMixerId();
     const bucket = getScrapeBucket(mId);
     const nowIso = new Date().toISOString().slice(11, 23);
+    recordFxPacket(pkt, mId, nowIso);
 
     // 0. OSC metre akışı (/meters/1, /meters/4, /meters/0 vb.) — rawLog'u boğmadan say
     if (pkt.transport === 'osc-meter') {
@@ -603,7 +694,7 @@
   function syncRxTapState() {
     const br = NG.MixerBridge;
     if (!br) return;
-    const needTap = !!(state.unlocked || state.modalOpen || state.scraping || state.probing);
+    const needTap = !!(state.unlocked || state.modalOpen || state.scraping || state.probing || state.fxListening || state.fxScanning);
     br._rxTap = needTap ? onBridgeRxPacket : null;
   }
 
@@ -1047,6 +1138,322 @@
     };
   }
 
+  /* ---------------- FX'e Özel Otomatik Tarama & Tasarım Haritası ---------------- */
+  function classifyFxDesign(rec) {
+    const pNums = Object.keys(rec.pars || {}).map(Number).sort((a, b) => a - b);
+    const cnt = pNums.length;
+    let intCnt = 0, fltCnt = 0;
+    pNums.forEach(k => {
+      if (rec.pars[k].rawType === 'int') intCnt++;
+      else fltCnt++;
+    });
+    let layout = 'STANDARD_KNOB';
+    if (cnt >= 60) layout = 'DUAL_GEQ_31_OR_64PAR';
+    else if (cnt >= 31 && cnt <= 34) layout = 'STEREO_GEQ_31';
+    else if (cnt >= 45) layout = 'MULTIBAND_OR_COMPLEX_50+';
+    else if (cnt >= 16) layout = 'DUAL_AB_OR_EXTENDED';
+    else if (intCnt >= fltCnt && cnt > 0) layout = 'SWITCH_HEAVY_PANEL';
+    return { cnt, intCnt, fltCnt, layout, pNums };
+  }
+
+  async function runAutoFxSweep() {
+    const br = NG.MixerBridge;
+    const mId = activeMixerId();
+    const fxb = getFxBucket(mId);
+    const connectedLive = !!(br && br.connected && br.mode !== 'demo');
+    if (!connectedLive) {
+      NG.showToast && NG.showToast('⚠ FX kazıma için gerçek miksere bağlanın');
+      return;
+    }
+
+    state.fxScanning = true;
+    state.fxStopReq = false;
+    syncRxTapState();
+    syncLauncherBtn();
+
+    if (mId === 'qu24') {
+      state.fxProgress = 'Qu-24 Native 51326: 7f 06 (Miks/FX), 7f 1A (Fabrika FX), 7f 1B (Fabrika CH) & 7f 18 (User CH) sorgulanıyor...';
+      renderModalBodyOnly();
+      if (br._tcp && br._tcp.isAuxConnected && br._tcp.isAuxConnected()) {
+        // 1. 7f 06 25.8KB tam miks + 4×74B aktif FX bloğu
+        br._tcp.sendAux(new Uint8Array([0x7f, 0x04, 0x02, 0x00, 0x02, 0x00]));
+        await new Promise(r => setTimeout(r, 650));
+        // 2. 7f 1A (Fabrika FX Kütüphanesi), 7f 1B (Fabrika CH), 7f 18 (Kullanıcı CH)
+        const drv = br.getDriver ? br.getDriver() : null;
+        const reqs = (drv && typeof drv.buildNativeLibraryRequests === 'function')
+          ? drv.buildNativeLibraryRequests()
+          : [
+              new Uint8Array([0x7f, 0x04, 0x04, 0x00, 0x1a, 0x64, 0x00, 0x00]),
+              new Uint8Array([0x7f, 0x04, 0x04, 0x00, 0x1b, 0x64, 0x00, 0x00]),
+              new Uint8Array([0x7f, 0x04, 0x04, 0x00, 0x19, 0x64, 0x00, 0x00])
+            ];
+        for (let i = 0; i < reqs.length; i++) {
+          br._tcp.sendAux(reqs[i]);
+          await new Promise(r => setTimeout(r, 380));
+        }
+        await new Promise(r => setTimeout(r, 500));
+      } else if (br.requestFullSync) {
+        br.requestFullSync();
+        await new Promise(r => setTimeout(r, 900));
+      }
+      state.fxScanning = false;
+      state.fxListening = true;
+      const qu = NG.S && NG.S.qu24;
+      const fxCnt = (qu && Array.isArray(qu.hwFxLib)) ? qu.hwFxLib.length : 0;
+      const chCnt = (qu && Array.isArray(qu.hwFactoryLib)) ? qu.hwFactoryLib.length : 0;
+      state.fxProgress = `Qu-24 FX kütüphanesi: ${fxCnt} FX / ${chCnt} CH · Canlı FX dinleme açık (Qu-Pad / mikserden FX oynatabilirsiniz)`;
+      syncRxTapState();
+      syncLauncherBtn();
+      renderModalBodyOnly();
+      return;
+    }
+
+    // XR18 / X32: Seçili slotta 0..59 arası tüm FX motorlarını sırayla yükle ve par/01..64 oku
+    const maxSlot = mId === 'x32' ? 8 : 4;
+    const slot = Math.max(1, Math.min(maxSlot, state.fxSlot | 0));
+    const maxType = 59;
+
+    // 1) Önce tüm slotların mevcut durumunu oku
+    state.fxProgress = `Tüm FX slotları (1..${maxSlot}) mevcut durum okunuyor...`;
+    renderModalBodyOnly();
+    for (let s = 1; s <= maxSlot; s++) {
+      br._sendRaw(`/fx/${s}/type`, []);
+      if (mId === 'x32') {
+        br._sendRaw(`/fx/${s}/source/l`, []);
+        br._sendRaw(`/fx/${s}/source/r`, []);
+      } else {
+        br._sendRaw(`/fx/${s}/insert`, []);
+      }
+      await new Promise(r => setTimeout(r, 25));
+    }
+    await new Promise(r => setTimeout(r, 260));
+    const origType = fxb.slotMeta[slot] && fxb.slotMeta[slot].type != null ? fxb.slotMeta[slot].type : 0;
+    const origIns = fxb.slotMeta[slot] && fxb.slotMeta[slot].insert != null ? fxb.slotMeta[slot].insert : null;
+
+    // 2) 0..59 arası her FX motorunu tara
+    for (let tid = 0; tid <= maxType; tid++) {
+      if (state.fxStopReq) break;
+      state.fxProgress = `FX${slot} taranıyor: Type ${tid}/${maxType} (par/01..64)...`;
+      renderModalBodyOnly();
+
+      fxSweepCollector = new Map();
+      br._sendRaw(`/fx/${slot}/type`, [{ type: 'i', value: tid }]);
+      await new Promise(r => setTimeout(r, 85));
+
+      br._sendRaw(`/fx/${slot}/type`, []);
+      if (mId === 'x32') {
+        br._sendRaw(`/fx/${slot}/source/l`, []);
+        br._sendRaw(`/fx/${slot}/source/r`, []);
+      } else {
+        br._sendRaw(`/fx/${slot}/insert`, []);
+      }
+      for (let p = 1; p <= 64; p++) {
+        const pp = String(p).padStart(2, '0');
+        br._sendRaw(`/fx/${slot}/par/${pp}`, []);
+        if (p % 16 === 0) await new Promise(r => setTimeout(r, 18));
+      }
+      await new Promise(r => setTimeout(r, 175));
+
+      const tHit = fxSweepCollector.get(`/fx/${slot}/type`);
+      const realTid = tHit && typeof tHit.val === 'number' ? (tHit.val | 0) : tid;
+      if (realTid === tid) {
+        const rec = fxb.types.get(tid) || { typeId: tid, insert: null, srcL: null, srcR: null, pars: {}, designNote: '', updatedAt: new Date().toISOString().slice(11, 23) };
+        const insHit = fxSweepCollector.get(`/fx/${slot}/insert`);
+        if (insHit && typeof insHit.val === 'number') rec.insert = insHit.val | 0;
+        const slHit = fxSweepCollector.get(`/fx/${slot}/source/l`);
+        const srHit = fxSweepCollector.get(`/fx/${slot}/source/r`);
+        if (slHit && typeof slHit.val === 'number') rec.srcL = slHit.val | 0;
+        if (srHit && typeof srHit.val === 'number') rec.srcR = srHit.val | 0;
+        for (let p = 1; p <= 64; p++) {
+          const pp = String(p).padStart(2, '0');
+          const pHit = fxSweepCollector.get(`/fx/${slot}/par/${pp}`);
+          if (pHit && typeof pHit.val === 'number' && !Number.isNaN(pHit.val)) {
+            const v = pHit.val;
+            const isInt = Number.isInteger(v) && (v === 0 || v === 1 || v > 1);
+            const prev = rec.pars[p] || { val: v, rawType: isInt ? 'int' : 'float', min: v, max: v, count: 0 };
+            prev.val = v;
+            if (!Number.isInteger(v)) prev.rawType = 'float';
+            if (v < prev.min) prev.min = v;
+            if (v > prev.max) prev.max = v;
+            prev.count += 1;
+            rec.pars[p] = prev;
+          }
+        }
+        fxb.types.set(tid, rec);
+      }
+      fxSweepCollector = null;
+    }
+
+    // 3) Slotu eski haline geri yükle
+    br._sendRaw(`/fx/${slot}/type`, [{ type: 'i', value: origType }]);
+    if (origIns !== null && mId !== 'x32') {
+      await new Promise(r => setTimeout(r, 40));
+      br._sendRaw(`/fx/${slot}/insert`, [{ type: 'i', value: origIns }]);
+    }
+
+    state.fxScanning = false;
+    state.fxStopReq = false;
+    state.fxProgress = `✓ Tamamlandı: ${fxb.types.size} benzersiz FX motoru kazındı (FX${slot} eski haline döndü)`;
+    syncRxTapState();
+    syncLauncherBtn();
+    renderModalBodyOnly();
+  }
+
+  function buildFxMapObject() {
+    const mId = activeMixerId();
+    const br = NG.MixerBridge;
+    const fxb = getFxBucket(mId);
+    const fxRackUi = (NG.S && Array.isArray(NG.S.fxRack))
+      ? NG.S.fxRack.map((s, idx) => ({
+          slot: idx + 1,
+          name: s.name,
+          sub: s.sub,
+          kind: s.kind,
+          mode: s.mode,
+          xrTypeId: s.xrTypeId,
+          quTypeId: s.quTypeId,
+          dual: !!s.dual,
+          insTargetA: s.insTargetA || null,
+          insTargetB: s.insTargetB || null
+        }))
+      : [];
+    const sortedTypes = Array.from(fxb.types.values()).sort((a, b) => a.typeId - b.typeId).map(rec => {
+      const info = classifyFxDesign(rec);
+      return {
+        typeId: rec.typeId,
+        insert: rec.insert,
+        srcL: rec.srcL,
+        srcR: rec.srcR,
+        activeParamCount: info.cnt,
+        intSwitchCount: info.intCnt,
+        floatKnobCount: info.fltCnt,
+        suggestedPanelLayout: info.layout,
+        designNote: rec.designNote || '',
+        pars: rec.pars
+      };
+    });
+    const qu = (NG.S && NG.S.qu24) || null;
+    return {
+      app: 'NextGenMix',
+      reportType: 'fx-full-map',
+      mixerId: mId,
+      modelInfo: (br && br.mixerInfo) || null,
+      capturedAt: new Date().toISOString(),
+      slotMeta: fxb.slotMeta,
+      uiFxRackSnapshot: fxRackUi,
+      designNotes: fxb.designNotes,
+      fxTypesCount: sortedTypes.length,
+      fxTypes: sortedTypes,
+      quHwFxBlocks: (mId === 'qu24' && qu && Array.isArray(qu.hwFxBlocks)) ? qu.hwFxBlocks : [],
+      quHwFxLib: (mId === 'qu24' && qu && Array.isArray(qu.hwFxLib)) ? qu.hwFxLib : [],
+      quHwFactoryLib: (mId === 'qu24' && qu && Array.isArray(qu.hwFactoryLib)) ? qu.hwFactoryLib : [],
+      quHwUserPresets: (mId === 'qu24' && qu && Array.isArray(qu.hwUserPresets)) ? qu.hwUserPresets : [],
+      quFrames: fxb.quFrames,
+      liveLog: fxb.liveLog
+    };
+  }
+
+  function buildFxMapText() {
+    const obj = buildFxMapObject();
+    const lines = [];
+    lines.push('==================================================================');
+    lines.push(`NEXTGEN MIX · FX FULL MAP & RACK DESIGN REPORT (${obj.mixerId.toUpperCase()})`);
+    lines.push(`Tarih: ${obj.capturedAt}`);
+    if (obj.modelInfo) {
+      lines.push(`Donanim: ${obj.modelInfo.model || '-'} | FW: ${obj.modelInfo.firmware || '-'} | IP: ${obj.modelInfo.ip || '-'}`);
+    }
+    lines.push(`Yakalanan FX Motoru: ${obj.fxTypesCount} | Canli FX Olayi: ${obj.liveLog.length} | Qu-24 Cerceve: ${obj.quFrames.length}`);
+    if (obj.mixerId === 'qu24') {
+      lines.push(`Qu-24 Donanim Kutuphanesi: FX(0x1A)=${obj.quHwFxLib.length} | Fabrika CH(0x1B)=${obj.quHwFactoryLib.length} | User CH(0x18)=${obj.quHwUserPresets.length}`);
+    }
+    lines.push('==================================================================');
+
+    if (obj.quHwFxBlocks.length) {
+      lines.push('');
+      lines.push(`[QU-FX] AKTIF 4 FX SLOTU (74B HAM BLOK)`);
+      obj.quHwFxBlocks.forEach(b => {
+        lines.push(`  FX${b.slot}: "${b.name}" (eng=${b.engine}, sub=${b.sub}, mode=${b.mode}, dest=0x${Number(b.dest || 0).toString(16)}) | hex=${b.rawHex}`);
+      });
+    }
+    if (obj.quHwFxLib.length) {
+      lines.push('');
+      lines.push(`[QU-0x1A] QU-24 FABRIKA FX KUTUPHANESI (${obj.quHwFxLib.length} PRESET)`);
+      obj.quHwFxLib.forEach(x => lines.push(`  #${String(x.idx).padStart(3, '0')} (eng=${x.eng}) ${x.name}`));
+    }
+
+    lines.push('');
+    lines.push('[1] FX RACK SLOT OZETI & MEVCUT UI DURUMU');
+    obj.uiFxRackSnapshot.forEach(s => {
+      const sm = obj.slotMeta[s.slot] || {};
+      lines.push(`  FX${s.slot}: UI="${s.name}" (${s.kind}/${s.mode}) | HW_Type=${sm.type ?? s.xrTypeId ?? '-'} | HW_Ins=${sm.insert ?? '-'} | SrcL=${sm.srcL ?? '-'} SrcR=${sm.srcR ?? '-'}`);
+    });
+
+    if (obj.designNotes.length) {
+      lines.push('');
+      lines.push(`[2] KULLANICI FX TASARIM & PANEL NOTLARI (${obj.designNotes.length})`);
+      obj.designNotes.forEach(n => lines.push(`  - [${n.ts}] (Slot FX${n.slot}, Type ${n.typeId ?? '?'}) ${n.text}`));
+    }
+
+    lines.push('');
+    lines.push(`[3] FX RACK TASARIM HARITASI & PARAMETRE PROFILI (${obj.fxTypesCount} MOTOR)`);
+    obj.fxTypes.forEach(t => {
+      lines.push(`  Type ${String(t.typeId).padStart(2, '0')} | Par=${String(t.activeParamCount).padStart(2, '0')} (Knob:${t.floatKnobCount}, Sw:${t.intSwitchCount}) | Panel=${t.suggestedPanelLayout} | Ins=${t.insert ?? '-'}${t.designNote ? ' | Not: ' + t.designNote : ''}`);
+    });
+
+    lines.push('');
+    lines.push('[4] DETAYLI FX PARAMETRE TABLOSU (par/01..64 · Tip · Varsayilan · Min..Max)');
+    obj.fxTypes.forEach(t => {
+      lines.push(`  --- FX TYPE ${String(t.typeId).padStart(2, '0')} (${t.activeParamCount} aktif parametre, Panel: ${t.suggestedPanelLayout}) ---`);
+      const pKeys = Object.keys(t.pars).map(Number).sort((a, b) => a - b);
+      pKeys.forEach(k => {
+        const p = t.pars[k];
+        const vStr = typeof p.val === 'number' ? (Number.isInteger(p.val) ? String(p.val) : p.val.toFixed(5)) : String(p.val);
+        const rng = (p.min !== p.max)
+          ? ` [min=${Number.isInteger(p.min) ? p.min : p.min.toFixed(4)} .. max=${Number.isInteger(p.max) ? p.max : p.max.toFixed(4)}]`
+          : '';
+        lines.push(`    par/${String(k).padStart(2, '0')} (${p.rawType}) = ${vStr}${rng}`);
+      });
+    });
+
+    if (obj.quFrames.length) {
+      lines.push('');
+      lines.push(`[5] QU-24 FX KUTUPHANE & HAM HEX CERCEVELERI (${obj.quFrames.length})`);
+      obj.quFrames.forEach(l => lines.push('  ' + l));
+    }
+
+    if (obj.liveLog.length) {
+      lines.push('');
+      lines.push(`[6] CANLI FX DINLEME KRONOLOJIK GUNLUGU (Son ${obj.liveLog.length})`);
+      obj.liveLog.forEach(l => lines.push('  ' + l));
+    }
+    return lines.join('\n');
+  }
+
+  function copyFxReport() {
+    const txt = buildFxMapText();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(
+        () => NG.showToast && NG.showToast('📋 FX Full Map Raporu kopyalandı'),
+        () => {}
+      );
+    }
+  }
+
+  function downloadFxReport(ext) {
+    const mId = activeMixerId();
+    if (ext === 'json') {
+      const jsonStr = JSON.stringify(buildFxMapObject(), null, 2);
+      if (typeof NG.downloadTextFile === 'function') {
+        NG.downloadTextFile(`nextgen_fx_map_${mId}.json`, jsonStr, 'application/json');
+      }
+      return;
+    }
+    const txt = buildFxMapText();
+    if (typeof NG.downloadTextFile === 'function') {
+      NG.downloadTextFile(`nextgen_fx_map_${mId}.txt`, txt, 'text/plain');
+    }
+  }
+
   /* ---------------- UI / Modal Oluşturma & Sıfır-Zıplamalı Render ---------------- */
   function ensureDom() {
     let btn = document.getElementById('devTestLaunchBtn');
@@ -1104,9 +1511,13 @@
       return;
     }
     btn.classList.remove('hidden');
-    btn.classList.toggle('rec', !!(state.scraping || state.probing));
+    btn.classList.toggle('rec', !!(state.scraping || state.probing || state.fxListening || state.fxScanning));
     if (state.probing) {
       btn.textContent = `⏳ KAZIYOR (${state.probeDone}/${state.probeTotal || '?'})`;
+    } else if (state.fxScanning) {
+      btn.textContent = `🎛 FX KAZIMA...`;
+    } else if (state.fxListening) {
+      btn.textContent = `● FX DİNLE (${activeMixerId().toUpperCase()})`;
     } else if (state.scraping) {
       btn.textContent = `● KAYIT (${activeMixerId().toUpperCase()})`;
     } else {
@@ -1379,6 +1790,103 @@
       return;
     }
 
+    if (state.tab === 'fx') {
+      const fxb = getFxBucket(mId);
+      const maxSlot = mId === 'x32' ? 8 : 4;
+      const curSlot = Math.max(1, Math.min(maxSlot, state.fxSlot | 0));
+      const curType = fxb.slotMeta[curSlot] && fxb.slotMeta[curSlot].type != null ? fxb.slotMeta[curSlot].type : '-';
+      const slotBtns = Array.from({ length: maxSlot }, (_, i) => {
+        const sn = i + 1;
+        return `<button type="button" class="dt-btn ${curSlot === sn ? 'cy' : ''}" data-fxslot="${sn}" ${state.fxScanning ? 'disabled' : ''}>FX${sn}</button>`;
+      }).join('');
+      body.innerHTML = `
+        <div class="dt-card">
+          <div class="dt-card-h">
+            <b>🎛 ${mId.toUpperCase()} FX KAZIYICI · TÜM PARAMETRELER &amp; RACK TASARIM HARİTASI</b>
+            <div class="dt-row">
+              ${state.fxScanning
+                ? `<button type="button" class="dt-btn rd" id="dtFxStopBtn">⏹ TARAMAYI DURDUR</button>`
+                : `<button type="button" class="dt-btn gr" id="dtFxSweepBtn">⚡ ${mId === 'qu24' ? 'QU-24 FX KÜTÜPHANESİNİ ÇEK' : 'TÜM FX MOTORLARINI KAZI (0..59)'}</button>`}
+              <button type="button" class="dt-btn ${state.fxListening ? 'rd' : 'am'}" id="dtFxListenBtn">
+                ${state.fxListening ? '⏹ CANLI DİNLEMEYİ DURDUR' : '🔴 CANLI FX DİNLE'}
+              </button>
+              <button type="button" class="dt-btn cy" id="dtFxCopyBtn">📋 KOPYALA</button>
+              <button type="button" class="dt-btn" id="dtFxDlTxtBtn">⬇ .TXT</button>
+              <button type="button" class="dt-btn" id="dtFxDlJsonBtn">⬇ .JSON</button>
+            </div>
+          </div>
+          <div class="dt-row" style="margin-top:6px;align-items:center;">
+            <span style="font-size:11px;color:#9db4c8;font-weight:700;">TEST SLOTU:</span>
+            ${slotBtns}
+            <span style="font-size:11px;color:#7ee6ff;margin-left:auto;">Aktif FX${curSlot} Tipi: <b>${curType}</b></span>
+          </div>
+          ${state.fxProgress ? `<div class="dt-badge ok" style="margin-top:6px;">${state.fxProgress}</div>` : ''}
+          <div class="dt-row" style="margin-top:6px;">
+            <input id="dtFxNoteIn" class="dt-pin-in" style="flex:1;text-align:left;font-size:11px;" placeholder="İsteğe bağlı: Aktif FX adı / ön panel tasarım notu (örn. 4 knob + 2 switch, Dual A/B)...">
+            <button type="button" class="dt-btn cy" id="dtFxAddNoteBtn">📝 NOT EKLE</button>
+          </div>
+          <div class="dt-grid" style="margin-top:8px;">
+            <div class="dt-kpi ok">
+              <small>KAZINAN FX MOTORU</small>
+              <b>${fxb.types.size} ADET</b>
+            </div>
+            <div class="dt-kpi ${state.fxListening ? 'ok' : ''}">
+              <small>CANLI FX OLAYI</small>
+              <b>${fxb.liveLog.length} KAYIT</b>
+            </div>
+            <div class="dt-kpi">
+              <small>QU-24 FX ÇERÇEVESİ</small>
+              <b>${fxb.quFrames.length} ADET</b>
+            </div>
+            <div class="dt-kpi">
+              <small>TASARIM NOTLARI</small>
+              <b>${fxb.designNotes.length} NOT</b>
+            </div>
+          </div>
+        </div>
+        <div class="dt-card">
+          <div class="dt-card-h"><b>📄 FX FULL MAP &amp; TASARIM ÇIKTISI (ANTIGRAVITY RAPORU)</b></div>
+          <pre class="dt-pre" id="dtFxPreOut"></pre>
+        </div>
+      `;
+      const pre = document.getElementById('dtFxPreOut');
+      if (pre) pre.textContent = buildFxMapText();
+      body.querySelectorAll('[data-fxslot]').forEach(b => {
+        b.onclick = () => { state.fxSlot = +b.dataset.fxslot; renderModalBodyOnly(); };
+      });
+      const swBtn = document.getElementById('dtFxSweepBtn');
+      if (swBtn) swBtn.onclick = () => runAutoFxSweep();
+      const stpBtn = document.getElementById('dtFxStopBtn');
+      if (stpBtn) stpBtn.onclick = () => { state.fxStopReq = true; };
+      const lsBtn = document.getElementById('dtFxListenBtn');
+      if (lsBtn) lsBtn.onclick = () => {
+        state.fxListening = !state.fxListening;
+        syncRxTapState();
+        syncLauncherBtn();
+        renderModalBodyOnly();
+      };
+      const addNoteBtn = document.getElementById('dtFxAddNoteBtn');
+      if (addNoteBtn) addNoteBtn.onclick = () => {
+        const inp = document.getElementById('dtFxNoteIn');
+        const txt = inp ? inp.value.trim() : '';
+        if (!txt) return;
+        const ts = new Date().toISOString().slice(11, 19);
+        const tid = fxb.slotMeta[curSlot] ? fxb.slotMeta[curSlot].type : null;
+        fxb.designNotes.push({ ts, slot: curSlot, typeId: tid, text: txt });
+        if (tid != null && fxb.types.has(tid)) fxb.types.get(tid).designNote = txt;
+        inp.value = '';
+        NG.showToast && NG.showToast('📝 FX tasarım notu eklendi');
+        renderModalBodyOnly();
+      };
+      const cpBtn = document.getElementById('dtFxCopyBtn');
+      if (cpBtn) cpBtn.onclick = () => copyFxReport();
+      const dlT = document.getElementById('dtFxDlTxtBtn');
+      if (dlT) dlT.onclick = () => downloadFxReport('txt');
+      const dlJ = document.getElementById('dtFxDlJsonBtn');
+      if (dlJ) dlJ.onclick = () => downloadFxReport('json');
+      return;
+    }
+
     // Raw live RX log + Kilit Yönetimi
     body.innerHTML = `
       <div class="dt-card">
@@ -1588,6 +2096,7 @@
           <button type="button" class="dt-tab ${state.tab === 'audit' ? 'on' : ''}" data-dttab="audit">🕷️ TAM HARİTA KAZIMA</button>
           <button type="button" class="dt-tab ${state.tab === 'scrape' ? 'on' : ''}" data-dttab="scrape">🗺 ADIM ADIM CANLI KAYIT</button>
           <button type="button" class="dt-tab ${state.tab === 'gap' ? 'on' : ''}" data-dttab="gap">🧩 EKSİK / UYUMSUZ</button>
+          <button type="button" class="dt-tab ${state.tab === 'fx' ? 'on' : ''}" data-dttab="fx">🎛 FX KAZIYICI (FX MAP)</button>
           <button type="button" class="dt-tab ${state.tab === 'raw' ? 'on' : ''}" data-dttab="raw">📡 CANLI RX AKIŞI</button>
         </div>
         <div class="dt-body" id="dtBodyHost"></div>

@@ -167,6 +167,48 @@ const FACTORY_FX = [
     xrTypeId: 37, quTypeId: 1, kind: 'dyn', mode: 'INSERT',
     vals: { main: 52, p1: 44, p2: 6800, p3: 90, damp: 28, lc: 100, width: 100 },
     tip: 'XR18/X32 Insert: Keskin S/Ş/Ç ıslığı yapan vokallerde 6–8 kHz bandını sadece sert harflerde otomatik yumuşatır.'
+  },
+  {
+    id: 'FXF-DYN-1176', source: 'factory', cat: 'Dynamics', icon: '🥁', color: '#ff6b74',
+    name: 'Davul / Vokal 1176 FET Punch (Insert)',
+    xrTypeId: 58, quTypeId: 1, kind: 'dyn', mode: 'INSERT',
+    vals: { main: 58, p1: 62, p2: 4200, p3: 88, damp: 24, lc: 70, width: 100 },
+    tip: 'XR18/X32 Insert: Trampet, bas veya rock vokalde agresif 1176 FET atak ve canlılık verir.'
+  },
+  {
+    id: 'FXF-DYN-WAVE', source: 'factory', cat: 'Dynamics', icon: '💥', color: '#ff7b3b',
+    name: 'Kick / Snare Transient Patlatıcı (Wave Designer)',
+    xrTypeId: 30, quTypeId: 1, kind: 'dyn', mode: 'INSERT',
+    vals: { main: 64, p1: 36, p2: 3600, p3: 95, damp: 20, lc: 45, width: 100 },
+    tip: 'XR18/X32 Insert: Davul vuruşunun ilk atağını öne çıkarır, uzayan oda çınlamasını kısar.'
+  },
+  {
+    id: 'FXF-DYN-PULTEC', source: 'factory', cat: 'Dynamics', icon: '🎛️', color: '#ffb830',
+    name: 'Sıcak Analog Mastering EQ (Xtec EQ1 Pultec)',
+    xrTypeId: 31, quTypeId: 1, kind: 'dyn', mode: 'INSERT',
+    vals: { main: 42, p1: 50, p2: 8200, p3: 100, damp: 26, lc: 40, width: 100 },
+    tip: 'XR18/X32 Insert: Main LR veya vokal grubuna klasik Pultec alt sıcaklık ve ipeksi üst parlaklık katar.'
+  },
+  {
+    id: 'FXF-DYN-MAXER', source: 'factory', cat: 'Dynamics', icon: '✨', color: '#2ee673',
+    name: 'Master Bus Netlik & Parlaklık (Sound Maxer)',
+    xrTypeId: 47, quTypeId: 1, kind: 'dyn', mode: 'INSERT',
+    vals: { main: 38, p1: 44, p2: 7500, p3: 100, damp: 20, lc: 50, width: 100 },
+    tip: 'XR18/X32 Insert: Boğuk salonlarda PA hoparlörlerine faz kaydırmadan belirgin netlik ve sıkı bas kazandırır.'
+  },
+  {
+    id: 'FXF-DYN-COMB', source: 'factory', cat: 'Dynamics', icon: '📊', color: '#1ec8ff',
+    name: 'Master 5-Bant Multiband (Combinator)',
+    xrTypeId: 53, quTypeId: 1, kind: 'dyn', mode: 'INSERT',
+    vals: { main: 40, p1: 48, p2: 5200, p3: 100, damp: 30, lc: 35, width: 100 },
+    tip: 'XR18/X32 Insert: Main LR üzerinde 5 frekans bandını bağımsız dengeler; yüksek seste miksin dağılmasını önler.'
+  },
+  {
+    id: 'FXF-COMBO-VOK', source: 'factory', cat: 'Delay', icon: '🎙️', color: '#38d4ff',
+    name: 'Tek Slot Vokal Delay + Chamber (Combo)',
+    xrTypeId: 24, quTypeId: 18, kind: 'delay', mode: 'SEND',
+    vals: { main: 340, p1: 32, p2: 6000, p3: 78, damp: 44, lc: 200, width: 112 },
+    tip: 'XR18/X32 Tek FX slotunda hem Delay hem Chamber Reverb! 4 slotun yetmediği kalabalık sahnelerde kurtarıcıdır.'
   }
 ];
 
@@ -440,12 +482,7 @@ function exportFxJson(selectedIds) {
     count: list.length,
     presets: list
   };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `nextgen_fx_${fam}_${list.length}.json`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  NG.downloadTextFile(`nextgen_fx_${fam}_${list.length}.json`, JSON.stringify(payload, null, 2), 'application/json');
   return list.length;
 }
 

@@ -1,5 +1,6 @@
 package com.nextgenmix.controller;
 
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -14,6 +15,7 @@ import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Base64;
 import android.util.Log;
@@ -117,7 +119,9 @@ public class MainActivity extends BridgeActivity {
         webView.addJavascriptInterface(new UdpBridge(), "NativeUdp");
         webView.addJavascriptInterface(new TcpBridge(), "NativeTcp");
         webView.addJavascriptInterface(new LicenseBridge(), "NativeLicense");
-        webView.addJavascriptInterface(new FileBridge(), "NativeFile");
+        FileBridge fileBridge = new FileBridge();
+        webView.addJavascriptInterface(fileBridge, "NativeFile");
+        webView.addJavascriptInterface(fileBridge, "NativeFiles");
         webView.addJavascriptInterface(new AppBridge(), "NativeApp");
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -930,6 +934,47 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public boolean isAvailable() {
             return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q;
+        }
+
+        @JavascriptInterface
+        public String saveTextFile(String filename, String content, String mimeType) {
+            try {
+                String safeName = (filename == null || filename.trim().isEmpty())
+                        ? "nextgen_export.txt"
+                        : filename.replaceAll("[^a-zA-Z0-9._-]", "_");
+                String mime = (mimeType == null || mimeType.trim().isEmpty())
+                        ? (safeName.endsWith(".json") ? "application/json" : "text/plain")
+                        : mimeType;
+                byte[] bytes = (content == null ? "" : content).getBytes(StandardCharsets.UTF_8);
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+                    values.put(MediaStore.Downloads.MIME_TYPE, mime);
+                    values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/NextGenMix");
+                    Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (uri == null) return "ERR:MediaStore insert null";
+                    try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                        if (os == null) return "ERR:OutputStream null";
+                        os.write(bytes);
+                        os.flush();
+                    }
+                    return "OK:Downloads/NextGenMix/" + safeName;
+                } else {
+                    File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                    if (dir == null) dir = getFilesDir();
+                    if (!dir.exists()) dir.mkdirs();
+                    File out = new File(dir, safeName);
+                    try (FileOutputStream fos = new FileOutputStream(out)) {
+                        fos.write(bytes);
+                        fos.flush();
+                    }
+                    return "OK:" + out.getAbsolutePath();
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "saveTextFile error: " + e.getMessage());
+                return "ERR:" + e.getMessage();
+            }
         }
     }
 

@@ -1346,12 +1346,7 @@ function exportLibraryJson(selectedIds) {
     count: list.length,
     presets: list
   };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `nextgen_channel_library_${list.length}.json`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  NG.downloadTextFile(`nextgen_channel_library_${list.length}.json`, JSON.stringify(payload, null, 2), 'application/json');
   return list.length;
 }
 

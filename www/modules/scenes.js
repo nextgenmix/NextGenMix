@@ -1840,6 +1840,10 @@ function wireScenesEvents(root, st) {
     return { filename, json };
   };
   const triggerBrowserJsonDownload = (filename, json) => {
+    if (typeof NG.downloadTextFile === 'function') {
+      NG.downloadTextFile(filename, json, 'application/json');
+      return;
+    }
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1931,8 +1935,14 @@ function wireScenesEvents(root, st) {
     if (S.hwSnapState) S.hwSnapState.index = slot;
     if (NG.MixerBridge) {
       NG.MixerBridge.loadHardwareSnapshot(slot);
-      setTimeout(() => NG.MixerBridge.requestFullSync(), 250);
+      setTimeout(() => {
+        if (NG.MixerBridge) {
+          NG.MixerBridge.requestFullSync();
+          NG.MixerBridge.queryHardwareSnapshots();
+        }
+      }, 550);
     }
+    if (typeof NG.showToast === 'function') NG.showToast(`▶ Snapshot SLOT ${String(slot).padStart(2, '0')} mikserden yükleniyor...`);
     NG.renderScenes();
   };
   if ($('#hwSnapSave', root)) $('#hwSnapSave', root).onclick = () => {
@@ -1940,7 +1950,11 @@ function wireScenesEvents(root, st) {
     const name = ($('#hwSnapName', root).value || '').trim() || ('Sahne_' + String(slot).padStart(2, '0'));
     st.hwSnapName = name;
     if (S.hwSnapState) { S.hwSnapState.names[slot - 1] = name; S.hwSnapState.index = slot; }
-    if (NG.MixerBridge) NG.MixerBridge.saveHardwareSnapshot(slot, name);
+    if (NG.MixerBridge) {
+      NG.MixerBridge.saveHardwareSnapshot(slot, name);
+      setTimeout(() => { if (NG.MixerBridge) NG.MixerBridge.queryHardwareSnapshots(); }, 450);
+    }
+    if (typeof NG.showToast === 'function') NG.showToast(`💾 Snapshot SLOT ${String(slot).padStart(2, '0')} (${name}) miksere kaydedildi`);
     NG.renderScenes();
   };
 }
