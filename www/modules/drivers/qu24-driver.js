@@ -1114,7 +1114,8 @@ function createQu24Driver() {
             sub,
             mode: modeByte,
             dest: destByte,
-            rawHex
+            rawHex,
+            bytes74: Array.from(blk.subarray(fOff, fOff + 74))
           };
           if (Array.isArray(S.fxRack) && fxName && S.fxRack[f]) {
             S.fxRack[f].quHwName = fxName;
@@ -1232,16 +1233,54 @@ function createQu24Driver() {
             // Canlı Library / FX Recall sonrası güncelleme (0x06=FX 76B, 0x05=CH 194B)
             out.handled = true;
             const subKind = buf[pStart];
-            rawStore[`dump07_${hex2(subKind)}`] = { ts: new Date().toISOString(), len: plen, hex: toHex(buf.subarray(pStart, pStart + Math.min(plen, 256))) };
+            const payload = buf.subarray(pStart, pStart + plen);
+            rawStore[`dump07_${hex2(subKind)}`] = {
+              ts: new Date().toISOString(),
+              len: plen,
+              hex: toHex(payload),
+              b64: NG.oscBase64 ? NG.oscBase64.encode(payload) : ''
+            };
             if (subKind === 0x06 && plen >= 74 && Array.isArray(S.fxRack)) {
               const slotIdx = buf[pStart + 1] < 4 ? buf[pStart + 1] : 0;
-              const fxName = readAscii(buf, pStart + 4, 20);
+              const blkStart = plen >= 76 ? pStart + 2 : pStart;
+              const blk74 = buf.subarray(blkStart, blkStart + 74);
+              const eng = blk74[0];
+              const sub = blk74[1];
+              const fxName = readAscii(blk74, 2, 20);
+              const paramsU16 = [];
+              for (let pOff = 22; pOff + 1 < 74; pOff += 2) {
+                paramsU16.push(blk74[pOff] | (blk74[pOff + 1] << 8));
+              }
+              const rawHex74 = toHex(blk74);
+              if (!S.qu24) S.qu24 = {};
+              if (!Array.isArray(S.qu24.hwFxSlots)) S.qu24.hwFxSlots = [];
+              if (!Array.isArray(S.qu24.hwFxBlocks)) S.qu24.hwFxBlocks = [];
+              S.qu24.hwFxSlots[slotIdx] = {
+                slot: slotIdx + 1,
+                engine: eng,
+                subtype: sub,
+                name: fxName,
+                paramsU16,
+                rawHex: rawHex74
+              };
+              S.qu24.hwFxBlocks[slotIdx] = {
+                slot: slotIdx + 1,
+                name: fxName,
+                engine: eng,
+                sub,
+                mode: blk74[70],
+                dest: blk74[71],
+                rawHex: rawHex74,
+                bytes74: Array.from(blk74)
+              };
               if (fxName && S.fxRack[slotIdx]) {
                 S.fxRack[slotIdx].quHwName = fxName;
                 S.fxRack[slotIdx].name = fxName;
+                S.fxRack[slotIdx].quEngine = eng;
+                S.fxRack[slotIdx].quSub = sub;
                 out.changed = true;
                 frameHandled = true;
-                frameSummary = `FX${slotIdx + 1}_LOAD="${fxName}"`;
+                frameSummary = `FX${slotIdx + 1}_LOAD="${fxName}" (eng=${eng}, sub=${sub})`;
                 out.events.push(frameSummary);
               }
             }
@@ -1263,7 +1302,14 @@ function createQu24Driver() {
               }
               off += 40;
             }
-            rawStore.scenes16 = { ts: new Date().toISOString(), len: plen, loaded };
+            const payload16 = buf.subarray(pStart, pStart + plen);
+            rawStore.scenes16 = {
+              ts: new Date().toISOString(),
+              len: plen,
+              loaded,
+              b64: NG.oscBase64 ? NG.oscBase64.encode(payload16) : '',
+              hexHead: toHex(payload16.subarray(0, Math.min(plen, 128)))
+            };
             if (loaded > 0) {
               out.changed = true;
               frameHandled = true;
@@ -1280,7 +1326,14 @@ function createQu24Driver() {
               const name = readAscii(buf, off + 3, 19);
               if (name) list.push({ idx, eng, name });
             }
-            rawStore.fxLib1A = { ts: new Date().toISOString(), len: plen, count: list.length, hexHead: toHex(buf.subarray(pStart, pStart + Math.min(plen, 96))) };
+            const payload1A = buf.subarray(pStart, pStart + plen);
+            rawStore.fxLib1A = {
+              ts: new Date().toISOString(),
+              len: plen,
+              count: list.length,
+              b64: NG.oscBase64 ? NG.oscBase64.encode(payload1A) : '',
+              hex: toHex(payload1A)
+            };
             if (list.length) {
               if (!S.qu24) S.qu24 = {};
               S.qu24.hwFxLib = list;
@@ -1299,7 +1352,14 @@ function createQu24Driver() {
               const name = readAscii(buf, off + 3, 17);
               if (name) list.push({ idx, cat, name });
             }
-            rawStore[cmd === 0x18 ? 'userLib18' : 'factLib1B'] = { ts: new Date().toISOString(), len: plen, count: list.length };
+            const payloadLib = buf.subarray(pStart, pStart + plen);
+            rawStore[cmd === 0x18 ? 'userLib18' : 'factLib1B'] = {
+              ts: new Date().toISOString(),
+              len: plen,
+              count: list.length,
+              b64: NG.oscBase64 ? NG.oscBase64.encode(payloadLib) : '',
+              hex: toHex(payloadLib)
+            };
             if (list.length) {
               if (!S.qu24) S.qu24 = {};
               if (cmd === 0x18) S.qu24.hwUserPresets = list;

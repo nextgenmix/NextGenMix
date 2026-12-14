@@ -1,6 +1,7 @@
 /* =========================================================
-   NEXTGEN MIX · modules/dev-test-bypass.css
+   NEXTGEN MIX · modules/dev-scraper/dev-test-bypass.css
    [GEÇİCİ GELİŞTİRİCİ EKLENTİSİ — FİNAL APK'DA ÇIKARILACAK]
+   Bold'suz tipografi: yalnızca font-weight 400 / en fazla 500
    ========================================================= */
 
 #devTestLaunchBtn {
@@ -65,6 +66,12 @@
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.72);
   color: #e4edf5;
   font-family: var(--sans, system-ui, sans-serif);
+  font-weight: 400;
+}
+.dt-win b,
+.dt-win h4,
+.dt-win th {
+  font-weight: 500;
 }
 
 .dt-head {
@@ -169,6 +176,16 @@
   align-items: center;
 }
 
+.dt-lbl {
+  font: 500 10.5px/1.2 var(--sans, system-ui, sans-serif);
+  color: #9db4c8;
+}
+.dt-meta-r {
+  font: 400 10.5px/1.2 var(--mono, monospace);
+  color: #7ee6ff;
+  margin-left: auto;
+}
+
 .dt-btn {
   height: 31px;
   padding: 0 11px;
@@ -255,7 +272,7 @@
   border: 1px solid #1c2c3c;
   border-radius: 7px;
   padding: 8px 10px;
-  font: 500 10.5px/1.42 var(--mono, monospace);
+  font: 400 10.5px/1.42 var(--mono, monospace);
   color: #b7cde0;
   max-height: 260px;
   overflow: auto;
@@ -303,4 +320,71 @@
   font: 400 13px/1 var(--mono, monospace);
   letter-spacing: 2px;
   text-align: center;
+}
+.dt-text-in {
+  flex: 1;
+  min-width: 220px;
+  height: 31px;
+  border-radius: 7px;
+  border: 1px solid #355069;
+  background: #070d14;
+  color: #dce9f5;
+  padding: 0 10px;
+  font: 400 11px/1 var(--sans, system-ui, sans-serif);
+}
+
+.dt-note-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 2px;
+}
+.dt-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 7px;
+  border: 1px solid #2c435a;
+  background: #070d14;
+  color: #dce9f5;
+  padding: 7px 9px;
+  font: 400 11px/1.4 var(--sans, system-ui, sans-serif);
+  resize: vertical;
+}
+
+.dt-table-wrap {
+  max-height: 190px;
+  overflow: auto;
+  border: 1px solid #1e3042;
+  border-radius: 7px;
+  background: #080e15;
+}
+.dt-table {
+  width: 100%;
+  border-collapse: collapse;
+  font: 400 10px/1.35 var(--mono, monospace);
+  color: #cfe0f0;
+}
+.dt-table th,
+.dt-table td {
+  padding: 5px 7px;
+  border-bottom: 1px solid #162433;
+  text-align: left;
+  white-space: nowrap;
+}
+.dt-table th {
+  position: sticky;
+  top: 0;
+  background: #101b27;
+  color: #8ad8ff;
+}
+.dt-mono-cell {
+  color: #93b4cf;
+}
+.dt-empty-note {
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: #080e15;
+  border: 1px dashed #24384c;
+  color: #93aec5;
+  font: 400 10.5px/1.4 var(--sans, system-ui, sans-serif);
 }
