@@ -703,6 +703,36 @@ function createQu24Driver() {
       const isUsbB = mode === 'usbb' || mode === 1;
       return wrap('qu/global-usb', buildQuF7(0x35, 0x06, 0x17, 0x00, isUsbB ? 1 : 0, 0x00, 0), isUsbB ? 'USB-B PC' : 'Qu-Drive', { native51326: true });
     },
+    cmdQuDsnakeInPatch(chIdx0, socket1to24) {
+      // Gerçek Qu-24 Native 51326 dSNAKE IN Patch: f7 48 06 18 04 <chNativeId> 07 <socket0..23> 00
+      const stId = chIdxToNativeId(chIdx0);
+      const sock0 = clamp((socket1to24 | 0) - 1, 0, 23);
+      return wrap(
+        `qu/dsnake/in/${chIdx0 + 1}`,
+        buildQuF7(0x48, 0x06, 0x18, 0x04, stId, 0x07, sock0),
+        `CH${chIdx0 + 1} <- dSNAKE IN ${sock0 + 1}`,
+        { native51326: true }
+      );
+    },
+    cmdQuDsnakeOutPatch(outIdx0, optName) {
+      // Gerçek Qu-24 Native 51326 dSNAKE OUT Patch (1–12): f7 41 15 24 00 <out0..11> <srcId> 00 00
+      const outI = clamp(outIdx0 | 0, 0, 11);
+      const map = {
+        'MIX 1': 0x00, 'MIX 2': 0x01, 'MIX 3': 0x02, 'MIX 4': 0x03,
+        'MIX 5-6 L': 0x04, 'MIX 5-6 R': 0x05, 'MIX 7-8 L': 0x06, 'MIX 7-8 R': 0x07,
+        'MIX 9-10 L': 0x08, 'MIX 9-10 R': 0x09,
+        'GRP 1-2 L': 0x0A, 'GRP 1-2 R': 0x0B, 'GRP 3-4 L': 0x0C, 'GRP 3-4 R': 0x0D,
+        'MTX 1-2 L': 0x10, 'MTX 1-2 R': 0x11, 'MTX 3-4 L': 0x12, 'MTX 3-4 R': 0x13,
+        'MAIN L': 0x16, 'MAIN R': 0x17
+      };
+      const srcId = map[String(optName || '').toUpperCase()] ?? 0x16;
+      return wrap(
+        `qu/dsnake/out/${outI + 1}`,
+        new Uint8Array([0xF7, 0x41, 0x15, 0x24, 0x00, outI, srcId, 0x00, 0x00]),
+        `dSNAKE OUT ${outI + 1} <- ${optName}`,
+        { native51326: true }
+      );
+    },
 
     /* ---- Çıkışlar: Main LR, Mix 1-10, Grp 1-4, Matrix 1-4, FX (16-bit Native 51326 + MIDI Yedeği) ---- */
     cmdLrFader(db) {
@@ -862,6 +892,40 @@ function createQu24Driver() {
     cmdChannelInsert(kind, idx0, on, slotIdx0, sideIdx0) {
       if (slotIdx0 === undefined || slotIdx0 === null || slotIdx0 < 0) return null;
       return this.cmdFxInsertMode(slotIdx0, !!on, outToNativeId(kind, idx0));
+    },
+
+    /* ---- Qu-24 Dahili Signal Generator (Native 51326: f7 17 15 14/15/16/17/18) ---- */
+    cmdOscillator(params) {
+      if (!params) return [];
+      const out = [];
+      if (typeof params.wave === 'string') {
+        const w = params.wave.toUpperCase();
+        const typeCode = w.includes('PINK') ? 2 : (w.includes('WHITE') ? 1 : 0); // 0=Sine, 1=White, 2=Pink
+        out.push(wrap('siggen/type', new Uint8Array([0xF7, 0x17, 0x15, 0x14, 0x00, typeCode, 0x00, 0x00, 0x00]), `SIGGEN ${w}`, { native51326: true }));
+      }
+      if (typeof params.freqHz === 'number') {
+        const hz = clamp(params.freqHz, 20, 20000);
+        // Gerçek Qu-24 v1.95 doğrulaması: 20 Hz = 0x29CB (10699), 20 kHz = 0xDCDE (56542) logaritmik
+        const norm = Math.log(hz / 20) / Math.log(1000);
+        const raw = clamp(Math.round(0x29CB + norm * (0xDCDE - 0x29CB)), 0x29CB, 0xDCDE);
+        out.push(wrap('siggen/freq', buildQuF7(0x17, 0x15, 0x15, 0x00, 0x00, 0x00, raw), `${Math.round(hz)} Hz`, { native51326: true }));
+      }
+      if (typeof params.levelDbfs === 'number') {
+        const lvl = clamp(params.levelDbfs, -60, 0);
+        const raw = lvl <= -59.5 ? 0x0000 : dbToQu16(lvl);
+        out.push(wrap('siggen/level', buildQuF7(0x17, 0x15, 0x16, 0x00, 0x00, 0x00, raw), `${lvl.toFixed(1)} dB`, { native51326: true }));
+      }
+      if (typeof params.target === 'string') {
+        const tgt = params.target.toUpperCase();
+        let destVx = 0x07; // MAIN LR
+        const mBus = tgt.match(/(?:BUS|MIX)\s*(\d+)/);
+        if (mBus) destVx = busIdxToSendVx(clamp(+mBus[1] - 1, 0, QU_SEND_BUS_VX.length - 1));
+        out.push(wrap('siggen/route', new Uint8Array([0xF7, 0x17, 0x15, 0x17, 0x00, 0x00, destVx, 0x01, 0x00]), `SIGGEN -> ${tgt}`, { native51326: true }));
+      }
+      if (typeof params.on === 'boolean') {
+        out.push(wrap('siggen/on', new Uint8Array([0xF7, 0x17, 0x15, 0x18, 0x00, params.on ? 0x01 : 0x00, 0x00, 0x00, 0x00]), params.on ? 'SIGGEN ON' : 'SIGGEN OFF', { native51326: true }));
+      }
+      return out;
     },
 
     /* ---- Qu-Drive 18-Kanallı Multitrack / Stereo Kayıt & Oynatma (MMC) ---- */
@@ -1371,6 +1435,50 @@ function createQu24Driver() {
               S.qu24.usbGlobal = ch ? 'usbb' : 'qudrive';
               out.changed = true; fHandled = true; fSummary = `GLOBAL_USB=${S.qu24.usbGlobal}`;
             }
+          } else if (b1 === 0x48 && b2 === 0x06 && b3 === 0x18 && S) {
+            // Gerçek Qu-24 dSNAKE IN Patch (f7 48 06 18 04 <ch> 07 <sock0..23> 00)
+            const chI = nativeIdToChIdx(ch);
+            if (chI >= 0 && chI < 24) {
+              if (!S.qu24) S.qu24 = {};
+              if (!Array.isArray(S.qu24.dsnakeIn) || S.qu24.dsnakeIn.length < 24) {
+                S.qu24.dsnakeIn = Array.from({ length: 24 }, (_, k) => k + 1);
+              }
+              S.qu24.dsnakeIn[chI] = clamp(vLo + 1, 1, 24);
+              out.changed = true; fHandled = true;
+              fSummary = `dSNAKE_IN CH${chI + 1}<-IN${vLo + 1}`;
+              out.events.push(fSummary);
+            }
+          } else if (b1 === 0x41 && b2 === 0x15 && b3 === 0x24 && S) {
+            // Gerçek Qu-24 dSNAKE OUT Patch (f7 41 15 24 00 <out0..11> <srcId> 00 00)
+            const revMap = {
+              0x00: 'MIX 1', 0x01: 'MIX 2', 0x02: 'MIX 3', 0x03: 'MIX 4',
+              0x04: 'MIX 5-6 L', 0x05: 'MIX 5-6 R', 0x06: 'MIX 7-8 L', 0x07: 'MIX 7-8 R',
+              0x08: 'MIX 9-10 L', 0x09: 'MIX 9-10 R',
+              0x0A: 'GRP 1-2 L', 0x0B: 'GRP 1-2 R', 0x0C: 'GRP 3-4 L', 0x0D: 'GRP 3-4 R',
+              0x10: 'MTX 1-2 L', 0x11: 'MTX 1-2 R', 0x12: 'MTX 3-4 L', 0x13: 'MTX 3-4 R',
+              0x16: 'MAIN L', 0x17: 'MAIN R'
+            };
+            fHandled = true;
+            if (ch < 12 && revMap[sub]) {
+              if (!S.qu24) S.qu24 = {};
+              if (!Array.isArray(S.qu24.dsnakeOut)) S.qu24.dsnakeOut = Array(12).fill('MAIN L');
+              S.qu24.dsnakeOut[ch] = revMap[sub];
+              out.changed = true;
+              fSummary = `dSNAKE_OUT ${ch + 1}<-${revMap[sub]}`;
+              out.events.push(fSummary);
+            }
+          } else if (b1 === 0x17 && b2 === 0x15) {
+            // Gerçek Qu-24 Dahili Signal Generator (14=Tip, 15=Hz, 16=Seviye, 17=Hedef, 18=ON/OFF)
+            fHandled = true;
+            if (b3 === 0x18) { fSummary = `SIGGEN=${ch ? 'ON' : 'OFF'}`; out.events.push(fSummary); }
+            else if (b3 === 0x14) { const t = ['SINE', 'WHITE', 'PINK', 'BPN'][ch] || `T${ch}`; fSummary = `SIGGEN_TYPE=${t}`; out.events.push(fSummary); }
+            else if (b3 === 0x17) { fSummary = `SIGGEN_DEST 0x${sub.toString(16)}=${vLo}`; }
+            else if (b3 === 0x16) { fSummary = `SIGGEN_LVL=0x${u16.toString(16)}`; }
+            else if (b3 === 0x15) { fSummary = `SIGGEN_FREQ=0x${u16.toString(16)}`; }
+          } else if (b1 === 0x1F && b2 === 0x15 && b3 === 0x25) {
+            fHandled = true; fSummary = `USB_OUT ${ch + 1}<-0x${sub.toString(16)}`;
+          } else if (b1 === 0x3F && b2 === 0x15 && b3 === 0x23) {
+            fHandled = true; fSummary = `ME1_OUT ${ch + 1}<-0x${sub.toString(16)}`;
           } else if (b1 === 0x02 && S) {
             // HPF ON (06/0d), PEQ ON (05/14), Gate ON (07/06), Comp ON (08/06)
             const chI = nativeIdToChIdx(ch);

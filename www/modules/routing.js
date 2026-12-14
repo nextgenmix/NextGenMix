@@ -893,6 +893,9 @@ function renderQu24IoScreen(center) {
       $('#rtQuDsnIn11', shell).onclick = () => {
         if (isPatchLockedGuard()) return;
         qu.dsnakeIn = Array.from({ length: 24 }, (_, i) => i + 1);
+        if (NG.MixerBridge && typeof NG.MixerBridge.setQuDsnakeIn === 'function') {
+          for (let i = 0; i < 24; i++) NG.MixerBridge.setQuDsnakeIn(i, i + 1);
+        }
         if (typeof NG.showToast === 'function') NG.showToast('✓ dSNAKE IN 1:1 sıfırlandı (CH1–24 ← IN 1–24)');
         NG.renderRouting();
       };
@@ -902,6 +905,9 @@ function renderQu24IoScreen(center) {
       const [ciStr, sStr] = btn.dataset.quinxpt.split('|');
       const ci = +ciStr, sock = +sStr;
       qu.dsnakeIn[ci] = sock;
+      if (NG.MixerBridge && typeof NG.MixerBridge.setQuDsnakeIn === 'function') {
+        NG.MixerBridge.setQuDsnakeIn(ci, sock);
+      }
       if (typeof NG.showToast === 'function') NG.showToast(`✓ ${chCode(ci)} ← dSNAKE IN ${sock}`);
       NG.renderRouting();
     });
@@ -966,8 +972,12 @@ function renderQu24IoScreen(center) {
     $$('[data-quxpt]', shell).forEach(btn => btn.onclick = () => {
       if (isPatchLockedGuard()) return;
       const [oiStr, opt] = btn.dataset.quxpt.split('|');
-      qu.dsnakeOut[+oiStr] = opt;
-      if (typeof NG.showToast === 'function') NG.showToast(`✓ dSNAKE OUT ${+oiStr + 1} ← ${opt}`);
+      const oi = +oiStr;
+      qu.dsnakeOut[oi] = opt;
+      if (NG.MixerBridge && typeof NG.MixerBridge.setQuDsnakeOut === 'function') {
+        NG.MixerBridge.setQuDsnakeOut(oi, opt);
+      }
+      if (typeof NG.showToast === 'function') NG.showToast(`✓ dSNAKE OUT ${oi + 1} ← ${opt}`);
       NG.renderRouting();
     });
     $$('[data-qualtaes]', shell).forEach(btn => btn.onclick = () => {

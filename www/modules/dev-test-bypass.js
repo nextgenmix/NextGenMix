@@ -536,9 +536,12 @@
         if (fxb.liveLog.length > 400) fxb.liveLog.shift();
       }
     } else if ((pkt.transport === 'qu-native' || pkt.transport === 'qu-midi') && (state.fxListening || state.fxScanning)) {
+      // 0xFE Active Sensing (1 byte) ve boş 7f 06 20 65 nabızlarını filtrele -> FX/dSNAKE/SigGen çerçeveleri taşmasın!
+      if (pkt.raw && pkt.raw.length === 1 && pkt.raw[0] === 0xFE) return;
       const evTxt = (pkt.events && pkt.events.join(' | ')) || '';
       const rawHex = hexStr(pkt.raw, 64);
-      const isQuFx = /fx|7f 06|7f 07|7f 1b|f7|reverb|delay|chorus|flang|phaser|adt/i.test(evTxt + ' ' + rawHex);
+      if (rawHex === '7f 06 20 65' && !evTxt) return;
+      const isQuFx = /fx|7f 06|7f 07|7f 1a|7f 1b|7f 18|f7|reverb|delay|chorus|flang|phaser|adt|dsnake/i.test(evTxt + ' ' + rawHex);
       if (isQuFx || pkt.transport === 'qu-midi') {
         fxb.quFrames.push(`[${nowIso}] (${pkt.transport}) ${evTxt || 'raw'} :: ${rawHex}`);
         if (fxb.quFrames.length > 250) fxb.quFrames.shift();

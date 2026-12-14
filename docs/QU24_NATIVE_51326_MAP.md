@@ -121,12 +121,13 @@ Genel çerçeve: `7F <cmd> <len_lo> <len_hi> <payload[len]>`.
 | **16-CH AMM Global** | `f7 4b 4a 06 00 ff ff <01\|00> 00` | `1 = AMM ON`, `0 = AMM OFF` |
 | **16-CH AMM CH IN/OUT** | `f7 4b 4a 08 00 <ch0..15> ff <01\|00> 00` | `1 = IN`, `0 = OUT` |
 | **16-CH AMM Priority** | `f7 4b 4a 0c 00 <ch0..15> ff <u16>` | **`0x8000 + dB × 164.2`** (`-15 dB = 0x7661`, `0 dB = 0x8000`, `+15 dB = 0x899F`) |
+| **dSNAKE IN Patch (1–24)** | `f7 48 06 18 04 <chId> 07 <sock0..23> 00` | `chId`: `0x00..0x17` (CH1–24) / `0x20..0x22` (ST1–3) ← dSNAKE soket `0..23` |
+| **dSNAKE OUT Patch (1–12)** | `f7 41 15 24 00 <out0..11> <srcId> 00 00` | `srcId`: `0x00..0x09` MIX 1–10, `0x0A..0x0D` GRP, `0x10..0x13` MTX, `0x16..0x17` MAIN L/R |
+| **USB / ME-1 Out Patch** | `f7 1f 15 25 00 <out> <src> 00 00` / `f7 3f 15 23 00 <me> <src> 00 00` | Qu-Drive/USB-B & ME-1 monitör çıkış yönlendirme |
+| **Signal Generator** | `f7 17 15 14/15/16/17/18` | `14`: Tip (`0=Sine,1=White,2=Pink`), `15`: Hz (`0x29CB..0xDCDE`), `16`: Seviye (`qu16`), `17`: Çıkış (`00..0d`, `07=LR`), `18`: ON/OFF (`0/1`) |
 
 ---
 
-## 6. Sıradaki Son 3 Mini Hedef (Gelecek Oturumda Eklenecek)
+## 6. Sıradaki Son 1 Mini Hedef (Opsiyonel)
 
-Aşağıdaki 3 komut henüz Client→Qu yakalanmadı; kısa bir 3 adımlık kayıtla bu tabloya eklenecek:
-1. **dSNAKE IN (1–24) & dSNAKE OUT (1–12) Patch** (`Routing → dSNAKE` X-Matrisi donanım bağlantısı).
-2. **FX Library Recall (Client → Qu-24):** Tabletten Qu-24 FX slotuna başka fabrika efekti yükletme (`cmdFxType`).
-3. **Qu-24 Dahili Signal Generator (SigGen):** `Tools → SigGen` üzerinden Qu-24'ün kendi osilatörünü açma/yönlendirme.
+1. **FX Library Recall (Client → Qu-24):** Tabletten Qu-24 FX slotuna başka fabrika efekti yükletme (`cmdFxType`) — aktif FX adları (`7f 06`), FX parametreleri (`f7 1b 1a 06`) ve FX Send/Insert yönlendirme (`f7 20 1a 08`) zaten canlı çalışıyor.
