@@ -1,0 +1,385 @@
+/* =========================================================
+   NEXTGEN MIX · modules/rta-spectro.css
+   100-Bant RTA + Spectrograph Isı Haritası + XR18 Bus/LR GEQ/TEQ
+   ========================================================= */
+
+/* XR18 Bus / Main LR 3'lü EQ Mod Çubuğu (PEQ / GEQ / TEQ) */
+.xr-eq-modebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  background: linear-gradient(180deg, #0d1622, #091019);
+  border: 1px solid rgba(30, 200, 255, 0.22);
+  border-radius: 7px;
+  margin-bottom: 6px;
+  flex: 0 0 auto;
+}
+.xr-eq-modebar.hidden { display: none !important; }
+
+.xr-eq-seg {
+  display: inline-flex;
+  gap: 3px;
+  background: #060b12;
+  padding: 3px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.xr-eq-seg button {
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: #8ea7bf;
+  font: 700 10.5px var(--mono, monospace);
+  letter-spacing: 0.4px;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
+}
+.xr-eq-seg button.on {
+  background: linear-gradient(180deg, #163750, #0d2334);
+  color: #7ee6ff;
+  border-color: rgba(30, 200, 255, 0.55);
+  box-shadow: 0 0 8px rgba(30, 200, 255, 0.18);
+}
+.xr-eq-seg button[data-xreq="teq"].on {
+  background: linear-gradient(180deg, #3c2a0d, #241908);
+  color: #ffd066;
+  border-color: rgba(255, 179, 28, 0.55);
+}
+
+.xr-eq-tools {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.xr-geq-read {
+  font: 700 10.5px var(--mono, monospace);
+  color: #cde6fa;
+  padding: 0 7px;
+  min-width: 98px;
+  text-align: center;
+}
+.xr-eq-tbtn {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #101b29;
+  color: #a9c0d6;
+  font: 700 10px var(--mono, monospace);
+  cursor: pointer;
+}
+.xr-eq-tbtn.on-cy {
+  background: rgba(30, 200, 255, 0.18);
+  border-color: rgba(30, 200, 255, 0.55);
+  color: #7ee6ff;
+}
+.xr-eq-tbtn.on-gr {
+  background: rgba(46, 230, 115, 0.18);
+  border-color: rgba(46, 230, 115, 0.55);
+  color: #7ef2a6;
+}
+.xr-eq-tbtn.on-am {
+  background: rgba(255, 159, 28, 0.18);
+  border-color: rgba(255, 159, 28, 0.55);
+  color: #ffd07a;
+}
+
+/* XR18 31-Bant GEQ / TEQ Çizilebilir Alan */
+.xr-geq31-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 210px;
+  background: #060c14;
+  border: 1px solid rgba(30, 200, 255, 0.22);
+  border-radius: 8px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  touch-action: none;
+  user-select: none;
+}
+.xr-geq31-wrap.hidden { display: none !important; }
+.xr-geq31-wrap.is-teq {
+  border-color: rgba(255, 179, 28, 0.32);
+}
+
+#xrGeqRtaCanvas {
+  position: absolute;
+  inset: 0 0 22px 0;
+  width: 100%;
+  height: calc(100% - 22px);
+  pointer-events: none;
+  opacity: 0.55;
+  z-index: 1;
+}
+
+.xr-geq31-zero {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc((100% - 22px) / 2);
+  height: 1px;
+  background: rgba(126, 230, 255, 0.35);
+  pointer-events: none;
+  z-index: 2;
+}
+.xr-geq31-zero span {
+  position: absolute;
+  left: 5px;
+  top: -12px;
+  font: 700 9px var(--mono, monospace);
+  color: #8dc2e8;
+  background: rgba(6, 12, 20, 0.8);
+  padding: 0 3px;
+  border-radius: 3px;
+}
+
+.xr-geq31-bands {
+  position: relative;
+  z-index: 3;
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: repeat(31, minmax(0, 1fr));
+  gap: 1px;
+  padding: 6px 4px 2px;
+  height: 100%;
+}
+
+.xr-gb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  cursor: ns-resize;
+}
+.xr-gb-track {
+  position: relative;
+  flex: 1 1 auto;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+.xr-gb-rail {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 2px;
+}
+.xr-gb-fill {
+  position: absolute;
+  width: 5px;
+  border-radius: 3px;
+  background: #1ec8ff;
+  pointer-events: none;
+}
+.xr-geq31-wrap.is-teq .xr-gb-fill {
+  background: #ffb31c;
+}
+.xr-gb-fill.neg {
+  background: #ff6b4a;
+}
+.xr-gb-thumb {
+  position: absolute;
+  width: 82%;
+  max-width: 16px;
+  height: 9px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #e5f3ff, #88a7c4);
+  border: 1px solid #0b1623;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.xr-gb.active .xr-gb-thumb {
+  background: #7ee6ff;
+  box-shadow: 0 0 8px rgba(30, 200, 255, 0.7);
+}
+.xr-gb-lbl {
+  height: 18px;
+  line-height: 18px;
+  font: 700 8px var(--mono, monospace);
+  color: #7d96ae;
+  text-align: center;
+  white-space: nowrap;
+  letter-spacing: -0.4px;
+}
+.xr-gb:nth-child(odd) .xr-gb-lbl {
+  color: #b4cde4;
+}
+
+/* PEQ Dış Üst İnce RTA Araç Çubuğu (Grafiğin içine binmez!) */
+.peq-rta-pillbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 6px 4px;
+  flex: 0 0 auto;
+  min-height: 28px;
+}
+.peq-rta-pillbar .peq-peak-inline {
+  position: static !important;
+  inset: auto !important;
+  pointer-events: none;
+  font: 700 10px var(--mono, monospace);
+  color: #9ec7e8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.peq-rta-right {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+.peq-rta-pbtn {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 5px;
+  border: 1px solid rgba(30, 200, 255, 0.42);
+  background: rgba(11, 22, 34, 0.95);
+  color: #8ee7ff;
+  font: 700 9.5px var(--mono, monospace);
+  cursor: pointer;
+}
+.peq-rta-pbtn.spec-on {
+  border-color: rgba(255, 179, 28, 0.65);
+  color: #ffd36e;
+  background: rgba(42, 26, 8, 0.9);
+}
+
+/* RTA Ayarları Yüzer Dokunmatik Pencere (Sıfır <select>) */
+.rta-pop-back {
+  position: fixed;
+  inset: 0;
+  z-index: 9400;
+  background: rgba(3, 8, 14, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+}
+.rta-pop-back.hidden { display: none !important; }
+
+.rta-pop-box {
+  width: min(680px, 96vw);
+  max-height: 88vh;
+  overflow-y: auto;
+  background: linear-gradient(180deg, #101b29, #0a121c);
+  border: 1px solid rgba(30, 200, 255, 0.4);
+  border-radius: 12px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.75);
+  padding: 14px 16px;
+  color: #e4f0fb;
+}
+.rta-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+.rta-pop-head b {
+  font: 700 13px var(--mono, monospace);
+  color: #7ee6ff;
+  letter-spacing: 0.5px;
+}
+.rta-pop-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #142233;
+  color: #dce9f7;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.rta-pop-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.rta-pop-card {
+  background: rgba(6, 12, 20, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 8px;
+  padding: 9px 10px;
+}
+.rta-pop-card.full { grid-column: 1 / -1; }
+.rta-pop-card h6 {
+  margin: 0 0 7px;
+  font: 700 10px var(--mono, monospace);
+  color: #8aa5bf;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+.rta-seg-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.rta-opt-btn {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #101b29;
+  color: #b1c6db;
+  font: 700 10.5px var(--mono, monospace);
+  cursor: pointer;
+  flex: 1 1 auto;
+  text-align: center;
+}
+.rta-opt-btn.on {
+  background: rgba(30, 200, 255, 0.22);
+  border-color: #1ec8ff;
+  color: #ffffff;
+}
+.rta-opt-btn.on-am {
+  background: rgba(255, 159, 28, 0.22);
+  border-color: #ff9f1c;
+  color: #ffe2a8;
+}
+.rta-opt-btn.on-gr {
+  background: rgba(46, 230, 115, 0.2);
+  border-color: #2ee673;
+  color: #b7ffd0;
+}
+
+.rta-src-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 5px;
+  max-height: 155px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.rta-src-btn {
+  height: 30px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: #0f1a28;
+  color: #a9c1d8;
+  font: 700 10px var(--mono, monospace);
+  cursor: pointer;
+}
+.rta-src-btn.on {
+  background: #123650;
+  border-color: #1ec8ff;
+  color: #ffffff;
+}
+
+@media (max-width: 720px) {
+  .rta-pop-grid { grid-template-columns: 1fr; }
+  .xr-eq-modebar { flex-wrap: wrap; }
+}

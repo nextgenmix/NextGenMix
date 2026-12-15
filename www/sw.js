@@ -1,5 +1,5 @@
 /* NextGen Mix — service worker (network-first, offline shell fallback) */
-const CACHE = 'ngmix-shell-v135';
+const CACHE = 'ngmix-shell-v153';
 const SHELL = [
   './',
   './index.html',
@@ -30,6 +30,12 @@ const SHELL = [
   './modules/tools.js',
   './modules/settings.css',
   './modules/settings.js',
+  './modules/rta-spectro.css',
+  './modules/rta-spectro.js',
+  './modules/xr-dsp-plus.css',
+  './modules/xr-dsp-plus.js',
+  './modules/meters-utility.css',
+  './modules/meters-utility.js',
   './modules/mobile.css',
   './modules/mobile.js',
   './modules/mix-king/mix-king.css',

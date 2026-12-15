@@ -1,0 +1,170 @@
+/* =========================================================
+   NEXTGEN MIX · modules/xr-dsp-plus.css
+   Sends Tap Matrisi & All-Ch Kilidi + Gate/Comp Derinlik & Presetler
+   ========================================================= */
+
+/* Gate & Comp Sıkışma/Taşma Koruması (A&H SQ tarzı rahat dikey akış) */
+#v-gate .gate-left,
+#v-comp .comp-left,
+#v-comp .comp-right {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  min-height: 0;
+}
+#v-comp .comp-char-grid {
+  gap: 5px;
+}
+
+/* Comp Knee 0-5 & Auto Time */
+.comp-knee-full { grid-column: 1 / -1; }
+.comp-auto-pill { width: 100%; height: 26px !important; font-size: 9.5px !important; }
+.seg6 {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 3px;
+}
+.seg6 button {
+  height: 24px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #0d1724;
+  color: #9cb4cc;
+  font: 700 10.5px var(--mono, monospace);
+  cursor: pointer;
+}
+.seg6 button.on {
+  background: rgba(30, 200, 255, 0.24);
+  border-color: #1ec8ff;
+  color: #ffffff;
+}
+
+/* Sidechain Filter Canlı SVG Eğrisi */
+.sc-curve-wrap {
+  margin-top: 4px;
+  height: 30px;
+  background: #060d16;
+  border: 1px solid rgba(30, 200, 255, 0.2);
+  border-radius: 6px;
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+.sc-curve-wrap svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Hızlı Enstrüman Presetleri (Kick / Snare / Acoustic / Vocal / Bass) */
+.dyn-qpre-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 6px;
+}
+.dyn-qpre-row button {
+  height: 26px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #101d2d;
+  color: #b7cde2;
+  font: 700 9.5px var(--mono, monospace);
+  cursor: pointer;
+  padding: 0 2px;
+}
+.dyn-qpre-row button:active,
+.dyn-qpre-row button.flash {
+  background: rgba(46, 230, 115, 0.22);
+  border-color: #2ee673;
+  color: #fff;
+}
+
+/* Sends Üst Araçlar (All Channels Kilidi & Tap Matrisi) */
+.sends-hdr-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.sends-lock-btn,
+.sends-mat-btn {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #101b29;
+  color: #a9c2da;
+  font: 700 9.5px var(--mono, monospace);
+  cursor: pointer;
+}
+.sends-lock-btn.on {
+  background: rgba(255, 159, 28, 0.22);
+  border-color: #ff9f1c;
+  color: #ffe0a3;
+}
+.sends-mat-btn:hover {
+  border-color: rgba(30, 200, 255, 0.55);
+  color: #8ee8ff;
+}
+
+/* Sends Tap Noktası Matrisi Yüzer Pencere */
+.tapmat-back {
+  position: fixed;
+  inset: 0;
+  z-index: 9420;
+  background: rgba(3, 8, 14, 0.76);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+}
+.tapmat-box {
+  width: min(740px, 96vw);
+  max-height: 88vh;
+  overflow-y: auto;
+  background: linear-gradient(180deg, #101b29, #0a121c);
+  border: 1px solid rgba(30, 200, 255, 0.45);
+  border-radius: 12px;
+  padding: 14px;
+  color: #e6f2ff;
+}
+.tapmat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.tapmat-head b { font: 700 13px var(--mono, monospace); color: #7ee6ff; }
+.tapmat-table {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.tapmat-row {
+  display: grid;
+  grid-template-columns: 112px repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  align-items: center;
+}
+.tapmat-lbl {
+  font: 700 10.5px var(--mono, monospace);
+  color: #cfe4f8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tapmat-cell {
+  height: 30px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #0d1724;
+  color: #8ea7bf;
+  font: 700 9.5px var(--mono, monospace);
+  cursor: pointer;
+}
+.tapmat-cell.on-in     { background: rgba(255, 159, 28, 0.22); border-color: #ff9f1c; color: #ffe0a3; }
+.tapmat-cell.on-preeq  { background: rgba(46, 230, 115, 0.2);  border-color: #2ee673; color: #a7ffca; }
+.tapmat-cell.on-posteq { background: rgba(30, 200, 255, 0.22); border-color: #1ec8ff; color: #ffffff; }
+.tapmat-cell.on-prefd  { background: rgba(94, 148, 255, 0.24); border-color: #5e94ff; color: #dce8ff; }
+.tapmat-cell.on-postfd { background: rgba(201, 122, 255, 0.24); border-color: #c97aff; color: #f0d9ff; }
+.tapmat-cell.on-subgrp { background: rgba(255, 59, 71, 0.24);  border-color: #ff3b47; color: #ffc2c7; }

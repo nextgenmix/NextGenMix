@@ -126,9 +126,9 @@ svg{display:block}
 }
 .tab svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .tab:hover{background:#121c29;color:#cde0f2}
-.tab.on{background:linear-gradient(180deg,#0e3826,#092418);border-color:var(--gr);color:var(--gr);box-shadow:0 0 10px rgba(46,230,115,.22)}
+.tab.on{background:linear-gradient(180deg,#0e3826,#092418);border-color:var(--gr);color:var(--gr);box-shadow:none}
 .tab.amber{background:#1c1409;border-color:#593d18;color:var(--am)}
-.tab.amber.on{box-shadow:0 0 10px rgba(255,159,28,.28)}
+.tab.amber.on{box-shadow:none}
 
 /* ---------- 2) Sol Raflar ---------- */
 .rail{background:#0b1119;border:1px solid #1b2938;border-radius:9px;padding:5px;display:flex;flex-direction:column;gap:4px}
@@ -1601,13 +1601,13 @@ svg{display:block}
 #tabs .tab.on {
   color: #29f23a !important;
   font-weight: 400;
-  background: radial-gradient(ellipse at center, rgba(41, 242, 58, 0.16) 0%, rgba(12, 36, 22, 0.55) 100%) !important;
-  border: 1px solid rgba(41, 242, 58, 0.65) !important;
-  box-shadow: inset 0 0 10px rgba(41, 242, 58, 0.24), 0 0 8px rgba(41, 242, 58, 0.14) !important;
+  background: #0c131c !important;
+  border: 1px solid #1b2838 !important;
+  box-shadow: none !important;
 }
 #tabs .tab.on svg {
   color: #29f23a !important;
-  filter: drop-shadow(0 0 6px rgba(41, 242, 58, 0.45));
+  filter: none !important;
 }
 
 #tabs .tab.amber:not(.on) {
@@ -2897,19 +2897,22 @@ svg{display:block}
   overflow: hidden;
 }
 
-#app:not([data-screen="processing"]):not([data-screen="routing"]):not([data-screen="fx"]):not([data-screen="scenes"]):not([data-screen="tools"]):not([data-screen="setup"]):not([data-screen="settings"]) #mixRail,
-#app:not([data-screen="processing"]):not([data-screen="routing"]):not([data-screen="fx"]):not([data-screen="scenes"]):not([data-screen="tools"]):not([data-screen="setup"]):not([data-screen="settings"]) #masterTop,
-#app:not([data-screen="processing"]):not([data-screen="routing"]):not([data-screen="fx"]):not([data-screen="scenes"]):not([data-screen="tools"]):not([data-screen="setup"]):not([data-screen="settings"]) #master {
+#app:not([data-screen="processing"]):not([data-screen="routing"]):not([data-screen="fx"]):not([data-screen="meters"]):not([data-screen="scenes"]):not([data-screen="tools"]):not([data-screen="setup"]):not([data-screen="settings"]) #mixRail,
+#app:not([data-screen="processing"]):not([data-screen="routing"]):not([data-screen="fx"]):not([data-screen="meters"]):not([data-screen="scenes"]):not([data-screen="tools"]):not([data-screen="setup"]):not([data-screen="settings"]) #masterTop,
+#app:not([data-screen="processing"]):not([data-screen="routing"]):not([data-screen="fx"]):not([data-screen="meters"]):not([data-screen="scenes"]):not([data-screen="tools"]):not([data-screen="setup"]):not([data-screen="settings"]) #master {
   display: none !important;
 }
 
 #app[data-screen="processing"] #mixRail,
 #app[data-screen="routing"] #mixRail,
 #app[data-screen="fx"] #mixRail,
+#app[data-screen="meters"] #mixRail,
 #app[data-screen="scenes"] #mixRail,
 #app[data-screen="tools"] #mixRail,
 #app[data-screen="setup"] #mixRail,
 #app[data-screen="settings"] #mixRail,
+#app[data-screen="meters"] #masterTop,
+#app[data-screen="meters"] #master,
 #app[data-screen="scenes"] #masterTop,
 #app[data-screen="scenes"] #master {
   display: flex !important;
@@ -5461,4 +5464,13 @@ svg{display:block}
 }
 .st-easter-target:active {
   opacity: 0.82;
+}
+
+/* Meters orta alanda açılır: üst bar, sol ray ve sağ MIX/Master dock görünür kalır */
+#app[data-screen="meters"] #railTop,
+#app[data-screen="meters"] #railBot {
+  display: flex !important;
+}
+#app[data-screen="meters"] #center {
+  display: none !important;
 }

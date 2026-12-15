@@ -1848,3 +1848,90 @@
   cursor: not-allowed;
   opacity: 0.72;
 }
+
+
+/* === 6 Sekmeli XR18 Routing: Makro Bar, Renk Kodlu Tap & I/O Presets === */
+.rt-macro-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 8px;
+  margin-bottom: 8px;
+  background: rgba(8, 16, 26, 0.82);
+  border: 1px solid rgba(30, 200, 255, 0.22);
+  border-radius: 7px;
+}
+.rt-macro-lbl {
+  font: 700 10px var(--mono, monospace);
+  color: #88a6c2;
+  margin-right: 4px;
+}
+.rt-mbtn {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #101c2b;
+  color: #cfe3f6;
+  font: 700 10.5px var(--mono, monospace);
+  cursor: pointer;
+}
+.rt-mbtn.cy { border-color: rgba(30, 200, 255, 0.55); color: #7ee6ff; background: rgba(30, 200, 255, 0.14); }
+.rt-mbtn.am { border-color: rgba(255, 159, 28, 0.55); color: #ffd07a; background: rgba(255, 159, 28, 0.14); }
+.rt-mbtn.gr { border-color: rgba(46, 230, 115, 0.55); color: #8af7b4; background: rgba(46, 230, 115, 0.14); }
+
+/* Renk Kodlu Tap Noktaları */
+.rt-ptbtn.tap-ana    { background: rgba(255, 59, 71, 0.18);  border-color: rgba(255, 59, 71, 0.6);   color: #ff99a0; }
+.rt-ptbtn.tap-in     { background: rgba(255, 159, 28, 0.18); border-color: rgba(255, 159, 28, 0.6);  color: #ffd388; }
+.rt-ptbtn.tap-preeq  { background: rgba(46, 230, 115, 0.16); border-color: rgba(46, 230, 115, 0.58); color: #8ff5b5; }
+.rt-ptbtn.tap-posteq { background: rgba(30, 200, 255, 0.18); border-color: rgba(30, 200, 255, 0.6);  color: #8ee8ff; }
+.rt-ptbtn.tap-prefd  { background: rgba(94, 148, 255, 0.2);  border-color: rgba(94, 148, 255, 0.6);  color: #b0ccff; }
+.rt-ptbtn.tap-postfd { background: rgba(201, 122, 255, 0.2); border-color: rgba(201, 122, 255, 0.6); color: #e2b8ff; }
+
+/* I/O Presets Modal */
+.rt-preset-back {
+  position: fixed;
+  inset: 0;
+  z-index: 9450;
+  background: rgba(3, 8, 14, 0.75);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+}
+.rt-preset-box {
+  width: min(480px, 95vw);
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: linear-gradient(180deg, #101b29, #0a121c);
+  border: 1px solid rgba(30, 200, 255, 0.45);
+  border-radius: 12px;
+  padding: 14px;
+  color: #e6f2ff;
+}
+.rt-preset-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.rt-preset-head b { font: 700 13px var(--mono, monospace); color: #7ee6ff; }
+.rt-preset-x {
+  width: 32px; height: 32px; border-radius: 6px;
+  border: 1px solid rgba(255,255,255,.15); background: #142233; color: #fff; cursor: pointer;
+}
+.rt-preset-add { display: flex; gap: 6px; }
+.rt-preset-add input {
+  flex: 1; height: 34px; padding: 0 10px; border-radius: 6px;
+  border: 1px solid rgba(255,255,255,.16); background: #070e17; color: #fff; font: 600 12px var(--mono, monospace);
+}
+.rt-preset-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; max-height: 46vh; }
+.rt-preset-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 10px; border-radius: 7px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08);
+}
+.rt-preset-item b { display: block; font: 700 12px sans-serif; }
+.rt-preset-item small { color: #849fb9; font: 600 10px var(--mono, monospace); }
+.rt-preset-empty { text-align: center; padding: 18px; color: #7e97b0; font-size: 12px; }

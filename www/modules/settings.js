@@ -252,6 +252,11 @@
       users: normalizedUsers
     },
     network: {
+      subTab: "conn",
+      syncDir: "mixer2app",
+      autoConnect: true,
+      autoSync: true,
+      initArmed: false,
       connected: true,
       scanning: false,
       scanNote: "",
@@ -261,7 +266,9 @@
       devices: [],
       recentIps: Array.isArray(savedRecentIps) && savedRecentIps.length
         ? savedRecentIps
-        : ["192.168.1.54", "192.168.0.1"]
+        : ["192.168.1.54", "192.168.0.1"],
+      ap: { security: "WPA2", ssid: "XR18-AP", key: "", channel: 6 },
+      wlan: { security: "WPA2", ssid: "", key: "", mode: "DHCP", ip: "192.168.1.54", mask: "255.255.255.0", gateway: "192.168.1.1" }
     },
     show: {
       currentName: "NextGen_Show",
@@ -318,7 +325,7 @@
   }
   function canScreen(scr) {
     if (isAdmin()) return true;
-    if (scr === "processing" || scr === "access") return true;
+    if (scr === "processing" || scr === "access" || scr === "meters") return true;
     const u = getActiveUser();
     const key = scr === "settings" ? "setup" : scr;
     return Boolean(u && u.screens && u.screens[key] === true);
@@ -842,9 +849,47 @@
     `;
   }
 
-  /* ----- TAB 2: NETWORK & OSC (Canlı MixerBridge + Gerçek TX/RX Log) ----- */
+  /* ----- Marka/Model Inline SVG Rozetleri (0 KB Ağ Yükü · Global Paylaşımlı) ----- */
+  function getMixerBadgeSvg(fam) {
+    const f = String(fam || "xr18").toLowerCase();
+    if (f === "qu24") {
+      return `<svg class="ng-mlogo is-qu24" viewBox="0 0 44 28" aria-hidden="true">
+        <rect x="1" y="1" width="42" height="26" rx="5" fill="#1a0d12" stroke="#e53935" stroke-width="1.4"/>
+        <rect x="4" y="4" width="36" height="4" rx="1.5" fill="#e53935" opacity="0.9"/>
+        <text x="22" y="21" text-anchor="middle" fill="#ffffff" font-family="monospace" font-size="10.5" font-weight="800">Qu-24</text>
+      </svg>`;
+    }
+    if (f === "x32") {
+      return `<svg class="ng-mlogo is-x32" viewBox="0 0 44 28" aria-hidden="true">
+        <rect x="1" y="1" width="42" height="26" rx="5" fill="#091a26" stroke="#1ec8ff" stroke-width="1.4"/>
+        <rect x="4" y="4" width="36" height="4" rx="1.5" fill="#1ec8ff" opacity="0.85"/>
+        <text x="22" y="21" text-anchor="middle" fill="#7ee8ff" font-family="monospace" font-size="11.5" font-weight="800">X32</text>
+      </svg>`;
+    }
+    if (f === "demo") {
+      return `<svg class="ng-mlogo is-demo" viewBox="0 0 44 28" aria-hidden="true">
+        <rect x="1" y="1" width="42" height="26" rx="5" fill="#0c1824" stroke="#4f83a8" stroke-width="1.3"/>
+        <path d="M8 16 Q14 7 22 14 T36 12" fill="none" stroke="#62d4ff" stroke-width="2" stroke-linecap="round"/>
+        <text x="22" y="24" text-anchor="middle" fill="#9bc0dc" font-family="monospace" font-size="7" font-weight="700">DEMO</text>
+      </svg>`;
+    }
+    return `<svg class="ng-mlogo is-xr18" viewBox="0 0 44 28" aria-hidden="true">
+      <rect x="1" y="1" width="42" height="26" rx="5" fill="#1e1408" stroke="#ff9f1c" stroke-width="1.4"/>
+      <circle cx="5.5" cy="7" r="1.4" fill="#ff9f1c"/><circle cx="38.5" cy="7" r="1.4" fill="#ff9f1c"/>
+      <circle cx="5.5" cy="21" r="1.4" fill="#ff9f1c"/><circle cx="38.5" cy="21" r="1.4" fill="#ff9f1c"/>
+      <text x="22" y="18.5" text-anchor="middle" fill="#ffd07a" font-family="monospace" font-size="11" font-weight="800">XR18</text>
+    </svg>`;
+  }
+  NG.getMixerBadgeSvg = getMixerBadgeSvg;
+
+  /* ----- TAB 2: NETWORK, CİHAZ BİLGİSİ & BAĞLANTI (Sync + Çoklu Mikser + AP/WLAN) ----- */
   function renderNetworkTab() {
     const net = ST.network;
+    if (S.xrNet && S.xrNet.ap) Object.assign(net.ap, S.xrNet.ap);
+    if (S.xrNet && S.xrNet.wlan) Object.assign(net.wlan, S.xrNet.wlan);
+    const isXr18Wifi = (S.mixer === "xr18" || S.mixer === "demo");
+    const allowedSubs = isXr18Wifi ? ["conn", "info", "ap", "wlan"] : ["conn", "info"];
+    const sub = allowedSubs.includes(net.subTab) ? net.subTab : "conn";
     const br = NG.MixerBridge;
     const isUdp = Boolean(br && br.mode === "udp");
     const isOnline = Boolean(br && br.connected && br.mode === "udp");
@@ -852,6 +897,237 @@
     const healthMsg = (br && br.healthMsg) || "DEMO MODU";
     const syncSt = (br && br.syncState) || { active: false, done: 0, total: 0 };
     const syncPct = syncSt.total > 0 ? Math.min(100, Math.round((syncSt.done / syncSt.total) * 100)) : 0;
+
+    // Aktif mikserin varsayılan portu (değiştirilmemişse otomatik uyarla)
+    const defPort = S.mixer === "qu24" ? "51325" : (S.mixer === "x32" ? "10023" : "10024");
+    if (!net.port || ["10024", "10023", "51325"].includes(String(net.port))) {
+      net.port = defPort;
+    }
+
+    const subBar = `
+      <div class="st-net-subbar">
+        <button type="button" class="${sub === "conn" ? "on" : ""}" data-stact="net-sub" data-val="conn">⚡ BAĞLANTI &amp; SYNC</button>
+        <button type="button" class="${sub === "info" ? "on" : ""}" data-stact="net-sub" data-val="info">ℹ CİHAZ BİLGİSİ</button>
+        ${isXr18Wifi ? `
+          <button type="button" class="${sub === "ap" ? "on" : ""}" data-stact="net-sub" data-val="ap">📡 ACCESS POINT (AP)</button>
+          <button type="button" class="${sub === "wlan" ? "on" : ""}" data-stact="net-sub" data-val="wlan">🌐 WLAN CLIENT</button>
+        ` : ""}
+      </div>
+    `;
+
+    if (sub === "info") {
+      const fam = S.mixer === "qu24" ? "qu24" : (S.mixer === "x32" ? "x32" : (S.mixer === "demo" ? "demo" : "xr18"));
+      const appVer = "NextGen Mix v2.5 (SW v153)";
+      const lang = (NG.I18n && NG.I18n.getLang ? NG.I18n.getLang() : "TR").toUpperCase();
+      const uiMode = ($("app") && $("app").classList.contains("is-phone")) ? "TELEFON (YATAY)" : "TABLET";
+      const licSt = (NG.License && typeof NG.License.getStatus === "function") ? NG.License.getStatus() : null;
+      const devCode = (licSt && licSt.deviceCode) || (NG.License && NG.License.deviceCode) || "WEB-DEMO";
+      const licLabel = licSt ? (licSt.valid ? `✓ AKTİF (${licSt.tier || "PRO"})` : "DEMO / LİSANSSIZ") : "DEMO";
+
+      const mInfo = (br && br.mixerInfo) || {};
+      const mModel = mInfo.model || (fam === "qu24" ? "Allen & Heath Qu-24" : (fam === "x32" ? "Behringer X32 / M32" : "Behringer XR18 / MR18"));
+      const mName = mInfo.name || (fam === "qu24" ? "Qu-24" : (fam === "x32" ? "X32" : "XR18"));
+      const mFw = mInfo.firmware || (br && br.firmware) || "—";
+      const mIp = (br && br.host) || net.ipOctets.join(".");
+      const mPort = (br && br.port) || defPort;
+      const mProto = fam === "qu24" ? "TCP 51325 (MIDI) + TCP 51326 (Native) + UDP 49152" : (fam === "x32" ? "UDP OSC (Port 10023)" : "UDP OSC (Port 10024)");
+      const mMac = mInfo.mac || (net.devices.find(d => d.ip === mIp) && net.devices.find(d => d.ip === mIp).mac) || "—";
+      const sr = (ST.system && ST.system.sampleRate) || "48 kHz";
+
+      let extraCard = "";
+      if (fam === "xr18" || fam === "demo") {
+        const wl = net.wlan || {};
+        const ap = net.ap || {};
+        const usbInCnt = Array.isArray(S.ch) ? S.ch.filter(c => c && c.src === "USB B").length : 0;
+        extraCard = `
+          <div class="st-card b-am">
+            <div class="st-ch">
+              <div class="st-ctitle">📡 XR18 AĞ &amp; DONANIM ARAYÜZLERİ</div>
+              <span class="st-pill cy">USB 18×18 · P16</span>
+            </div>
+            <div class="st-info-grid">
+              <div class="st-info-item"><small>USB SES ARAYÜZÜ</small><b>18×18 USB (${usbInCnt} CH USB)</b></div>
+              <div class="st-info-item"><small>ULTRANET P16</small><b>16-CH DİJİTAL ÇIKIŞ</b></div>
+              <div class="st-info-item"><small>WLAN MODU</small><b>${esc(wl.mode || "DHCP")}</b></div>
+              <div class="st-info-item"><small>ROUTER SSID</small><b>${esc(wl.ssid || "—")}</b></div>
+              <div class="st-info-item"><small>SUBNET MASK</small><b>${esc(wl.mask || "255.255.255.0")}</b></div>
+              <div class="st-info-item"><small>GATEWAY</small><b>${esc(wl.gateway || "192.168.1.1")}</b></div>
+              <div class="st-info-item"><small>DAHİLİ AP SSID</small><b>${esc(ap.ssid || "XR18-AP")}</b></div>
+              <div class="st-info-item"><small>AP KANAL / GÜV.</small><b>CH ${esc(ap.channel || 6)} · ${esc(ap.security || "WPA2")}</b></div>
+            </div>
+          </div>`;
+      } else if (fam === "qu24") {
+        const qu = S.qu24 || {};
+        const auxOk = !!(br && br._tcp && br._tcp.isAuxConnected && br._tcp.isAuxConnected());
+        const rtaOk = !!(br && br.meters && br.meters.live);
+        const dsnCnt = Array.isArray(qu.chSrc) ? qu.chSrc.filter(x => x === "dsnake").length : 0;
+        extraCard = `
+          <div class="st-card b-am">
+            <div class="st-ch">
+              <div class="st-ctitle">🎛 QU-24 NATIVE &amp; DONANIM ARAYÜZLERİ</div>
+              <span class="st-pill ${dsnCnt > 0 ? "ok" : "cy"}">dSNAKE · Qu-Drive</span>
+            </div>
+            <div class="st-info-grid">
+              <div class="st-info-item"><small>dSNAKE STAGEBOX</small><b>${dsnCnt > 0 ? `● AKTİF (${dsnCnt} CH)` : "HAZIR (AB168 / AR2412)"}</b></div>
+              <div class="st-info-item"><small>GLOBAL USB KAYNAK</small><b>${qu.usbGlobal === "usbb" ? "USB-B (32×30 PC)" : "Qu-Drive (18-CH)"}</b></div>
+              <div class="st-info-item"><small>NATIVE TCP 51326</small><b>${auxOk ? "● BAĞLI" : "○ KAPALI"}</b></div>
+              <div class="st-info-item"><small>CANLI RTA &amp; METRE</small><b>${rtaOk ? "● AKTİF (UDP)" : "○ BEKLİYOR"}</b></div>
+              <div class="st-info-item"><small>AKTİF SAHNE</small><b>${esc(qu.activeSceneName || (qu.activeScene ? ("Scene " + qu.activeScene) : "—"))}</b></div>
+              <div class="st-info-item"><small>MIDI CH / 16-CH AMM</small><b>CH ${(Number(qu.midiCh) || 0) + 1} · ${(S.automix && S.automix.xOn) ? "AMM ON" : "AMM OFF"}</b></div>
+            </div>
+          </div>`;
+      } else if (fam === "x32") {
+        const x32 = S.x32 || {};
+        const card = String(x32.cardType || "X-USB").toUpperCase();
+        const isDante = card.includes("DANTE");
+        extraCard = `
+          <div class="st-card ${isDante ? "b-gr" : "b-am"}">
+            <div class="st-ch">
+              <div class="st-ctitle">🎛 X32 / M32 GENİŞLEME KARTI &amp; SİSTEM ÖZETİ</div>
+              <span class="st-pill ${isDante ? "ok" : "cy"}">${isDante ? "● DANTE AKTİF" : `${esc(card)} AKTİF`}</span>
+            </div>
+            <div class="st-info-grid">
+              <div class="st-info-item"><small>GENİŞLEME KARTI</small><b>${isDante ? "● X-DANTE (Audinate 32×32)" : `● ${esc(card)} AKTİF`}</b></div>
+              <div class="st-info-item"><small>CLOCK SYNC</small><b>${esc(x32.clockSync || "INTERNAL")}</b></div>
+              <div class="st-info-item"><small>STAGEBOX (AES50)</small><b>AES50 A &amp; B (48+48 CH)</b></div>
+              <div class="st-info-item"><small>ULTRANET / P16</small><b>16-CH DİJİTAL ÇIKIŞ</b></div>
+              <div class="st-info-item"><small>MİMARİ</small><b>32 CH + 8 AUX · 16 BUS · 8 FX</b></div>
+              <div class="st-info-item"><small>DONANIM DCA / MG</small><b>8 DCA · 6 MUTE GRP</b></div>
+            </div>
+          </div>`;
+      }
+
+      return `
+        <div class="st-net-wrap">
+          ${subBar}
+          <div class="st-info-cols">
+            <div class="st-card b-cy">
+              <div class="st-ch">
+                <div class="st-ctitle">📱 NEXTGEN MIX UYGULAMA BİLGİSİ</div>
+                <span class="st-pill ok">${esc(licLabel)}</span>
+              </div>
+              <div class="st-info-grid">
+                <div class="st-info-item"><small>UYGULAMA SÜRÜMÜ</small><b>${esc(appVer)}</b></div>
+                <div class="st-info-item"><small>CİHAZ KODU</small><b>${esc(devCode)}</b></div>
+                <div class="st-info-item"><small>ARAYÜZ DİLİ</small><b>${esc(lang)}</b></div>
+                <div class="st-info-item"><small>EKRAN DÜZENİ</small><b>${esc(uiMode)}</b></div>
+              </div>
+            </div>
+
+            <div class="st-card ${isOnline ? "b-gr" : "b-cy"}">
+              <div class="st-ch">
+                <div class="st-ctitle" style="display:flex;align-items:center;gap:8px">${getMixerBadgeSvg(fam)} BAĞLI MİKSER BİLGİSİ</div>
+                <span class="st-pill ${isOnline ? "ok" : "cy"}">${isOnline ? "CANLI" : "DEMO"}</span>
+              </div>
+              <div class="st-info-grid">
+                <div class="st-info-item"><small>MODEL / AD</small><b>${esc(mModel)} · ${esc(mName)}</b></div>
+                <div class="st-info-item"><small>FIRMWARE SÜRÜMÜ</small><b>${esc(mFw)}</b></div>
+                <div class="st-info-item"><small>IP ADRESİ : PORT</small><b>${esc(mIp)} : ${esc(mPort)}</b></div>
+                <div class="st-info-item"><small>MAC ADRESİ</small><b>${esc(mMac)}</b></div>
+                <div class="st-info-item full"><small>PROTOKOL</small><b>${esc(mProto)}</b></div>
+                <div class="st-info-item"><small>SAMPLE RATE</small><b>${esc(sr)}</b></div>
+                <div class="st-info-item"><small>BAĞLANTI SAĞLIĞI</small><b>${esc(healthMsg)}</b></div>
+              </div>
+            </div>
+          </div>
+          ${extraCard}
+        </div>
+      `;
+    }
+
+    if (sub === "ap") {
+      const ap = net.ap;
+      return `
+        <div class="st-net-wrap">
+          ${subBar}
+          <div class="st-card b-cy">
+            <div class="st-ch">
+              <div class="st-ctitle">📡 XR18 DAHİLİ ACCESS POINT (AP) AYARLARI · /config/access/*</div>
+              <button type="button" class="st-dev-btn ok" data-stact="net-ap-apply">✓ AP AYARLARINI MİKSERE YAZ</button>
+            </div>
+            <div class="st-wifi-grid">
+              <div class="st-wifi-field full">
+                <label>GÜVENLİK (SECURITY)</label>
+                <div class="st-seg-row">
+                  ${["OPEN", "WEP", "WPA", "WPA2"].map(sec => `
+                    <button type="button" class="${ap.security === sec ? "on" : ""}" data-stact="net-ap-sec" data-val="${sec}">${sec}</button>
+                  `).join("")}
+                </div>
+              </div>
+              <div class="st-wifi-field">
+                <label>AP SSID (AĞ ADI)</label>
+                <input type="text" id="xrApSsid" maxlength="32" value="${esc(ap.ssid)}" placeholder="XR18-XX-XX-XX">
+              </div>
+              <div class="st-wifi-field">
+                <label>AP ŞİFRE (KEY)</label>
+                <input type="password" id="xrApKey" maxlength="63" value="${esc(ap.key)}" placeholder="En az 8 karakter (WPA/WPA2)">
+              </div>
+              <div class="st-wifi-field full">
+                <label>WLAN KANAL (CHANNEL 1 – 11) · Seçili: CH ${ap.channel}</label>
+                <div class="st-ch-grid">
+                  ${Array.from({ length: 11 }, (_, i) => i + 1).map(ch => `
+                    <button type="button" class="${Number(ap.channel) === ch ? "on" : ""}" data-stact="net-ap-ch" data-val="${ch}">${ch}</button>
+                  `).join("")}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (sub === "wlan") {
+      const wl = net.wlan;
+      const isDhcp = wl.mode === "DHCP";
+      return `
+        <div class="st-net-wrap">
+          ${subBar}
+          <div class="st-card b-cy">
+            <div class="st-ch">
+              <div class="st-ctitle">🌐 HARİCİ ROUTER (WLAN CLIENT) AYARLARI · /config/wlan/*</div>
+              <button type="button" class="st-dev-btn ok" data-stact="net-wlan-apply">✓ WLAN AYARLARINI MİKSERE YAZ</button>
+            </div>
+            <div class="st-wifi-grid">
+              <div class="st-wifi-field full">
+                <label>GÜVENLİK (SECURITY)</label>
+                <div class="st-seg-row">
+                  ${["OPEN", "WEP", "WPA", "WPA2", "WPA3"].map(sec => `
+                    <button type="button" class="${wl.security === sec ? "on" : ""}" data-stact="net-wlan-sec" data-val="${sec}">${sec}</button>
+                  `).join("")}
+                </div>
+              </div>
+              <div class="st-wifi-field">
+                <label>ROUTER SSID (AĞ ADI)</label>
+                <input type="text" id="xrWlanSsid" maxlength="32" value="${esc(wl.ssid)}" placeholder="SahneRouter_5G">
+              </div>
+              <div class="st-wifi-field">
+                <label>ROUTER ŞİFRE (KEY)</label>
+                <input type="password" id="xrWlanKey" maxlength="63" value="${esc(wl.key)}" placeholder="Wi-Fi şifresi">
+              </div>
+              <div class="st-wifi-field full">
+                <label>IP ADRES MODU</label>
+                <div class="st-seg-row">
+                  <button type="button" class="${!isDhcp ? "on" : ""}" data-stact="net-wlan-mode" data-val="STATIC">STATIC IP</button>
+                  <button type="button" class="${isDhcp ? "on" : ""}" data-stact="net-wlan-mode" data-val="DHCP">DHCP (OTOMATİK)</button>
+                </div>
+              </div>
+              <div class="st-wifi-field">
+                <label>IP ADDRESS</label>
+                <input type="text" id="xrWlanIp" value="${esc(wl.ip)}" ${isDhcp ? "disabled" : ""} placeholder="192.168.1.54">
+              </div>
+              <div class="st-wifi-field">
+                <label>SUBNET MASK</label>
+                <input type="text" id="xrWlanMask" value="${esc(wl.mask)}" ${isDhcp ? "disabled" : ""} placeholder="255.255.255.0">
+              </div>
+              <div class="st-wifi-field full">
+                <label>GATEWAY</label>
+                <input type="text" id="xrWlanGw" value="${esc(wl.gateway)}" ${isDhcp ? "disabled" : ""} placeholder="192.168.1.1">
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
 
     const ipStr = net.ipOctets.join(".");
     const activeVal = net.activeField === "PORT"
@@ -862,13 +1138,36 @@
 
     return `
       <div class="st-net-wrap">
+        ${subBar}
+        <div class="st-card b-am st-sync-safety" style="flex:0 0 auto;">
+          <div class="st-ch">
+            <div class="st-ctitle">🛡 SENKRONİZASYON YÖNÜ GÜVENLİĞİ &amp; OTO BAĞLANTI</div>
+            <div class="st-sync-actrow">
+              <button type="button" class="st-dev-btn ${net.autoConnect ? "ok" : ""}" data-stact="net-autoconn">${net.autoConnect ? "● AUTO CONNECT" : "○ AUTO CONNECT"}</button>
+              <button type="button" class="st-dev-btn ${net.autoSync ? "ok" : ""}" data-stact="net-autosync">${net.autoSync ? "● AUTO SYNC" : "○ AUTO SYNC"}</button>
+              <button type="button" class="st-dev-btn ${net.initArmed ? "rd" : ""}" data-stact="net-init-mixer">${net.initArmed ? "⚠ EMİN MİSİN? INITIALIZE" : "↺ INITIALIZE"}</button>
+            </div>
+          </div>
+          <div class="st-sync-dirrow">
+            <button type="button" class="st-sync-dirbtn ${net.syncDir === "mixer2app" ? "on-cy" : ""}" data-stact="net-sync-dir" data-val="mixer2app">
+              <b>⬇ MIXER → APP (GÜVENLİ ÇEK)</b>
+              <small>Canlı sahne mikserini korur, ayarları tablete okur</small>
+            </button>
+            <button type="button" class="st-sync-dirbtn ${net.syncDir === "app2mixer" ? "on-am" : ""}" data-stact="net-sync-dir" data-val="app2mixer">
+              <b>⬆ APP → MIXER (SAHNEYİ YAZ)</b>
+              <small>Offline hazırlanan sahneyi miksere gönderir (+48V korumalı)</small>
+            </button>
+            <button type="button" class="st-sync-gobtn" data-stact="net-sync-now">⚡ ŞİMDİ SYNC</button>
+          </div>
+        </div>
+
         <div class="st-card ${isOnline ? "b-gr" : "b-cy"}" style="flex:0 0 auto;">
           <div class="st-ch">
-            <div class="st-ctitle">UDP OSC BAĞLANTISI · ${esc(healthMsg)}</div>
+            <div class="st-ctitle">${S.mixer === "qu24" ? "QU-24 TCP / NATIVE BAĞLANTISI" : (S.mixer === "x32" ? "X32 / M32 UDP OSC BAĞLANTISI" : "XR18 / MR18 UDP OSC BAĞLANTISI")} · ${esc(healthMsg)}</div>
             <div>
               <span class="st-pill ${health === "OK" ? "ok" : (health === "WEAK" || health === "RECONNECTING" ? "am" : "cy")}">${esc(health)}</span>
-              <button class="st-dev-btn cy" data-stact="net-scan">${net.scanning ? "TARANIYOR..." : "⟳ AĞI TARA"}</button>
-              <button class="st-dev-btn ${isOnline ? "rd" : "ok"}" data-stact="net-toggle">${isOnline ? "KES" : (isUdp ? "BAĞLAN" : "DEMO")}</button>
+              <button class="st-dev-btn cy" data-stact="net-scan">${net.scanning ? "TARANIYOR..." : "⟳ AĞI TARA (RESCAN)"}</button>
+              <button class="st-dev-btn ${isOnline ? "rd" : "ok"}" data-stact="net-toggle">${isOnline ? "BAĞLANTIYI KES" : (isUdp ? "BAĞLAN" : "DEMO")}</button>
             </div>
           </div>
 
@@ -882,27 +1181,24 @@
           <div class="st-dev-list">
             ${net.devices.length ? net.devices.map((d) => {
               const isCur = br && br.connected && br.host === d.ip && String(br.port) === String(d.port);
+              const dFam = d.driverId || (String(d.port) === "51325" ? "qu24" : (String(d.port) === "10023" ? "x32" : "xr18"));
+              const protoTag = dFam === "qu24" ? "TCP 51325" : (dFam === "x32" ? "UDP 10023" : "UDP 10024");
               return `
                 <div class="st-dev-row ${isCur ? "conn" : ""}">
-                  <div class="st-dot"></div>
+                  ${getMixerBadgeSvg(dFam)}
                   <div class="st-dev-info">
-                    <b>${esc(d.name)}</b>
-                    <small>${esc(d.ip)} : ${esc(d.port)} ${d.simulated ? "· TARAYICI DEMO" : "· GERÇEK UDP"}</small>
+                    <b>${esc(d.name || d.model || "Mikser")}${d.firmware ? ` <em class="st-fw-tag">v${esc(String(d.firmware).replace(/^v/i, ""))}</em>` : ""}</b>
+                    <small>${esc(d.ip)}:${esc(d.port)} · ${protoTag}${d.mac ? ` · MAC ${esc(d.mac)}` : ""}${d.simulated ? " · DEMO" : ""}</small>
                   </div>
                   <div class="st-dev-ping">${esc(d.ping || "CANLI")}</div>
                   <button class="st-dev-btn ${isCur ? "ok" : "cy"}" data-stact="net-pick-dev" data-id="${esc(d.id)}">
-                    ${isCur ? "BAĞLI" : "BAĞLAN"}
+                    ${isCur ? "✓ BAĞLI" : "BAĞLAN"}
                   </button>
                 </div>
               `;
             }).join("") : `
               <div class="st-dev-empty">
-                <span>${net.scanNote || "Ağdaki XR18 mikseri otomatik bulmak için 'AĞI TARA' butonuna basın veya aşağıdan IP girin."}</span>
-                <div class="st-recent-chips">
-                  ${net.recentIps.map((rip) => `
-                    <button type="button" class="st-chip" data-stact="net-quick-ip" data-val="${esc(rip)}">${esc(rip)}</button>
-                  `).join("")}
-                </div>
+                <span>${net.scanNote || `Ağdaki tüm mikserleri (${S.mixer === "qu24" ? "Qu-24" : (S.mixer === "x32" ? "X32 / M32" : "XR18 / MR18")} dahil) bulmak için 'AĞI TARA'ya basın veya aşağıdan IP yazıp bağlanın.`}</span>
               </div>
             `}
           </div>
@@ -911,29 +1207,32 @@
         <div class="st-net-bot">
           <div class="st-card">
             <div class="st-ch">
-              <div class="st-ctitle">MİKSER IP &amp; UDP PORT</div>
-              <span style="font-family:var(--mono);font-size:9.5px;color:var(--cy);font-weight:500;">${esc(ipStr)}:${esc(net.port)}</span>
+              <div class="st-ctitle">DOĞRUDAN IP &amp; PORT İLE BAĞLAN</div>
+              <span style="font-family:var(--mono);font-size:9.5px;color:var(--cy);font-weight:600;">${S.mixer === "qu24" ? "TCP 51325" : (S.mixer === "x32" ? "UDP 10023" : "UDP 10024")}</span>
             </div>
 
-            <div class="st-ip-tabs">
-              ${["OCT1", "OCT2", "OCT3", "OCT4", "PORT"].map((f) => `
-                <button class="${net.activeField === f ? "on" : ""}" data-stact="net-field" data-val="${f}">${f}</button>
-              `).join("")}
+            <div class="st-direct-iprow">
+              <div class="st-wifi-field" style="flex:2 1 150px">
+                <label>MİKSER IP ADRESİ</label>
+                <input type="text" id="stManualIp" inputmode="decimal" value="${esc(ipStr)}" placeholder="192.168.1.60">
+              </div>
+              <div class="st-wifi-field" style="flex:0 0 88px">
+                <label>PORT</label>
+                <input type="number" id="stManualPort" value="${esc(net.port)}" placeholder="${defPort}">
+              </div>
+              <button type="button" class="st-dev-btn ok st-direct-go" data-stact="net-manual-connect">⚡ BAĞLAN</button>
             </div>
 
-            <div class="st-numpad-disp">
-              <small>${net.activeField === "PORT" ? "UDP PORT" : "IP " + net.activeField}</small>
-              <b>${esc(activeVal)}</b>
-            </div>
-
-            <div class="st-numpad">
-              ${["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((n) => `
-                <button data-stact="num-digit" data-val="${n}">${n}</button>
-              `).join("")}
-              <button class="clr" data-stact="num-clr">SİL</button>
-              <button data-stact="num-digit" data-val="0">0</button>
-              <button class="ok" data-stact="num-apply">BAĞLAN</button>
-            </div>
+            ${net.recentIps.length ? `
+              <div class="st-recent-wrap">
+                <small>SON KULLANILAN IP'LER (DOKUN → DOLDUR)</small>
+                <div class="st-recent-chips">
+                  ${net.recentIps.map((rip) => `
+                    <button type="button" class="st-chip" data-stact="net-quick-ip" data-val="${esc(rip)}">${esc(rip)}</button>
+                  `).join("")}
+                </div>
+              </div>
+            ` : ""}
           </div>
 
           <div class="st-card">
@@ -1676,39 +1975,127 @@
         break;
       }
 
+      case "net-sub":
+        net.subTab = val || "conn";
+        net.initArmed = false;
+        break;
+
+      case "net-sync-dir":
+        net.syncDir = val === "app2mixer" ? "app2mixer" : "mixer2app";
+        try { localStorage.setItem("ngmix_sync_dir", net.syncDir); } catch (_) {}
+        toast(net.syncDir === "mixer2app" ? "Sync Yönü: MIXER → APP (Güvenli)" : "Sync Yönü: APP → MIXER (Yazma)");
+        break;
+
+      case "net-autoconn":
+        net.autoConnect = !net.autoConnect;
+        try { localStorage.setItem("ngmix_auto_conn", net.autoConnect ? "1" : "0"); } catch (_) {}
+        break;
+
+      case "net-autosync":
+        net.autoSync = !net.autoSync;
+        try { localStorage.setItem("ngmix_auto_sync", net.autoSync ? "1" : "0"); } catch (_) {}
+        break;
+
+      case "net-sync-now": {
+        const br = NG.MixerBridge;
+        if (!br) break;
+        if (net.syncDir === "app2mixer") {
+          if (typeof br.pushShowToMixer === "function") {
+            toast("⬆ APP → MIXER gönderiliyor (+48V korumalı)...");
+            br.pushShowToMixer({ includePhantom: false }).then(() => {
+              toast("✓ APP → MIXER senkronizasyonu tamamlandı.");
+              renderSettingsScreen();
+            });
+          }
+        } else if (typeof br.startFullSync === "function") {
+          toast("⬇ MIXER → APP tam senkron başlatıldı...");
+          br.startFullSync();
+        } else if (typeof br.syncNow === "function") {
+          br.syncNow();
+        }
+        break;
+      }
+
+      case "net-init-mixer":
+        if (!net.initArmed) {
+          net.initArmed = true;
+          toast("⚠ Tekrar dokunun: Tüm kanallar Factory Init ile sıfırlanacak!");
+          setTimeout(() => { net.initArmed = false; if (S.screen === "setup") renderSettingsScreen(); }, 4500);
+        } else {
+          net.initArmed = false;
+          if (typeof NG.factoryInitMixer === "function") NG.factoryInitMixer();
+          else if (NG.MixerBridge && NG.MixerBridge.send) NG.MixerBridge.send("/-action/initall", [{ type: "i", value: 1 }]);
+          toast("↺ Mikser Factory Initialize komutu gönderildi.");
+        }
+        break;
+
+      case "net-ap-sec":
+        net.ap.security = val;
+        break;
+
+      case "net-ap-ch":
+        net.ap.channel = Math.max(1, Math.min(11, Number(val) || 6));
+        break;
+
+      case "net-ap-apply": {
+        const ssidEl = $("xrApSsid"), keyEl = $("xrApKey");
+        if (ssidEl) net.ap.ssid = ssidEl.value.trim();
+        if (keyEl) net.ap.key = keyEl.value;
+        if (!S.xrNet) S.xrNet = { ap: {}, wlan: {} };
+        S.xrNet.ap = Object.assign({}, net.ap);
+        if (NG.MixerBridge && NG.MixerBridge.applyAccessPoint) NG.MixerBridge.applyAccessPoint(net.ap);
+        toast(`✓ XR18 AP ayarları gönderildi (${net.ap.ssid} · CH ${net.ap.channel} · ${net.ap.security})`);
+        break;
+      }
+
+      case "net-wlan-sec":
+        net.wlan.security = val;
+        break;
+
+      case "net-wlan-mode":
+        net.wlan.mode = val === "STATIC" ? "STATIC" : "DHCP";
+        break;
+
+      case "net-wlan-apply": {
+        const sEl = $("xrWlanSsid"), kEl = $("xrWlanKey"), ipEl = $("xrWlanIp"), mkEl = $("xrWlanMask"), gwEl = $("xrWlanGw");
+        if (sEl) net.wlan.ssid = sEl.value.trim();
+        if (kEl) net.wlan.key = kEl.value;
+        if (ipEl) net.wlan.ip = ipEl.value.trim();
+        if (mkEl) net.wlan.mask = mkEl.value.trim();
+        if (gwEl) net.wlan.gateway = gwEl.value.trim();
+        if (!S.xrNet) S.xrNet = { ap: {}, wlan: {} };
+        S.xrNet.wlan = Object.assign({}, net.wlan);
+        if (NG.MixerBridge && NG.MixerBridge.applyWlanClient) NG.MixerBridge.applyWlanClient(net.wlan);
+        toast(`✓ XR18 WLAN Client gönderildi (${net.wlan.ssid || "Router"} · ${net.wlan.mode})`);
+        break;
+      }
+
       case "net-quick-ip":
         if (val && /^\d+\.\d+\.\d+\.\d+$/.test(val)) {
           net.ipOctets = val.split(".");
-          toast(`IP seçildi: ${val}`);
+          const ipEl = $("stManualIp");
+          if (ipEl) ipEl.value = val;
+          toast(`IP seçildi: ${val} — BAĞLAN'a basın`);
         }
         break;
 
-      case "net-field":
-        net.activeField = val;
-        break;
-
-      case "num-digit":
-        if (net.activeField === "PORT") {
-          net.port = (net.port + val).slice(-5);
-        } else {
-          const idx = Number(net.activeField.replace("OCT", "")) - 1;
-          const next = Number((net.ipOctets[idx] + val).slice(-3));
-          net.ipOctets[idx] = String(Math.min(255, next));
+      case "net-manual-connect": {
+        const ipEl = $("stManualIp");
+        const portEl = $("stManualPort");
+        const ip = (ipEl ? ipEl.value : net.ipOctets.join(".")).trim();
+        if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
+          toast("⚠ Geçerli bir IP adresi girin (örn. 192.168.1.60)");
+          break;
         }
-        break;
-
-      case "num-clr":
-        if (net.activeField === "PORT") net.port = "";
-        else net.ipOctets[Number(net.activeField.replace("OCT", "")) - 1] = "0";
-        break;
-
-      case "num-apply": {
-        const ip = net.ipOctets.join(".");
-        const port = parseInt(net.port, 10) || 10024;
+        net.ipOctets = ip.split(".");
+        const defP = S.mixer === "qu24" ? 51325 : (S.mixer === "x32" ? 10023 : 10024);
+        const port = parseInt(portEl ? portEl.value : net.port, 10) || defP;
+        net.port = String(port);
         rememberIp(ip);
         if (NG.MixerBridge) {
           const curId = getActiveDriverProfile().id;
-          const drvId = curId === "demo" ? "xr18" : curId;
+          const drvId = curId === "demo" ? (port === 51325 ? "qu24" : (port === 10023 ? "x32" : "xr18")) : curId;
+          toast(`⚡ Bağlanılıyor: ${ip}:${port} (${drvId.toUpperCase()})...`);
           NG.MixerBridge.connect(ip, port, drvId).then(() => renderSettingsScreen());
         }
         break;

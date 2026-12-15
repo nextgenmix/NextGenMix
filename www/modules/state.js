@@ -42,6 +42,16 @@ NG.QU24_GEQ_FREQS = [
   '31.5', '40', '50', '63', '80', '100', '125', '160', '200', '250', '315', '400', '500', '630',
   '800', '1k', '1.25k', '1.6k', '2k', '2.5k', '3.15k', '4k', '5k', '6.3k', '8k', '10k', '12.5k', '16k'
 ];
+NG.XR_GEQ31_FREQS = [
+  '20', '25', '31.5', '40', '50', '63', '80', '100', '125', '160', '200', '250', '315', '400', '500',
+  '630', '800', '1k', '1.25k', '1.6k', '2k', '2.5k', '3.15k', '4k', '5k', '6.3k', '8k', '10k', '12.5k', '16k', '20k'
+];
+NG.ensureGeq31 = function(obj) {
+  if (!obj) return null;
+  if (!Array.isArray(obj.geq31) || obj.geq31.length !== 31) obj.geq31 = Array(31).fill(0);
+  if (obj.eq && typeof obj.eq.mode !== 'number') obj.eq.mode = 0; // 0=PEQ, 1=GEQ, 2=TEQ
+  return obj.geq31;
+};
 NG.ensureGeq28 = function(obj) {
   if (!obj) return null;
   if (!obj.geq28 || !Array.isArray(obj.geq28.bands) || obj.geq28.bands.length !== 28) {
@@ -946,13 +956,22 @@ NG.downloadTextFile = function(filename, content, mimeType) {
   const safeName = String(filename || 'nextgen_export.txt').replace(/[^a-zA-Z0-9._-]/g, '_');
   const mime = mimeType || (safeName.endsWith('.json') ? 'application/json;charset=utf-8' : 'text/plain;charset=utf-8');
   const text = String(content == null ? '' : content);
-  if (window.NativeFiles && typeof window.NativeFiles.saveTextFile === 'function') {
+  const nf = window.NativeFiles || window.NativeFile;
+  if (nf && typeof nf.saveTextFile === 'function') {
     try {
-      const res = String(window.NativeFiles.saveTextFile(safeName, text, mime.split(';')[0]) || '');
+      const res = String(nf.saveTextFile(safeName, text, mime.split(';')[0]) || '');
       if (res.startsWith('OK:')) {
         const savedPath = res.slice(3);
         if (typeof NG.showToast === 'function') NG.showToast(`⬇ Kaydedildi: ${savedPath}`);
         return { ok: true, native: true, path: savedPath };
+      }
+      // MediaStore başarısızsa Android Paylaşım (Share) penceresiyle yedeğe düş
+      if (typeof nf.shareFile === 'function') {
+        const sRes = String(nf.shareFile(safeName, mime.split(';')[0], text) || '');
+        if (sRes.startsWith('OK:')) {
+          if (typeof NG.showToast === 'function') NG.showToast(`📤 Paylaşım açıldı: ${safeName}`);
+          return { ok: true, native: true, shared: true, path: safeName };
+        }
       }
       if (typeof NG.showToast === 'function') NG.showToast(`⚠ Kayıt hatası: ${res}`);
       return { ok: false, native: true, error: res };

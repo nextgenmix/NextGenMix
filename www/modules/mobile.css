@@ -1297,3 +1297,90 @@
   #app.is-phone .rt-io-grid { grid-template-columns: 1fr !important; }
   #app.is-phone .rt-pool-grid { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
 }
+
+/* ---------- 7) YENİ MODÜLLER MOBİL YATAY UYUMLULUĞU (UTIL, RTA/GEQ, GATE/COMP, METERS, CUE, SETUP) ---------- */
+#app.is-phone .util-top-btn {
+  height: 30px !important;
+  padding: 0 7px !important;
+  font-size: 9px !important;
+  gap: 3px !important;
+}
+#app.is-phone .util-drawer {
+  top: 44px !important;
+  right: 6px !important;
+  width: min(460px, calc(100vw - 12px)) !important;
+  max-height: calc(100vh - 50px) !important;
+  padding: 8px !important;
+  gap: 6px !important;
+}
+#app.is-phone .util-tabs button { height: 26px !important; font-size: 8.5px !important; }
+#app.is-phone .util-qbar button { height: 26px !important; font-size: 8.5px !important; padding: 0 6px !important; }
+
+/* PEQ üst ince RTA şeridi & XR18 Bus/LR PEQ-GEQ-TEQ çubuğu */
+#app.is-phone .peq-rta-pillbar {
+  min-height: 22px !important;
+  padding: 1px 4px 2px !important;
+  gap: 4px !important;
+}
+#app.is-phone .peq-rta-pillbar .peq-peak-inline { font-size: 8.5px !important; }
+#app.is-phone .peq-rta-pbtn { height: 20px !important; padding: 0 6px !important; font-size: 8.5px !important; }
+#app.is-phone .xr-eq-modebar {
+  padding: 3px 5px !important;
+  margin-bottom: 3px !important;
+  gap: 4px !important;
+}
+#app.is-phone .xr-eq-seg button,
+#app.is-phone .xr-eq-tbtn { height: 22px !important; padding: 0 6px !important; font-size: 8.5px !important; }
+#app.is-phone .xr-geq-read { font-size: 9px !important; min-width: 70px !important; }
+#app.is-phone .xr-geq31-wrap { min-height: 150px !important; }
+#app.is-phone .xr-gb-lbl { font-size: 6.5px !important; }
+
+/* Gate & Comp hızlı enstrüman presetleri, Knee 0-5 ve SC eğrisi */
+#app.is-phone .dyn-qpre-row { gap: 3px !important; margin-top: 3px !important; }
+#app.is-phone .dyn-qpre-row button { height: 22px !important; font-size: 8px !important; }
+#app.is-phone .sc-curve-wrap { height: 24px !important; margin-top: 3px !important; }
+#app.is-phone .seg6 button { height: 20px !important; font-size: 9px !important; }
+#app.is-phone .comp-auto-pill { height: 22px !important; font-size: 8.5px !important; }
+
+/* Meters: telefonda sıkışmaması için orta alanda yatay kaydırılabilir ferah şeritler */
+#app.is-phone #metersScreen {
+  left: 70px !important;
+  top: 44px !important;
+  right: var(--right-dock, 74px) !important;
+  bottom: 4px !important;
+  gap: 5px !important;
+  padding: 5px 6px !important;
+}
+#app.is-phone .mt-topbar { padding: 4px 7px !important; gap: 5px !important; }
+#app.is-phone .mt-topbar b { font-size: 9.5px !important; }
+#app.is-phone .mt-legend { display: none !important; }
+#app.is-phone .mt-grid { grid-template-columns: 1fr !important; gap: 5px !important; }
+#app.is-phone .mt-group { grid-column: 1 / -1 !important; padding: 4px 5px 5px !important; }
+#app.is-phone .mt-bars {
+  overflow-x: auto !important;
+  grid-auto-columns: minmax(28px, 1fr) !important;
+  -webkit-overflow-scrolling: touch !important;
+  touch-action: pan-x pan-y !important;
+}
+#app.is-phone .mt-strip { min-width: 26px !important; padding: 2px 1.5px !important; }
+#app.is-phone .mt-meter-box { flex: 0 0 54px !important; height: 54px !important; }
+#app.is-phone .mt-code { font-size: 8px !important; }
+#app.is-phone .mt-tag { font-size: 7px !important; }
+#app.is-phone .mt-bank-bars { display: none !important; }
+
+/* Scenes Cue 3'lü buton satırı + Setup AP/WLAN mobil kompaktlığı */
+#app.is-phone .sc-go-row.sc-go-row3 .sc-go-btn,
+#app.is-phone .sc-go-row.sc-go-row3 .sc-cbtn {
+  height: 30px !important;
+  font-size: 8.5px !important;
+  padding: 0 4px !important;
+}
+#app.is-phone .st-net-subbar button { height: 26px !important; font-size: 8.5px !important; padding: 0 7px !important; }
+#app.is-phone .st-wifi-grid { grid-template-columns: 1fr !important; gap: 6px !important; }
+#app.is-phone .st-info-cols { grid-template-columns: 1fr !important; gap: 6px !important; }
+#app.is-phone .st-info-grid { grid-template-columns: 1fr 1fr !important; gap: 5px !important; }
+#app.is-phone .st-direct-iprow { gap: 5px !important; }
+#app.is-phone .st-sync-dir-row { grid-template-columns: 1fr !important; }
+#app.is-phone .sends-hdr-tools { gap: 4px !important; }
+#app.is-phone .sends-lock-btn,
+#app.is-phone .sends-mat-btn { height: 20px !important; font-size: 8px !important; padding: 0 5px !important; }

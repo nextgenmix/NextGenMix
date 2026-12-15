@@ -128,31 +128,23 @@ function renderBotRail() {
     }
 
     rail.innerHTML = `
-      <div class="rt-rtitle">I/O PATCH<br>ALT MENÜ</div>
-      <button class="rb cyan ${S.rt.ioSub === 'inputs' ? 'on' : ''}" data-iosub="inputs">INPUTS<br>(1–16·AUX)</button>
-      <button class="rb ${S.rt.ioSub === 'outputs' ? 'on' : ''}" data-iosub="outputs">AUX / MAIN<br>OUTPUTS</button>
-      <button class="rb ${S.rt.ioSub === 'usb' ? 'on' : ''}" data-iosub="usb">USB 18x18<br>SENDS</button>
-      <button class="rb amber ${S.rt.ioSub === 'p16' ? 'on' : ''}" data-iosub="p16">ULTRANET<br>P16 (1–16)</button>
+      <div class="rt-rtitle">XR18 I/O<br>(6 SEKME)</div>
+      <button class="rb cyan ${S.rt.ioSub === 'inputs' ? 'on' : ''}" data-iosub="inputs">1·INPUT<br>(1–16·AUX)</button>
+      <button class="rb ${S.rt.ioSub === 'usbret' ? 'on' : ''}" data-iosub="usbret">2·USB<br>RETURNS</button>
+      <button class="rb ${S.rt.ioSub === 'usb' ? 'on' : ''}" data-iosub="usb">3·USB<br>SENDS</button>
+      <button class="rb amber ${S.rt.ioSub === 'p16' ? 'on' : ''}" data-iosub="p16">4·P16<br>ULTRANET</button>
+      <button class="rb ${S.rt.ioSub === 'auxout' || S.rt.ioSub === 'outputs' ? 'on' : ''}" data-iosub="auxout">5·AUX<br>OUT (1–6)</button>
+      <button class="rb ${S.rt.ioSub === 'mainout' ? 'on' : ''}" data-iosub="mainout">6·MAIN /<br>PHONES</button>
       <div class="grow"></div>
-      <button class="rb amber o2" id="rtMacroAnalog">1:1<br>ANALOG</button>
-      <button class="rb cyan o2" id="rtMacroVsc">VIRTUAL<br>S.CHECK</button>`;
+      <button class="rb green o2" id="rtIoPresetsBtn">💾 I/O<br>PRESETS</button>`;
 
     $$('[data-iosub]', rail).forEach(b => b.onclick = () => {
       S.rt.ioSub = b.dataset.iosub;
       NG.renderRouting();
     });
-    $('#rtMacroAnalog', rail).onclick = () => {
-      S.ch.forEach(c => c.src = 'LOCAL XLR');
-      if (NG.MixerBridge) NG.MixerBridge.setAllChannelsInputSource(false);
-      NG.renderRouting();
-      if (NG.renderAll) NG.renderAll();
-    };
-    $('#rtMacroVsc', rail).onclick = () => {
-      S.ch.forEach(c => c.src = 'USB B');
-      if (NG.MixerBridge) NG.MixerBridge.setAllChannelsInputSource(true);
-      NG.renderRouting();
-      if (NG.renderAll) NG.renderAll();
-    };
+    if ($('#rtIoPresetsBtn', rail)) {
+      $('#rtIoPresetsBtn', rail).onclick = () => openIoPresetsModal();
+    }
   }
   else if (S.rt.tab === 'custom') {
     rail.innerHTML = `
@@ -1160,17 +1152,28 @@ function renderIoScreen(center) {
   const [src1Lbl, src2Lbl] = mixerLabels[S.mixer] || mixerLabels.xr18;
   const ioV = ['dots', 'matrix', 'list'].includes(S.rt.ioView) ? S.rt.ioView : 'dots';
 
+  const subMeta = {
+    inputs:  ['1 · INPUT PATCH · ANALOG 1–16 / LINE 17–18 / OFF', ioV === 'dots' ? 'Standart Noktalı Matris: LOCAL XLR ↔ USB B tek dokunuşla seçin' : 'X-Point veya Liste görünümüyle kanal girişlerini atayın'],
+    usbret:  ['2 · USB RETURNS (1–18) · CH 1–16, AUX L/R & FX 1–4', 'Tek tık makrolar veya kanal bazlı USB Return kaynağı (USB 1–18) seçin'],
+    usb:     ['3 · USB SENDS (18 CH) · RENK KODLU TAP NOKTALARI & ŞABLONLAR', 'Kayıt / DAW çıkış kaynağı ve renk kodlu Tap noktalarını belirleyin'],
+    p16:     ['4 · ULTRANET P16 (1–16) · KİŞİSEL MONİTÖR DAĞITIMI', 'Her P16 kanalının kaynağını ve renk kodlu Tap noktasını seçin'],
+    auxout:  ['5 · AUX OUT (1–6) · FİZİKSEL XLR ÇIKIŞ ATAMALARI', 'Aux 1–6 fiziksel çıkış kaynaklarını ve çıkış Tap noktalarını atayın'],
+    outputs: ['5 · AUX OUT (1–6) · FİZİKSEL XLR ÇIKIŞ ATAMALARI', 'Aux 1–6 fiziksel çıkış kaynaklarını ve çıkış Tap noktalarını atayın'],
+    mainout: ['6 · MAIN OUT & PHONES / MONITOR · ÇIKIŞ YÖNLENDİRME', 'Main L/R ve Phones/Monitor çıkışlarını Main, Monitor veya USB çiftlerine atayın']
+  };
+  const [subTitle, subDesc] = subMeta[S.rt.ioSub] || subMeta.inputs;
+
   const shell = document.createElement('div');
   shell.className = 'rt-io-shell';
   shell.innerHTML = `
     <section class="rt-card cyan-b rt-io-top">
       <div class="rt-head">
         <div class="rt-title">
-          <b>${S.rt.ioSub === 'inputs' ? 'INPUT PATCH · ANALOG SAHNE ↔ USB VIRTUAL SOUNDCHECK' : S.rt.ioSub === 'outputs' ? 'AUX / MAIN OUTPUT PATCH · FİZİKSEL XLR ÇIKIŞLARI' : S.rt.ioSub === 'p16' ? 'ULTRANET P16 (1–16) · KİŞİSEL MONİTÖR DAĞITIMI' : 'USB 18x18 SENDS · ÇOK KANALLI KAYIT ÇIKIŞI'}</b>
-          <span>${S.rt.ioSub === 'inputs' ? (ioV === 'dots' ? 'Standart Noktalı Matris: LOCAL XLR (Kırmızı) ↔ USB B (Mavi) tek dokunuşla seçin' : (ioV === 'matrix' ? 'X-Point Çapraz Nokta Matrisi: Kesişim kutusuna dokunarak port atayın' : 'Hızlı Kanal Patch: Her kanal için fiziksel XLR veya USB kaynağını seçin')) : (S.rt.ioSub === 'p16' ? 'Her P16 kanalının kaynağını ve tap noktasını dokunarak değiştirin' : 'Kaynak ve tap noktasını dokunarak değiştirin')}</span>
+          <b>${subTitle}</b>
+          <span>${subDesc}</span>
         </div>
         <div class="rt-head-tools">
-          ${S.rt.ioSub === 'inputs' ? patchLockBtnHtml() : ''}
+          ${patchLockBtnHtml()}
           ${S.rt.ioSub === 'inputs' ? `
             <div class="rt-qu-vswitch">
               <button type="button" class="${ioV === 'dots' ? 'on' : ''}" id="ioViewDots">● MATRİS</button>
@@ -1230,8 +1233,12 @@ function renderIoScreen(center) {
     if (ioV === 'dots') renderXr18DotsMatrix(body);
     else if (ioV === 'matrix') renderInputMatrix(body);
     else renderInputList(body);
-  } else if (S.rt.ioSub === 'outputs') {
-    renderOutputList(body);
+  } else if (S.rt.ioSub === 'usbret') {
+    renderUsbReturnsList(body);
+  } else if (S.rt.ioSub === 'auxout' || S.rt.ioSub === 'outputs') {
+    renderOutputList(body, 'aux');
+  } else if (S.rt.ioSub === 'mainout') {
+    renderMainOutList(body);
   } else if (S.rt.ioSub === 'p16') {
     renderP16List(body);
   } else {
@@ -1339,7 +1346,18 @@ function ensureXrIoState() {
   return S.xrIo;
 }
 
-function renderOutputList(body) {
+function tapColorClass(lbl) {
+  const s = String(lbl || '').toUpperCase();
+  if (s.includes('ANALOG')) return 'tap-ana';
+  if (s.includes('IN') || s.includes('LC')) return 'tap-in';
+  if (s.includes('PRE-EQ')) return 'tap-preeq';
+  if (s.includes('POST-EQ')) return 'tap-posteq';
+  if (s.includes('PRE-F')) return 'tap-prefd';
+  if (s.includes('POST-F')) return 'tap-postfd';
+  return 'tap-in';
+}
+
+function renderOutputList(body, onlyKind) {
   const io = ensureXrIoState();
   const grid = document.createElement('div');
   grid.className = 'rt-io-grid';
@@ -1349,8 +1367,10 @@ function renderOutputList(body) {
   const tapList = ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD', 'POST-FD+M'];
   const outs = [
     ...BUS_NAMES.map((n, k) => ({ auxNum: k + 1, mainNum: 0, out: `AUX OUT ${k + 1} (XLR)`, sub: `Varsayılan: BUS ${k + 1} · ${n}`, tap: S.outTaps[k] || 'POST-FD' })),
-    { auxNum: 0, mainNum: 1, out: 'MAIN OUT L (XLR)', sub: 'Ana Çıkış Sol', tap: 'POST-FD' },
-    { auxNum: 0, mainNum: 2, out: 'MAIN OUT R (XLR)', sub: 'Ana Çıkış Sağ', tap: 'POST-FD' }
+    ...(onlyKind === 'aux' ? [] : [
+      { auxNum: 0, mainNum: 1, out: 'MAIN OUT L (XLR)', sub: 'Ana Çıkış Sol', tap: 'POST-FD' },
+      { auxNum: 0, mainNum: 2, out: 'MAIN OUT R (XLR)', sub: 'Ana Çıkış Sağ', tap: 'POST-FD' }
+    ])
   ];
   outs.forEach(o => {
     const row = document.createElement('div');
@@ -1399,21 +1419,175 @@ function renderOutputList(body) {
   body.appendChild(grid);
 }
 
+function renderUsbReturnsList(body) {
+  const mbar = document.createElement('div');
+  mbar.className = 'rt-macro-bar';
+  mbar.innerHTML = `
+    <span class="rt-macro-lbl">⚡ HIZLI MAKROLAR:</span>
+    <button type="button" class="rt-mbtn" data-usbm="off">Off (Analog)</button>
+    <button type="button" class="rt-mbtn cy" data-usbm="ch16">Chn 1–16</button>
+    <button type="button" class="rt-mbtn am" data-usbm="plugin">USB Plugin</button>
+    <button type="button" class="rt-mbtn gr" data-usbm="aux12">USB 1–2 → Aux</button>
+  `;
+  body.appendChild(mbar);
+
+  $$('[data-usbm]', mbar).forEach(btn => btn.onclick = () => {
+    if (isPatchLockedGuard()) return;
+    const m = btn.dataset.usbm;
+    if (m === 'off') {
+      S.ch.forEach((c, i) => {
+        c.src = 'LOCAL XLR';
+        if (NG.MixerBridge) NG.MixerBridge.setInputSource(i, false);
+      });
+    } else if (m === 'ch16') {
+      for (let i = 0; i < 16 && i < S.ch.length; i++) {
+        S.ch[i].src = 'USB B';
+        S.ch[i].rtnSrc = i;
+        if (NG.MixerBridge) {
+          NG.MixerBridge.setInputSource(i, true);
+          if (NG.MixerBridge.setChUsbRtnSrc) NG.MixerBridge.setChUsbRtnSrc(i, i);
+        }
+      }
+    } else if (m === 'plugin') {
+      for (let i = 0; i < 16 && i < S.ch.length; i++) {
+        S.ch[i].src = 'USB B';
+        S.ch[i].rtnSrc = i;
+        S.ch[i].usbTapIdx = 2; // PRE-EQ DAW insert döngüsü
+        if (NG.MixerBridge) {
+          NG.MixerBridge.setInputSource(i, true);
+          if (NG.MixerBridge.setChUsbRtnSrc) NG.MixerBridge.setChUsbRtnSrc(i, i);
+          NG.MixerBridge.setUsbSendTap(i + 1, 2);
+        }
+      }
+    } else if (m === 'aux12') {
+      if (S.ch[16]) {
+        S.ch[16].src = 'USB B';
+        S.ch[16].rtnSrc = 0; // USB 1/2
+        if (NG.MixerBridge) {
+          NG.MixerBridge.setInputSource(16, true);
+          if (NG.MixerBridge.setChUsbRtnSrc) NG.MixerBridge.setChUsbRtnSrc(16, 0);
+        }
+      }
+    }
+    NG.renderRouting();
+    if (NG.renderAll) NG.renderAll();
+  });
+
+  const grid = document.createElement('div');
+  grid.className = 'rt-io-grid';
+  S.ch.forEach((c, i) => {
+    const isAux = i >= 16;
+    const rtnIdx = typeof c.rtnSrc === 'number' ? c.rtnSrc : (isAux ? 16 : i);
+    const isUsb = c.src === 'USB B';
+    const row = document.createElement('div');
+    row.className = 'rt-io-row' + (isAux ? ' is-aux' : '');
+    row.innerHTML = `
+      <div class="rt-io-ch"><b>${chCode(i)}</b><span>${isAux ? 'AUX IN L/R (USB 17–18)' : c.name}</span></div>
+      <div class="rt-io-sw" style="gap:6px">
+        <button type="button" class="rt-ptbtn ${isUsb ? 'on-usb' : 'on-xlr'}" data-role="sw">${isUsb ? 'USB RETURN' : 'ANALOG'}</button>
+        <button type="button" class="rt-ptbtn tap-preeq" data-role="rsrc">${isAux ? ('USB ' + ((rtnIdx % 17) + 1) + '/' + ((rtnIdx % 17) + 2)) : ('USB ' + String((rtnIdx % 18) + 1).padStart(2, '0'))}</button>
+      </div>`;
+    row.querySelector('[data-role="sw"]').onclick = () => {
+      if (isPatchLockedGuard()) return;
+      c.src = c.src === 'USB B' ? 'LOCAL XLR' : 'USB B';
+      if (NG.MixerBridge) NG.MixerBridge.setInputSource(i, c.src === 'USB B');
+      NG.renderRouting();
+      if (NG.renderAll) NG.renderAll();
+    };
+    row.querySelector('[data-role="rsrc"]').onclick = () => {
+      if (isPatchLockedGuard()) return;
+      c.rtnSrc = ((typeof c.rtnSrc === 'number' ? c.rtnSrc : i) + 1) % 18;
+      if (NG.MixerBridge && NG.MixerBridge.setChUsbRtnSrc) NG.MixerBridge.setChUsbRtnSrc(i, c.rtnSrc);
+      NG.renderRouting();
+    };
+    grid.appendChild(row);
+  });
+  body.appendChild(grid);
+}
+
+function renderMainOutList(body) {
+  const io = ensureXrIoState();
+  if (!Array.isArray(io.phonesSrc)) io.phonesSrc = [0, 1];
+  const MAIN_OPTS = [
+    { idx: 0, lbl: 'MAIN L' }, { idx: 1, lbl: 'MAIN R' },
+    { idx: 2, lbl: 'MON / SOLO L' }, { idx: 3, lbl: 'MON / SOLO R' },
+    { idx: 4, lbl: 'USB 1' }, { idx: 5, lbl: 'USB 2' },
+    { idx: 6, lbl: 'USB 17' }, { idx: 7, lbl: 'USB 18' }
+  ];
+  const grid = document.createElement('div');
+  grid.className = 'rt-io-grid';
+  const rows = [
+    { kind: 'main', side: 0, title: 'MAIN OUT L (XLR)', sub: 'Ana PA Sol Çıkış' },
+    { kind: 'main', side: 1, title: 'MAIN OUT R (XLR)', sub: 'Ana PA Sağ Çıkış' },
+    { kind: 'phones', side: 0, title: 'PHONES / MONITOR L', sub: 'Kulaklık / Kontrol Odası Sol' },
+    { kind: 'phones', side: 1, title: 'PHONES / MONITOR R', sub: 'Kulaklık / Kontrol Odası Sağ' }
+  ];
+  rows.forEach(r => {
+    const arr = r.kind === 'main' ? io.mainSrc : io.phonesSrc;
+    const curVal = arr[r.side] ?? r.side;
+    const opt = MAIN_OPTS.find(x => x.idx === curVal) || MAIN_OPTS[r.side];
+    const row = document.createElement('div');
+    row.className = 'rt-io-row';
+    row.innerHTML = `
+      <div class="rt-io-ch"><b>${r.title}</b><span>${r.sub}</span></div>
+      <div class="rt-io-sw">
+        <button type="button" class="rt-ptbtn on-usb">${opt.lbl}</button>
+      </div>`;
+    row.querySelector('button').onclick = e => {
+      if (isPatchLockedGuard()) return;
+      const curPos = Math.max(0, MAIN_OPTS.findIndex(x => x.idx === (arr[r.side] ?? r.side)));
+      const next = MAIN_OPTS[(curPos + 1) % MAIN_OPTS.length];
+      arr[r.side] = next.idx;
+      e.target.textContent = next.lbl;
+      if (NG.MixerBridge) {
+        if (r.kind === 'main' && NG.MixerBridge.setMainOutSrc) NG.MixerBridge.setMainOutSrc(r.side + 1, next.idx);
+        if (r.kind === 'phones' && NG.MixerBridge.setPhonesSrc) NG.MixerBridge.setPhonesSrc(r.side, next.idx);
+      }
+    };
+    grid.appendChild(row);
+  });
+  body.appendChild(grid);
+}
+
 function renderP16List(body) {
   const io = ensureXrIoState();
+  const mbar = document.createElement('div');
+  mbar.className = 'rt-macro-bar';
+  mbar.innerHTML = `
+    <span class="rt-macro-lbl">⚡ P16 ŞABLONLARI:</span>
+    <button type="button" class="rt-mbtn cy" data-p16t="ch16">Chn 1–16</button>
+    <button type="button" class="rt-mbtn" data-p16t="ch14lr">Chn 1–14 / LR</button>
+    <button type="button" class="rt-mbtn am" data-p16t="plugin">USB Plugin</button>
+    <button type="button" class="rt-mbtn gr" data-p16t="busfx">Buses / FX</button>
+  `;
+  body.appendChild(mbar);
+  $$('[data-p16t]', mbar).forEach(btn => btn.onclick = () => {
+    if (isPatchLockedGuard()) return;
+    const t = btn.dataset.p16t;
+    for (let i = 0; i < 16; i++) {
+      if (t === 'ch16') { io.p16Src[i] = i; io.p16Pos[i] = 4; }
+      else if (t === 'ch14lr') { io.p16Src[i] = i < 14 ? i : (i === 14 ? 32 : 33); io.p16Pos[i] = i < 14 ? 4 : 8; }
+      else if (t === 'plugin') { io.p16Src[i] = i; io.p16Pos[i] = 2; }
+      else if (t === 'busfx') { io.p16Src[i] = i < 6 ? (26 + i) : (i < 14 ? (18 + (i - 6)) : (i === 14 ? 32 : 33)); io.p16Pos[i] = 8; }
+      if (NG.MixerBridge && NG.MixerBridge.setP16Out) NG.MixerBridge.setP16Out(i + 1, io.p16Src[i], io.p16Pos[i]);
+    }
+    NG.renderRouting();
+  });
+
   const grid = document.createElement('div');
   grid.className = 'rt-io-grid';
   const P16_TAPS = ['IN/LC', 'IN/LC+M', 'PRE-EQ', 'PRE-EQ+M', 'POST-EQ', 'POST-EQ+M', 'PRE-FD', 'PRE-FD+M', 'POST-FD', 'POST-FD+M'];
   for (let i = 0; i < 16; i++) {
     const srcIdx = io.p16Src[i] ?? i;
     const posIdx = Math.max(0, Math.min(P16_TAPS.length - 1, io.p16Pos[i] ?? 3));
+    const tapLbl = P16_TAPS[posIdx];
     const row = document.createElement('div');
     row.className = 'rt-io-row';
     row.innerHTML = `
       <div class="rt-io-ch"><b>P16 CH ${String(i + 1).padStart(2, '0')}</b><span>Ultranet Monitör Kanalı</span></div>
       <div class="rt-io-sw" style="gap:6px">
         <button type="button" class="rt-ptbtn on-usb" data-role="src">${xrSrcLabel(srcIdx)}</button>
-        <button type="button" class="rt-ptbtn on-xlr" data-role="pos">${P16_TAPS[posIdx]}</button>
+        <button type="button" class="rt-ptbtn ${tapColorClass(tapLbl)}" data-role="pos">${tapLbl}</button>
       </div>`;
     row.querySelector('[data-role="src"]').onclick = e => {
       if (isPatchLockedGuard()) return;
@@ -1428,6 +1602,7 @@ function renderP16List(body) {
       const nextPos = ((io.p16Pos[i] ?? 3) + 1) % P16_TAPS.length;
       io.p16Pos[i] = nextPos;
       e.target.textContent = P16_TAPS[nextPos];
+      e.target.className = 'rt-ptbtn ' + tapColorClass(P16_TAPS[nextPos]);
       if (NG.MixerBridge && NG.MixerBridge.setP16Out) NG.MixerBridge.setP16Out(i + 1, undefined, nextPos);
     };
     grid.appendChild(row);
@@ -1436,32 +1611,151 @@ function renderP16List(body) {
 }
 
 function renderUsbList(body) {
+  const io = ensureXrIoState();
+  const mbar = document.createElement('div');
+  mbar.className = 'rt-macro-bar';
+  mbar.innerHTML = `
+    <span class="rt-macro-lbl">⚡ USB SEND ŞABLONLARI:</span>
+    <button type="button" class="rt-mbtn cy" data-usbt="ch18">Chn 1–18</button>
+    <button type="button" class="rt-mbtn" data-usbt="ch16lr">Chn 1–16 / LR</button>
+    <button type="button" class="rt-mbtn am" data-usbt="plugin">USB Plugin</button>
+    <button type="button" class="rt-mbtn gr" data-usbt="busfx">Buses / FX</button>
+  `;
+  body.appendChild(mbar);
+  $$('[data-usbt]', mbar).forEach(btn => btn.onclick = () => {
+    if (isPatchLockedGuard()) return;
+    const t = btn.dataset.usbt;
+    for (let i = 0; i < 18; i++) {
+      if (t === 'ch18') { io.usbSrc[i] = i; if (S.ch[Math.min(16, i)]) S.ch[Math.min(16, i)].usbTapIdx = 0; }
+      else if (t === 'ch16lr') { io.usbSrc[i] = i < 16 ? i : (i === 16 ? 32 : 33); if (S.ch[Math.min(16, i)]) S.ch[Math.min(16, i)].usbTapIdx = i < 16 ? 0 : 8; }
+      else if (t === 'plugin') { io.usbSrc[i] = i; if (S.ch[Math.min(16, i)]) S.ch[Math.min(16, i)].usbTapIdx = 2; }
+      else if (t === 'busfx') { io.usbSrc[i] = i < 6 ? (26 + i) : (i < 14 ? (18 + (i - 6)) : (i === 14 ? 32 : 33)); if (S.ch[Math.min(16, i)]) S.ch[Math.min(16, i)].usbTapIdx = 8; }
+      if (NG.MixerBridge) {
+        if (NG.MixerBridge.setUsbSendSrc) NG.MixerBridge.setUsbSendSrc(i + 1, io.usbSrc[i]);
+        NG.MixerBridge.setUsbSendTap(i + 1, S.ch[Math.min(16, i)] ? S.ch[Math.min(16, i)].usbTapIdx : 0);
+      }
+    }
+    NG.renderRouting();
+  });
+
   const grid = document.createElement('div');
   grid.className = 'rt-io-grid';
-  const USB_TAPS = ['ANALOG PRE', 'INPUT', 'PRE-EQ', 'POST-EQ', 'PRE-FADER', 'POST-FADER'];
-  S.ch.forEach((c, i) => {
-    const isAux = i >= 16;
-    const tapIdx = typeof c.usbTapIdx === 'number' ? c.usbTapIdx : 0;
+  const USB_TAPS = ['ANALOG', 'IN/LC', 'IN/LC+M', 'PRE-EQ', 'PRE-EQ+M', 'POST-EQ', 'POST-EQ+M', 'PRE-FD', 'PRE-FD+M', 'POST-FD', 'POST-FD+M'];
+  for (let i = 0; i < 18; i++) {
+    const chObj = S.ch[Math.min(16, i)];
+    const tapIdx = Math.max(0, Math.min(USB_TAPS.length - 1, (chObj && typeof chObj.usbTapIdx === 'number') ? chObj.usbTapIdx : 0));
+    const tapLbl = USB_TAPS[tapIdx];
+    const srcIdx = io.usbSrc[i] ?? i;
     const row = document.createElement('div');
-    row.className = 'rt-io-row' + (isAux ? ' is-aux' : '');
+    row.className = 'rt-io-row' + (i >= 16 ? ' is-aux' : '');
     row.innerHTML = `
-      <div class="rt-io-ch"><b>${isAux ? 'USB 17/18' : ('USB ' + String(i + 1).padStart(2, '0'))}</b><span>${chCode(i)} · ${isAux ? 'AUX IN (STEREO)' : c.name}</span></div>
-      <div class="rt-io-sw"><button class="rt-ptbtn on-usb">${USB_TAPS[tapIdx]}</button></div>`;
-    row.querySelector('button').onclick = e => {
-      c.usbTapIdx = ((typeof c.usbTapIdx === 'number' ? c.usbTapIdx : 0) + 1) % USB_TAPS.length;
-      e.target.textContent = USB_TAPS[c.usbTapIdx];
-      if (NG.MixerBridge) {
-        if (isAux) {
-          NG.MixerBridge.setUsbSendTap(17, c.usbTapIdx);
-          NG.MixerBridge.setUsbSendTap(18, c.usbTapIdx);
-        } else {
-          NG.MixerBridge.setUsbSendTap(i + 1, c.usbTapIdx);
-        }
-      }
+      <div class="rt-io-ch"><b>USB ${String(i + 1).padStart(2, '0')}</b><span>${xrSrcLabel(srcIdx)}</span></div>
+      <div class="rt-io-sw" style="gap:6px">
+        <button type="button" class="rt-ptbtn on-usb" data-role="usrc">${xrSrcLabel(srcIdx)}</button>
+        <button type="button" class="rt-ptbtn ${tapColorClass(tapLbl)}" data-role="utap">${tapLbl}</button>
+      </div>`;
+    row.querySelector('[data-role="usrc"]').onclick = e => {
+      if (isPatchLockedGuard()) return;
+      const curPos = Math.max(0, XR_OUT_SRCS.findIndex(x => x.idx === (io.usbSrc[i] ?? i)));
+      const next = XR_OUT_SRCS[(curPos + 1) % XR_OUT_SRCS.length];
+      io.usbSrc[i] = next.idx;
+      e.target.textContent = next.lbl;
+      if (NG.MixerBridge && NG.MixerBridge.setUsbSendSrc) NG.MixerBridge.setUsbSendSrc(i + 1, next.idx);
+    };
+    row.querySelector('[data-role="utap"]').onclick = e => {
+      if (isPatchLockedGuard()) return;
+      const nextTap = (tapIdx + 1) % USB_TAPS.length;
+      if (chObj) chObj.usbTapIdx = nextTap;
+      e.target.textContent = USB_TAPS[nextTap];
+      e.target.className = 'rt-ptbtn ' + tapColorClass(USB_TAPS[nextTap]);
+      if (NG.MixerBridge) NG.MixerBridge.setUsbSendTap(i + 1, nextTap);
     };
     grid.appendChild(row);
-  });
+  }
   body.appendChild(grid);
+}
+
+/* ---------------- I/O Patching Presets (Kaydet / Yükle / Sil) ---------------- */
+const IO_PRESET_KEY = 'ngmix_xr_io_presets_v1';
+function loadIoPresets() {
+  try { return JSON.parse(localStorage.getItem(IO_PRESET_KEY) || '[]'); } catch (_) { return []; }
+}
+function saveIoPresets(list) {
+  try { localStorage.setItem(IO_PRESET_KEY, JSON.stringify(list)); } catch (_) {}
+}
+
+function openIoPresetsModal() {
+  let back = $('#rtIoPresetModal');
+  if (!back) {
+    back = document.createElement('div');
+    back.id = 'rtIoPresetModal';
+    back.className = 'rt-preset-back';
+    back.onclick = (e) => { if (e.target === back) back.remove(); };
+    document.body.appendChild(back);
+  }
+  const render = () => {
+    const list = loadIoPresets();
+    back.innerHTML = `
+      <div class="rt-preset-box">
+        <div class="rt-preset-head">
+          <b>💾 XR18 I/O PATCHING PRESETS</b>
+          <button type="button" class="rt-preset-x" id="rtPreClose">✕</button>
+        </div>
+        <div class="rt-preset-add">
+          <input type="text" id="rtPreName" maxlength="28" placeholder="Preset adı (örn: Canlı Sahne + VSC)">
+          <button type="button" class="rt-mbtn gr" id="rtPreSave">＋ KAYDET</button>
+        </div>
+        <div class="rt-preset-list">
+          ${list.length ? list.map((p, idx) => `
+            <div class="rt-preset-item">
+              <div><b>${p.name}</b><small>${p.date || ''}</small></div>
+              <div style="display:flex;gap:5px">
+                <button type="button" class="rt-mbtn cy" data-pload="${idx}">YÜKLE</button>
+                <button type="button" class="rt-mbtn" data-pdel="${idx}">SİL</button>
+              </div>
+            </div>
+          `).join('') : '<div class="rt-preset-empty">Henüz kayıtlı I/O Patching preseti yok.</div>'}
+        </div>
+      </div>`;
+    $('#rtPreClose', back).onclick = () => back.remove();
+    $('#rtPreSave', back).onclick = () => {
+      const nm = ($('#rtPreName', back).value || '').trim() || ('I/O Preset ' + (list.length + 1));
+      const io = ensureXrIoState();
+      const snap = {
+        name: nm,
+        date: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
+        xrIo: JSON.parse(JSON.stringify(io)),
+        chSrc: S.ch.map(c => ({ src: c.src, rtnSrc: c.rtnSrc || 0, usbTapIdx: c.usbTapIdx || 0 })),
+        outTaps: [...(S.outTaps || [])]
+      };
+      list.unshift(snap);
+      saveIoPresets(list.slice(0, 20));
+      render();
+    };
+    $$('[data-pload]', back).forEach(b => b.onclick = () => {
+      const p = list[+b.dataset.pload];
+      if (!p) return;
+      S.xrIo = JSON.parse(JSON.stringify(p.xrIo));
+      if (Array.isArray(p.outTaps)) S.outTaps = [...p.outTaps];
+      if (Array.isArray(p.chSrc)) {
+        p.chSrc.forEach((cs, i) => {
+          if (!S.ch[i]) return;
+          S.ch[i].src = cs.src;
+          S.ch[i].rtnSrc = cs.rtnSrc;
+          S.ch[i].usbTapIdx = cs.usbTapIdx;
+        });
+      }
+      back.remove();
+      NG.renderRouting();
+      if (NG.renderAll) NG.renderAll();
+    });
+    $$('[data-pdel]', back).forEach(b => b.onclick = () => {
+      list.splice(+b.dataset.pdel, 1);
+      saveIoPresets(list);
+      render();
+    });
+  };
+  render();
 }
 
 /* ---------------- 2) CUSTOM LAYER SÜRÜKLE-BIRAK EKRANI ---------------- */

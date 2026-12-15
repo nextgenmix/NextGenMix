@@ -258,20 +258,24 @@ const xr18Driver = {
   handshakeCmd() { return { address: '/xinfo', args: [] }; },
   /** Keep-alive paketi (2.5 sn'de bir) */
   keepAliveCmd() { return { address: '/xremote', args: [] }; },
-  /** Canlı metre abonelik paketleri (4.5 sn'de bir) — /meters/2 = Bus+LR, /meters/4 = RTA100 */
+  _rtaSrc: 31, // Varsayılan: Main LR (31 — XR18V2 FW 1.19 doğrulandı)
+  /** Canlı metre abonelik paketleri (4.5 sn'de bir)
+   *  NOT: XR18'de /meters/1 (84B, 40×int16) zaten CH1–16 + AUX + FX Rtn + BUS 1–6 + FX Send + MAIN LR + SOLO taşır.
+   *  /meters/2 XR18'de yalnızca preamp ADC girişleridir (X32'den farklıdır); abone olunmaz! */
   meterSubscribeCmds() {
+    const rtaSrc = typeof this._rtaSrc === 'number' ? this._rtaSrc : 31;
     return [
       { address: '/meters', args: [{ type: 's', value: '/meters/1' }] },
-      { address: '/meters', args: [{ type: 's', value: '/meters/2' }] },
-      { address: '/meters', args: [{ type: 's', value: '/meters/4' }] },
+      { address: '/meters', args: [{ type: 's', value: '/meters/4' }, { type: 'i', value: rtaSrc }] },
       { address: '/meters', args: [{ type: 's', value: '/meters/6' }] },
       { address: '/meters', args: [{ type: 's', value: '/meters/7' }] }
     ];
   },
 
-  /** Seçili kanal/bus/LR'ye göre XR18 RTA kaynağını yönlendirir (0..15 CH, 16 Aux, 17..20 FX Rtn, 21..26 Bus, 27 Main LR) */
+  /** Seçili kanal/bus/LR'ye göre XR18 RTA kaynağını yönlendirir:
+   *  0..15 CH, 16 Aux, 17..20 FX Rtn, 21..26 Bus 1..6, 27..30 FX Send 1..4, 31 Main LR (XR18V2 FW 1.19 doğrulandı) */
   cmdRtaSource(kind, idx0) {
-    let src = 27; // Main LR (XR18 FW 1.19 doğrulandı)
+    let src = 31; // Main LR
     if (kind === 'ch') {
       const i = idx0 | 0;
       src = i >= 16 ? 16 : Math.max(0, Math.min(15, i));
@@ -279,8 +283,14 @@ const xr18Driver = {
       src = 21 + Math.max(0, Math.min(5, idx0 | 0));
     } else if (kind === 'fx' || kind === 'fxrtn') {
       src = 17 + Math.max(0, Math.min(3, idx0 | 0));
+    } else if (kind === 'fxsend') {
+      src = 27 + Math.max(0, Math.min(3, idx0 | 0));
     }
-    return { address: '/-stat/rta/source', args: [{ type: 'i', value: src }] };
+    this._rtaSrc = src;
+    return [
+      { address: '/-stat/rta/source', args: [{ type: 'i', value: src }] },
+      { address: '/meters', args: [{ type: 's', value: '/meters/4' }, { type: 'i', value: src }] }
+    ];
   },
   cmdRtaPos(isPost) {
     return { address: '/-stat/rta/pos', args: [{ type: 'i', value: isPost ? 1 : 0 }] };
@@ -319,23 +329,23 @@ const xr18Driver = {
     }
 
     const wave2 = [];
-    // Main LR tam DSP (PEQ 6-bant + Comp + Insert + Pan)
+    // Main LR tam DSP (PEQ 6-bant + GEQ/TEQ modu + Comp + Insert + Pan)
     wave2.push(
-      '/lr/mix/pan', '/lr/eq/on', '/lr/insert/on', '/lr/insert/sel',
+      '/lr/mix/pan', '/lr/eq/on', '/lr/eq/mode', '/lr/insert/on', '/lr/insert/sel',
       '/lr/dyn/on', '/lr/dyn/thr', '/lr/dyn/ratio', '/lr/dyn/mgain', '/lr/dyn/mix',
-      '/lr/dyn/mode', '/lr/dyn/knee', '/lr/dyn/det', '/lr/dyn/env',
+      '/lr/dyn/mode', '/lr/dyn/knee', '/lr/dyn/det', '/lr/dyn/env', '/lr/dyn/auto',
       '/lr/dyn/attack', '/lr/dyn/hold', '/lr/dyn/release'
     );
     for (let b = 1; b <= 6; b++) {
       wave2.push(`/lr/eq/${b}/type`, `/lr/eq/${b}/f`, `/lr/eq/${b}/g`, `/lr/eq/${b}/q`);
     }
-    // Bus 1..6 tam DSP (PEQ 6-bant + Comp + Sidechain + Insert + Pan + LR)
+    // Bus 1..6 tam DSP (PEQ 6-bant + GEQ/TEQ modu + Comp + Sidechain + Insert + Pan + LR)
     for (let bi = 1; bi <= 6; bi++) {
       const bp = `/bus/${bi}`;
       wave2.push(
-        `${bp}/mix/pan`, `${bp}/mix/lr`, `${bp}/eq/on`, `${bp}/insert/on`, `${bp}/insert/sel`,
+        `${bp}/mix/pan`, `${bp}/mix/lr`, `${bp}/eq/on`, `${bp}/eq/mode`, `${bp}/insert/on`, `${bp}/insert/sel`,
         `${bp}/dyn/on`, `${bp}/dyn/thr`, `${bp}/dyn/ratio`, `${bp}/dyn/mgain`, `${bp}/dyn/mix`,
-        `${bp}/dyn/mode`, `${bp}/dyn/knee`, `${bp}/dyn/det`, `${bp}/dyn/env`,
+        `${bp}/dyn/mode`, `${bp}/dyn/knee`, `${bp}/dyn/det`, `${bp}/dyn/env`, `${bp}/dyn/auto`,
         `${bp}/dyn/attack`, `${bp}/dyn/hold`, `${bp}/dyn/release`,
         `${bp}/dyn/filter/on`, `${bp}/dyn/filter/type`, `${bp}/dyn/filter/f`, `${bp}/dyn/keysrc`
       );
@@ -367,9 +377,10 @@ const xr18Driver = {
         `${p}/gate/attack`, `${p}/gate/hold`, `${p}/gate/release`,
         `${p}/gate/filter/on`, `${p}/gate/filter/type`, `${p}/gate/filter/f`, `${p}/gate/keysrc`,
         `${p}/dyn/thr`, `${p}/dyn/ratio`, `${p}/dyn/mgain`, `${p}/dyn/mix`,
-        `${p}/dyn/mode`, `${p}/dyn/knee`, `${p}/dyn/det`, `${p}/dyn/env`,
+        `${p}/dyn/mode`, `${p}/dyn/knee`, `${p}/dyn/det`, `${p}/dyn/env`, `${p}/dyn/auto`,
         `${p}/dyn/attack`, `${p}/dyn/hold`, `${p}/dyn/release`,
         `${p}/dyn/filter/on`, `${p}/dyn/filter/type`, `${p}/dyn/filter/f`, `${p}/dyn/keysrc`,
+        `${p}/config/rtnsrc`,
         `${p}/automix/group`, `${p}/automix/weight`
       );
       for (let b = 1; b <= 4; b++) {
@@ -574,10 +585,16 @@ const xr18Driver = {
     if (params.hold !== undefined) cmds.push({ address: `${p}/hold`, args: [{ type: 'f', value: conv.holdMsToFloat(params.hold) }] });
     if (params.rel !== undefined) cmds.push({ address: `${p}/release`, args: [{ type: 'f', value: conv.relMsToFloat(params.rel) }] });
     if (params.mix !== undefined) cmds.push({ address: `${p}/mix`, args: [{ type: 'f', value: Math.max(0, Math.min(1, params.mix / 100)) }] });
-    if (params.knee !== undefined) cmds.push({ address: `${p}/knee`, args: [{ type: 'i', value: params.knee === 'SOFT' ? 3 : 0 }] });
+    if (params.knee !== undefined) {
+      const kv = typeof params.knee === 'number'
+        ? Math.max(0, Math.min(5, Math.round(params.knee)))
+        : (params.knee === 'SOFT' ? 3 : 0);
+      cmds.push({ address: `${p}/knee`, args: [{ type: 'i', value: kv }] });
+    }
     if (params.mode !== undefined) cmds.push({ address: `${p}/mode`, args: [{ type: 'i', value: params.mode === 'COMP' ? 0 : 1 }] });
     if (params.det !== undefined) cmds.push({ address: `${p}/det`, args: [{ type: 'i', value: params.det === 'RMS' ? 1 : 0 }] });
     if (params.env !== undefined) cmds.push({ address: `${p}/env`, args: [{ type: 'i', value: params.env === 'LOG' ? 1 : 0 }] });
+    if (params.auto !== undefined) cmds.push({ address: `${p}/auto`, args: [{ type: 'i', value: params.auto ? 1 : 0 }] });
     if (params.scOn !== undefined) cmds.push({ address: `${p}/filter/on`, args: [{ type: 'i', value: params.scOn ? 1 : 0 }] });
     if (params.scType !== undefined) cmds.push({ address: `${p}/filter/type`, args: [{ type: 'i', value: SC_FLT_MAP[params.scType] ?? 1 }] });
     if (params.scFreq !== undefined) cmds.push({ address: `${p}/filter/f`, args: [{ type: 'f', value: conv.freqToFloat(params.scFreq) }] });
@@ -787,6 +804,68 @@ const xr18Driver = {
     const idx = String(srStr).includes('44.1') ? 1 : 0;
     return { address: '/config/audio/sr', args: [{ type: 'i', value: idx }] };
   },
+  cmdRtaSourceIdx(srcIdx) {
+    const s = Math.max(0, Math.min(39, srcIdx | 0));
+    return [
+      { address: '/-stat/rta/source', args: [{ type: 'i', value: s }] },
+      { address: '/meters', args: [{ type: 's', value: '/meters/4' }, { type: 'i', value: s }] }
+    ];
+  },
+  cmdEqMode(kind, idx0, mode) {
+    const mVal = typeof mode === 'number'
+      ? Math.max(0, Math.min(2, mode | 0))
+      : (mode === 'TEQ' ? 2 : (mode === 'GEQ' ? 1 : 0));
+    const pref = kind === 'bus' ? `/bus/${(idx0 | 0) + 1}` : (kind === 'main' ? '/lr' : null);
+    if (!pref) return null;
+    return { address: `${pref}/eq/mode`, args: [{ type: 'i', value: mVal }] };
+  },
+  cmdBusGeqBand(kind, idx0, bandIdx0, db) {
+    const GEQ31 = ['20','25','31.5','40','50','63','80','100','125','160','200','250','315','400','500','630','800','1k','1k25','1k6','2k','2k5','3k15','4k','5k','6k3','8k','10k','12k5','16k','20k'];
+    const tag = GEQ31[bandIdx0 | 0];
+    const pref = kind === 'bus' ? `/bus/${(idx0 | 0) + 1}` : (kind === 'main' ? '/lr' : null);
+    if (!tag || !pref) return null;
+    const norm = Math.max(0, Math.min(1, (Number(db) + 15) / 30));
+    return { address: `${pref}/geq/${tag}`, args: [{ type: 'f', value: norm }] };
+  },
+  cmdChUsbRtnSrc(chIdx0, usbIdx0) {
+    const u = Math.max(0, Math.min(17, usbIdx0 | 0));
+    if (chIdx0 >= 16) return { address: '/rtn/aux/config/rtnsrc', args: [{ type: 'i', value: u }] };
+    return { address: `/ch/${chPad(chIdx0 + 1)}/config/rtnsrc`, args: [{ type: 'i', value: u }] };
+  },
+  cmdPhonesSrc(sideIdx0, srcIdx) {
+    const ch = sideIdx0 ? '02' : '01';
+    return { address: `/routing/phones/${ch}/src`, args: [{ type: 'i', value: Math.max(0, srcIdx | 0) }] };
+  },
+  cmdAccessPoint(cfg = {}) {
+    const cmds = [];
+    const SEC = { OPEN: 0, WEP: 1, WPA: 2, WPA2: 3 };
+    if (cfg.security !== undefined) {
+      const sv = typeof cfg.security === 'number' ? cfg.security : (SEC[String(cfg.security).toUpperCase()] ?? 3);
+      cmds.push({ address: '/config/access/security', args: [{ type: 'i', value: sv }] });
+    }
+    if (cfg.ssid !== undefined) cmds.push({ address: '/config/access/ssid', args: [{ type: 's', value: String(cfg.ssid).slice(0, 32) }] });
+    if (cfg.key !== undefined) cmds.push({ address: '/config/access/key', args: [{ type: 's', value: String(cfg.key).slice(0, 63) }] });
+    if (cfg.channel !== undefined) cmds.push({ address: '/config/access/channel', args: [{ type: 'i', value: Math.max(1, Math.min(11, cfg.channel | 0)) }] });
+    return cmds;
+  },
+  cmdWlanClient(cfg = {}) {
+    const cmds = [];
+    const SEC = { OPEN: 0, WEP: 1, WPA: 2, WPA2: 3, WPA3: 4 };
+    if (cfg.security !== undefined) {
+      const sv = typeof cfg.security === 'number' ? cfg.security : (SEC[String(cfg.security).toUpperCase()] ?? 3);
+      cmds.push({ address: '/config/wlan/security', args: [{ type: 'i', value: sv }] });
+    }
+    if (cfg.ssid !== undefined) cmds.push({ address: '/config/wlan/ssid', args: [{ type: 's', value: String(cfg.ssid).slice(0, 32) }] });
+    if (cfg.key !== undefined) cmds.push({ address: '/config/wlan/key', args: [{ type: 's', value: String(cfg.key).slice(0, 63) }] });
+    if (cfg.mode !== undefined) {
+      const mv = (cfg.mode === 'DHCP' || cfg.mode === 1 || cfg.mode === true) ? 1 : 0;
+      cmds.push({ address: '/config/wlan/mode', args: [{ type: 'i', value: mv }] });
+    }
+    if (cfg.ip !== undefined) cmds.push({ address: '/config/wlan/ip/addr', args: [{ type: 's', value: String(cfg.ip).trim() }] });
+    if (cfg.mask !== undefined) cmds.push({ address: '/config/wlan/ip/mask', args: [{ type: 's', value: String(cfg.mask).trim() }] });
+    if (cfg.gateway !== undefined) cmds.push({ address: '/config/wlan/ip/gateway', args: [{ type: 's', value: String(cfg.gateway).trim() }] });
+    return cmds;
+  },
 
   /* ---------- Gelen Paket İşleme (XR18 → UI State & Metreler) ---------- */
   handleMeterPacket(address, args, meters) {
@@ -824,14 +903,7 @@ const xr18Driver = {
     }
 
     if (address === '/meters/2') {
-      // /meters/2: 0..5 Bus 1..6, 10..11 Main L/R
-      for (let b = 0; b < 6 && b < vals.length; b++) meters.bus[b] = vals[b];
-      if (vals.length >= 12) {
-        meters.lr[0] = vals[10];
-        meters.lr[1] = vals[11];
-      }
-      meters.live = true;
-      meters.lastMeterTs = performance.now();
+      // XR18'de /meters/2 yalnızca Preamp ADC girişleridir — Bus/Main LR'yi EZME!
       return true;
     }
 
@@ -911,10 +983,11 @@ const xr18Driver = {
       if (address === '/lr/dyn/hold') { ml.comp.hold = conv.floatToHoldMs(val); return true; }
       if (address === '/lr/dyn/release') { ml.comp.rel = conv.floatToRelMs(val); return true; }
       if (address === '/lr/dyn/mix') { ml.comp.mix = Math.round(Math.max(0, Math.min(1, val)) * 100); return true; }
-      if (address === '/lr/dyn/knee') { ml.comp.knee = (val | 0) >= 2 ? 'SOFT' : 'HARD'; return true; }
+      if (address === '/lr/dyn/knee') { const kv = Math.max(0, Math.min(5, val | 0)); ml.comp.knee = kv; return true; }
       if (address === '/lr/dyn/mode') { ml.comp.mode = (val | 0) === 0 ? 'COMP' : 'LIMITER'; return true; }
       if (address === '/lr/dyn/det') { ml.comp.det = (val | 0) === 1 ? 'RMS' : 'PEAK'; return true; }
       if (address === '/lr/dyn/env') { ml.comp.env = (val | 0) === 1 ? 'LOG' : 'LIN'; return true; }
+      if (address === '/lr/dyn/auto') { ml.comp.auto = !!val; return true; }
       if (address === '/lr/insert/on') { ml.insOn = !!val; return true; }
       if (address === '/lr/insert/sel') { const iv = val | 0; ml.insSlot = iv > 0 ? Math.floor((iv - 1) / 2) : -1; return true; }
     }
@@ -985,18 +1058,56 @@ const xr18Driver = {
       return true;
     }
 
-    // Tam I/O Routing Senkronu (/routing/main|aux|usb|p16/XX/src|pos)
+    // Main LR 31-Bant GEQ/TEQ (/lr/geq/...)
+    if (address.startsWith('/lr/geq/') && S.mainLr) {
+      const GEQ31 = ['20','25','31.5','40','50','63','80','100','125','160','200','250','315','400','500','630','800','1k','1k25','1k6','2k','2k5','3k15','4k','5k','6k3','8k','10k','12k5','16k','20k'];
+      const gi = GEQ31.indexOf(address.slice(8));
+      if (gi >= 0) {
+        if (!S.mainLr.geq31) S.mainLr.geq31 = Array(31).fill(0);
+        S.mainLr.geq31[gi] = Math.round(((Number(val) * 30) - 15) * 10) / 10;
+        return true;
+      }
+    }
+
+    // XR18 AP & WLAN Client Ayarları (/config/access/*, /config/wlan/*)
+    if (address.startsWith('/config/access/')) {
+      if (!S.xrNet) S.xrNet = { ap: { security: 'WPA2', ssid: 'XR18-AP', key: '', channel: 6 }, wlan: { security: 'WPA2', ssid: '', key: '', mode: 'DHCP', ip: '192.168.1.54', mask: '255.255.255.0', gateway: '192.168.1.1' } };
+      const sub = address.slice(15);
+      const AP_SEC = ['OPEN', 'WEP', 'WPA', 'WPA2'];
+      if (sub === 'security') { S.xrNet.ap.security = AP_SEC[val | 0] || 'WPA2'; return true; }
+      if (sub === 'ssid')     { S.xrNet.ap.ssid = String(val || ''); return true; }
+      if (sub === 'key')      { S.xrNet.ap.key = String(val || ''); return true; }
+      if (sub === 'channel')  { S.xrNet.ap.channel = Math.max(1, Math.min(11, val | 0)); return true; }
+    }
+    if (address.startsWith('/config/wlan/')) {
+      if (!S.xrNet) S.xrNet = { ap: { security: 'WPA2', ssid: 'XR18-AP', key: '', channel: 6 }, wlan: { security: 'WPA2', ssid: '', key: '', mode: 'DHCP', ip: '192.168.1.54', mask: '255.255.255.0', gateway: '192.168.1.1' } };
+      const sub = address.slice(13);
+      const WL_SEC = ['OPEN', 'WEP', 'WPA', 'WPA2', 'WPA3'];
+      if (sub === 'security')   { S.xrNet.wlan.security = WL_SEC[val | 0] || 'WPA2'; return true; }
+      if (sub === 'ssid')       { S.xrNet.wlan.ssid = String(val || ''); return true; }
+      if (sub === 'key')        { S.xrNet.wlan.key = String(val || ''); return true; }
+      if (sub === 'mode')       { S.xrNet.wlan.mode = (val | 0) ? 'DHCP' : 'STATIC'; return true; }
+      if (sub === 'ip/addr')    { S.xrNet.wlan.ip = String(val || ''); return true; }
+      if (sub === 'ip/mask')    { S.xrNet.wlan.mask = String(val || ''); return true; }
+      if (sub === 'ip/gateway') { S.xrNet.wlan.gateway = String(val || ''); return true; }
+    }
+
+    // Tam I/O Routing Senkronu (/routing/main|phones|aux|usb|p16/XX/src|pos)
     if (!S.xrIo) {
       S.xrIo = {
         mainSrc: [0, 1],
+        phonesSrc: [0, 1],
         auxSrc: [26, 27, 28, 29, 30, 31],
         usbSrc: Array.from({ length: 18 }, (_, i) => i),
         p16Src: Array.from({ length: 16 }, (_, i) => i),
         p16Pos: Array.from({ length: 16 }, () => 3)
       };
     }
+    if (!Array.isArray(S.xrIo.phonesSrc)) S.xrIo.phonesSrc = [0, 1];
     m = address.match(/^\/routing\/main\/0([12])\/src$/);
     if (m) { S.xrIo.mainSrc[+m[1] - 1] = val | 0; return true; }
+    m = address.match(/^\/routing\/phones\/0([12])\/src$/);
+    if (m) { S.xrIo.phonesSrc[+m[1] - 1] = val | 0; return true; }
     m = address.match(/^\/routing\/aux\/(\d{2})\/(src|pos)$/);
     if (m) {
       const aIdx = +m[1] - 1;
@@ -1123,6 +1234,17 @@ const xr18Driver = {
         if (sub === 'insert/on') { bo.insOn = !!val; return true; }
         if (sub === 'insert/sel') { const iv = val | 0; bo.insSlot = iv > 0 ? Math.floor((iv - 1) / 2) : -1; return true; }
         if (sub === 'eq/on') { bo.eq.on = !!val; return true; }
+        if (sub === 'eq/mode') { bo.eq.mode = Math.max(0, Math.min(2, val | 0)); return true; }
+        const bgeq = sub.match(/^geq\/(.+)$/);
+        if (bgeq) {
+          const GEQ31 = ['20','25','31.5','40','50','63','80','100','125','160','200','250','315','400','500','630','800','1k','1k25','1k6','2k','2k5','3k15','4k','5k','6k3','8k','10k','12k5','16k','20k'];
+          const gi = GEQ31.indexOf(bgeq[1]);
+          if (gi >= 0) {
+            if (!bo.geq31) bo.geq31 = Array(31).fill(0);
+            bo.geq31[gi] = Math.round(((Number(val) * 30) - 15) * 10) / 10;
+            return true;
+          }
+        }
         const beq = sub.match(/^eq\/([1-6])\/(type|f|g|q)$/);
         if (beq && bo.eq.bands[+beq[1] - 1]) {
           const b = bo.eq.bands[+beq[1] - 1];
@@ -1140,10 +1262,11 @@ const xr18Driver = {
         if (sub === 'dyn/hold') { bo.comp.hold = conv.floatToHoldMs(val); return true; }
         if (sub === 'dyn/release') { bo.comp.rel = conv.floatToRelMs(val); return true; }
         if (sub === 'dyn/mix') { bo.comp.mix = Math.round(Math.max(0, Math.min(1, val)) * 100); return true; }
-        if (sub === 'dyn/knee') { bo.comp.knee = (val | 0) >= 2 ? 'SOFT' : 'HARD'; return true; }
+        if (sub === 'dyn/knee') { bo.comp.knee = Math.max(0, Math.min(5, val | 0)); return true; }
         if (sub === 'dyn/mode') { bo.comp.mode = (val | 0) === 0 ? 'COMP' : 'LIMITER'; return true; }
         if (sub === 'dyn/det')  { bo.comp.det = (val | 0) === 1 ? 'RMS' : 'PEAK'; return true; }
         if (sub === 'dyn/env')  { bo.comp.env = (val | 0) === 1 ? 'LOG' : 'LIN'; return true; }
+        if (sub === 'dyn/auto') { bo.comp.auto = !!val; return true; }
         if (sub === 'dyn/filter/on')   { bo.comp.scOn = val ? 1 : 0; return true; }
         if (sub === 'dyn/filter/type') { bo.comp.scType = SC_FLT_REV[val | 0] || 'HPF'; return true; }
         if (sub === 'dyn/filter/f')    { bo.comp.scFreq = conv.floatToFreq(val); return true; }
@@ -1212,12 +1335,15 @@ const xr18Driver = {
           else if (feq[2] === 'q') b.q = conv.floatToQ(val);
           return true;
         }
-        const fsm = sub.match(/^mix\/0([1-6])\/(level|on|tap)$/);
-        if (fsm && fro.sends && fro.sends.bus[+fsm[1] - 1]) {
-          const sd = fro.sends.bus[+fsm[1] - 1];
-          if (fsm[2] === 'level') sd.db = conv.floatToFaderDb(val);
-          else if (fsm[2] === 'on') sd.on = !!val;
-          else if (fsm[2] === 'tap') sd.tap = BUS_TAP_REV[val | 0] || 'POST-FD';
+        const fsm = sub.match(/^mix\/(\d{2})\/(level|on|tap)$/);
+        if (fsm) {
+          const bi = +fsm[1] - 1;
+          if (bi >= 0 && bi < 6 && fro.sends && fro.sends.bus[bi]) {
+            const sd = fro.sends.bus[bi];
+            if (fsm[2] === 'level') sd.db = conv.floatToFaderDb(val);
+            else if (fsm[2] === 'on') sd.on = !!val;
+            else if (fsm[2] === 'tap') sd.tap = BUS_TAP_REV[val | 0] || 'POST-FD';
+          }
           return true;
         }
       }
@@ -1271,15 +1397,19 @@ const xr18Driver = {
       return true;
     }
 
-    // XR18 Dahili 64 Snapshot (/-snap/index | /-snap/name | /-snap/01..64/name)
-    if (address === '/-snap/index') {
+    // XR18 Dahili 64 Snapshot (/-snap/index | /-snap/name | /-snap/01..64/name | /-snap/load|save | /-snapstore/*)
+    if (address === '/-snap/index' || address === '/-snapstore/index') {
       if (!S.hwSnapState) S.hwSnapState = { index: 1, name: '', names: Array.from({ length: 64 }, () => '') };
       S.hwSnapState.index = Math.max(1, Math.min(64, (val | 0) || 1));
       return true;
     }
-    if (address === '/-snap/name') {
+    if (address === '/-snap/name' || address === '/-snapstore/name') {
       if (!S.hwSnapState) S.hwSnapState = { index: 1, name: '', names: Array.from({ length: 64 }, () => '') };
       S.hwSnapState.name = String(val || '').trim();
+      return true;
+    }
+    if (address === '/-snap/load' || address === '/-snap/save' || address === '/-action/savestate' || address === '/-action/mididump' || address === '/-stat/tape/state' || address === '/-stat/tape/file' || address === '/status' || address === '/xinfo' || address === '/lr/eq/mode') {
+      if (address === '/lr/eq/mode' && S.mainLr && S.mainLr.eq) S.mainLr.eq.mode = val | 0;
       return true;
     }
     m = address.match(/^\/-snap\/(\d{2})\/name$/);
@@ -1320,6 +1450,7 @@ const xr18Driver = {
       if (sub === 'config/color') { c.color = conv.xrColorToHex(val); return true; }
       if (sub === 'preamp/rtnsw')  { c.src = val ? 'USB B' : 'LOCAL XLR'; return true; }
       if (sub === 'config/insrc')  { c.inSrc = val | 0; return true; }
+      if (sub === 'config/rtnsrc') { c.rtnSrc = val | 0; return true; }
       if (sub === 'grp/mute') {
         const mask = val | 0;
         for (let k = 0; k < 4; k++) c.mg[k] = (mask & (1 << k)) ? 1 : 0;
@@ -1380,7 +1511,7 @@ const xr18Driver = {
       if (sub === 'dyn/hold')        { c.comp.hold = conv.floatToHoldMs(val); return true; }
       if (sub === 'dyn/release')     { c.comp.rel = conv.floatToRelMs(val); return true; }
       if (sub === 'dyn/mix')         { c.comp.mix = Math.round(Math.max(0, Math.min(1, val)) * 100); return true; }
-      if (sub === 'dyn/knee')        { c.comp.knee = (val | 0) >= 2 ? 'SOFT' : 'HARD'; return true; }
+      if (sub === 'dyn/knee')        { c.comp.knee = Math.max(0, Math.min(5, val | 0)); return true; }
       if (sub === 'dyn/mode')        { c.comp.mode = (val | 0) === 0 ? 'COMP' : 'LIMITER'; return true; }
       if (sub === 'dyn/det')         { c.comp.det = (val | 0) === 1 ? 'RMS' : 'PEAK'; return true; }
       if (sub === 'dyn/env')         { c.comp.env = (val | 0) === 1 ? 'LOG' : 'LIN'; return true; }
@@ -1388,9 +1519,10 @@ const xr18Driver = {
       if (sub === 'dyn/filter/type') { c.comp.scType = SC_FLT_REV[val | 0] || 'HPF'; return true; }
       if (sub === 'dyn/filter/f')    { c.comp.scFreq = conv.floatToFreq(val); return true; }
       if (sub === 'dyn/keysrc')      { c.comp.key = KEY_SRC_REV[val | 0] || 'SELF'; return true; }
+      if (sub === 'dyn/auto')        { c.comp.auto = !!val; return true; }
 
-      // Bus 1-6 & FX 1-4 Sends (/ch/XX/mix/01..10/level|on|tap|pan)
-      const sm = sub.match(/^mix\/(\d{2})\/(level|on|tap|pan)$/);
+      // Bus 1-6 & FX 1-4 Sends (/ch/XX/mix/01..10/level|on|tap|pan|grpon)
+      const sm = sub.match(/^mix\/(\d{2})\/(level|on|tap|pan|grpon)$/);
       if (sm) {
         const sNum = +sm[1];
         if (sm[2] === 'pan' && (sNum === 1 || sNum === 3 || sNum === 5)) {

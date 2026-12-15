@@ -277,6 +277,20 @@
   gap: 6px;
   flex: none;
 }
+.sc-go-row.sc-go-row3 {
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.95fr) minmax(0, 0.7fr);
+  gap: 5px;
+}
+.sc-go-row.sc-go-row3 .sc-go-btn,
+.sc-go-row.sc-go-row3 .sc-cbtn {
+  height: 36px;
+  min-width: 0;
+  padding: 0 6px;
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .sc-go-btn {
   height: 42px;
   border-radius: 6px;

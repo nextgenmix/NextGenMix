@@ -24,6 +24,9 @@
 <link rel="stylesheet" href="modules/stage-wizard.css">
 <link rel="stylesheet" href="modules/tools.css">
 <link rel="stylesheet" href="modules/settings.css">
+<link rel="stylesheet" href="modules/rta-spectro.css">
+<link rel="stylesheet" href="modules/xr-dsp-plus.css">
+<link rel="stylesheet" href="modules/meters-utility.css">
 <link rel="stylesheet" href="modules/mobile.css">
 <link rel="stylesheet" href="modules/mix-king/mix-king.css">
 <link rel="stylesheet" href="modules/dev-scraper/dev-test-bypass.css">
@@ -57,6 +60,10 @@
         <svg viewBox="0 0 24 24"><path d="M2 12 C5 4, 8 4, 12 12 C16 20, 19 20, 22 12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>
         <span>FX</span>
       </button>
+      <button class="tab" data-screen="meters">
+        <svg viewBox="0 0 24 24"><rect x="3" y="10" width="3.2" height="10" rx="0.8" fill="currentColor"/><rect x="8.2" y="5" width="3.2" height="15" rx="0.8" fill="currentColor"/><rect x="13.4" y="8" width="3.2" height="12" rx="0.8" fill="currentColor"/><rect x="18.6" y="3" width="3.2" height="17" rx="0.8" fill="currentColor"/></svg>
+        <span>Meters</span>
+      </button>
       <button class="tab" data-screen="scenes">
         <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="2.4" rx="0.8" fill="currentColor"/><rect x="4" y="8.2" width="16" height="2.4" rx="0.8" fill="currentColor"/><rect x="4" y="12.4" width="16" height="2.4" rx="0.8" fill="currentColor"/><rect x="4" y="16.6" width="16" height="2.4" rx="0.8" fill="currentColor"/></svg>
         <span>Scenes</span>
@@ -74,6 +81,7 @@
         <span>Access</span>
       </button>
     </nav>
+    <button type="button" class="util-top-btn" id="btnTopUtility" title="Utility Yüzer Paneller, Snapshot & Mute Groups">🧰 UTIL</button>
   </header>
 
   <!-- ============ SOL ÜST RAF: görünüm seçici ============ -->
@@ -367,6 +375,9 @@
                 <div class="hsl-top"><span class="lab">KEY FILTER FREQ</span><b class="val"></b></div>
                 <div class="hsl-track"><i class="bar"><u></u><b class="hsl-thumb"></b></i></div>
               </div>
+              <div class="sc-curve-wrap">
+                <svg id="gateScCurve" viewBox="0 0 220 40" preserveAspectRatio="none"></svg>
+              </div>
             </div>
 
             <!-- Qu-24 Gerçek Noise Gate Paneli (Ducker ayrı sekmede) -->
@@ -393,6 +404,13 @@
               <div class="lab3 gate-curve-hdr">TRANSFER CURVE · <b id="gateModeLbl">GATE</b></div>
               <div class="sq-box"><svg id="gateBig" viewBox="0 0 300 300"></svg></div>
               <div class="gstat slim" id="gateStat"><i class="led"></i><b id="gsT">GATE OPEN · SİNYAL GEÇİYOR</b></div>
+              <div class="dyn-qpre-row beh-only" id="xrGatePresets">
+                <button type="button" data-xrgpre="kick">Kick</button>
+                <button type="button" data-xrgpre="snare">Snare</button>
+                <button type="button" data-xrgpre="acoustic">Acoust</button>
+                <button type="button" data-xrgpre="vocal">Vocal</button>
+                <button type="button" data-xrgpre="bass">Bass</button>
+              </div>
             </div>
 
             <div class="vgr-col">
@@ -617,11 +635,8 @@
                 </div>
               </div>
               <div class="comp-seg">
-                <small>KNEE</small>
-                <div class="seg2">
-                  <button data-opt="comp.knee" data-val="HARD">HARD</button>
-                  <button data-opt="comp.knee" data-val="SOFT">SOFT</button>
-                </div>
+                <small>AUTO TIME</small>
+                <button type="button" class="pillbtn cyan comp-auto-pill" id="compAutoBtn" data-tog="comp.auto" data-on="AUTO · ON" data-off="MANUAL"></button>
               </div>
               <div class="comp-seg">
                 <small>DETECT</small>
@@ -635,6 +650,17 @@
                 <div class="seg2">
                   <button data-opt="comp.env" data-val="LIN">LIN</button>
                   <button data-opt="comp.env" data-val="LOG">LOG</button>
+                </div>
+              </div>
+              <div class="comp-seg comp-knee-full">
+                <small>KNEE (0 HARD – 5 SOFT)</small>
+                <div class="seg6" id="compKneeRow">
+                  <button type="button" data-cknee="0">0</button>
+                  <button type="button" data-cknee="1">1</button>
+                  <button type="button" data-cknee="2">2</button>
+                  <button type="button" data-cknee="3">3</button>
+                  <button type="button" data-cknee="4">4</button>
+                  <button type="button" data-cknee="5">5</button>
                 </div>
               </div>
             </div>
@@ -668,6 +694,9 @@
                 <div class="hsl-top"><span class="lab">SC FILTER FREQ</span><b class="val"></b></div>
                 <div class="hsl-track"><i class="bar"><u></u><b class="hsl-thumb"></b></i></div>
               </div>
+              <div class="sc-curve-wrap">
+                <svg id="compScCurve" viewBox="0 0 220 40" preserveAspectRatio="none"></svg>
+              </div>
             </div>
           </div>
 
@@ -680,6 +709,13 @@
                 <span>GR</span>
                 <svg id="grHist" viewBox="0 0 220 24" preserveAspectRatio="none"><path id="grHistPath" fill="none" stroke="#ff9f1c" stroke-width="1.8" vector-effect="non-scaling-stroke"/></svg>
                 <b id="grNow">-0.0 dB</b>
+              </div>
+              <div class="dyn-qpre-row beh-only" id="xrCompPresets">
+                <button type="button" data-xrcpre="kick">Kick</button>
+                <button type="button" data-xrcpre="snare">Snare</button>
+                <button type="button" data-xrcpre="acoustic">Acoust</button>
+                <button type="button" data-xrcpre="vocal">Vocal</button>
+                <button type="button" data-xrcpre="bass">Bass</button>
               </div>
             </div>
 
@@ -833,7 +869,14 @@
       <div class="view" id="v-sends">
         <div class="sends-wrap">
           <div class="sbox">
-            <div class="sh"><b id="sendsBusTitle">AUX / BUS 1–6 SENDS</b><small id="sendsBusHdr">TAP · ÇİFT TIK: 0 dB</small></div>
+            <div class="sh">
+              <b id="sendsBusTitle">AUX / BUS 1–6 SENDS</b>
+              <div class="sends-hdr-tools">
+                <button type="button" class="sends-lock-btn" id="sendsAllChBtn" title="Changes affect all channels (Tap değişikliklerini tüm kanallara uygula)">🔓 ALL CH</button>
+                <button type="button" class="sends-mat-btn" id="sendsTapMatBtn" title="Bus 1–6 & FX 1–4 Tap Noktası Matrisi">⊞ TAP MATRİSİ</button>
+                <small id="sendsBusHdr">TAP · ÇİFT TIK: 0 dB</small>
+              </div>
+            </div>
             <div class="sscale" aria-hidden="true">
               <div class="sscale-bar">
                 <span style="left:0%">-∞</span>
@@ -997,7 +1040,10 @@
   
   <!-- ============ FX RACK MODÜLÜ (MEVCUT FX SEKMESİ) ============ -->
   <section id="fxScreen" class="hidden"></section>
-  
+
+  <!-- ============ METERS EKRANI (QU-PAD TARZI GLOBAL METER BRIDGE) ============ -->
+  <section id="metersScreen" class="hidden"></section>
+
   <!-- ============ SCENES & CUE FLOW MODÜLÜ ============ -->
   <section id="scenesScreen" class="hidden"></section>
   
@@ -1071,6 +1117,9 @@
 <script src="modules/scenes.js"></script>
 <script src="modules/tools.js"></script>
 <script src="modules/settings.js"></script>
+<script src="modules/rta-spectro.js"></script>
+<script src="modules/xr-dsp-plus.js"></script>
+<script src="modules/meters-utility.js"></script>
 <script src="modules/mobile.js"></script>
 <script src="modules/mix-king/mix-king-sprites.js"></script>
 <script src="modules/mix-king/mix-king-audio.js"></script>

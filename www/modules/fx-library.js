@@ -139,67 +139,67 @@ const FACTORY_FX = [
     tip: 'Back vokalleri sağa-sola mikro ton farkıyla açar; ortadaki ana solist tamamen boş ve net kalır.'
   },
 
-  // DYNAMICS / INSERT (4) — XR18 & X32
+  // DYNAMICS / INSERT (9) — XR18V2 FW 1.19 gerçek 0..59 ID haritası
   {
     id: 'FXF-DYN-LA2A', source: 'factory', cat: 'Dynamics', icon: '⚡', color: '#ff9f1c',
     name: 'Vokal LA-2A Sıcak Optik Comp (Insert)',
-    xrTypeId: 56, quTypeId: 1, kind: 'dyn', mode: 'INSERT',
+    xrTypeId: 44, quTypeId: 1, kind: 'dyn', mode: 'INSERT',
     vals: { main: 46, p1: 52, p2: 3200, p3: 85, damp: 32, lc: 90, width: 100 },
     tip: 'XR18/X32 Insert: Solist vokal veya bas gitar kanalına Insert olarak bağla — klasik lambalı optik yumuşaklık verir (3–5 dB GR hedefle).'
   },
   {
     id: 'FXF-DYN-GLUE', source: 'factory', cat: 'Dynamics', icon: '⚡', color: '#e6b800',
     name: 'Master Bus Glue (Fair Comp · Insert)',
-    xrTypeId: 54, quTypeId: 1, kind: 'dyn', mode: 'INSERT',
+    xrTypeId: 41, quTypeId: 1, kind: 'dyn', mode: 'INSERT',
     vals: { main: 34, p1: 48, p2: 4800, p3: 100, damp: 22, lc: 45, width: 100 },
     tip: 'XR18/X32 Insert: Main LR veya Davul Bus’a Insert olarak bağla — tüm miksi stüdyo kaydı gibi birbirine yapıştırır (max 2–3 dB GR).'
   },
   {
     id: 'FXF-DYN-LIM', source: 'factory', cat: 'Dynamics', icon: '🛡️', color: '#ff5460',
     name: 'Güvenli Brickwall Limiter (Hoparlör Koruma)',
-    xrTypeId: 52, quTypeId: 1, kind: 'dyn', mode: 'INSERT',
+    xrTypeId: 38, quTypeId: 1, kind: 'dyn', mode: 'INSERT',
     vals: { main: 72, p1: 45, p2: 6500, p3: 100, damp: 18, lc: 30, width: 100 },
     tip: 'XR18/X32 Insert: Main LR çıkışına Insert olarak tak — beklenmeyen ani mikrofon düşmesi/patlamasında hoparlörleri korur.'
   },
   {
     id: 'FXF-DYN-DEESS', source: 'factory', cat: 'Dynamics', icon: '🎤', color: '#2ee673',
     name: 'Vokal S-Harfi DeEsser (Insert)',
-    xrTypeId: 37, quTypeId: 1, kind: 'dyn', mode: 'INSERT',
+    xrTypeId: 31, quTypeId: 1, kind: 'dyn', mode: 'INSERT',
     vals: { main: 52, p1: 44, p2: 6800, p3: 90, damp: 28, lc: 100, width: 100 },
     tip: 'XR18/X32 Insert: Keskin S/Ş/Ç ıslığı yapan vokallerde 6–8 kHz bandını sadece sert harflerde otomatik yumuşatır.'
   },
   {
     id: 'FXF-DYN-1176', source: 'factory', cat: 'Dynamics', icon: '🥁', color: '#ff6b74',
     name: 'Davul / Vokal 1176 FET Punch (Insert)',
-    xrTypeId: 58, quTypeId: 1, kind: 'dyn', mode: 'INSERT',
+    xrTypeId: 46, quTypeId: 1, kind: 'dyn', mode: 'INSERT',
     vals: { main: 58, p1: 62, p2: 4200, p3: 88, damp: 24, lc: 70, width: 100 },
     tip: 'XR18/X32 Insert: Trampet, bas veya rock vokalde agresif 1176 FET atak ve canlılık verir.'
   },
   {
     id: 'FXF-DYN-WAVE', source: 'factory', cat: 'Dynamics', icon: '💥', color: '#ff7b3b',
     name: 'Kick / Snare Transient Patlatıcı (Wave Designer)',
-    xrTypeId: 30, quTypeId: 1, kind: 'dyn', mode: 'INSERT',
+    xrTypeId: 37, quTypeId: 1, kind: 'dyn', mode: 'INSERT',
     vals: { main: 64, p1: 36, p2: 3600, p3: 95, damp: 20, lc: 45, width: 100 },
     tip: 'XR18/X32 Insert: Davul vuruşunun ilk atağını öne çıkarır, uzayan oda çınlamasını kısar.'
   },
   {
     id: 'FXF-DYN-PULTEC', source: 'factory', cat: 'Dynamics', icon: '🎛️', color: '#ffb830',
     name: 'Sıcak Analog Mastering EQ (Xtec EQ1 Pultec)',
-    xrTypeId: 31, quTypeId: 1, kind: 'dyn', mode: 'INSERT',
+    xrTypeId: 33, quTypeId: 1, kind: 'dyn', mode: 'INSERT',
     vals: { main: 42, p1: 50, p2: 8200, p3: 100, damp: 26, lc: 40, width: 100 },
     tip: 'XR18/X32 Insert: Main LR veya vokal grubuna klasik Pultec alt sıcaklık ve ipeksi üst parlaklık katar.'
   },
   {
     id: 'FXF-DYN-MAXER', source: 'factory', cat: 'Dynamics', icon: '✨', color: '#2ee673',
     name: 'Master Bus Netlik & Parlaklık (Sound Maxer)',
-    xrTypeId: 47, quTypeId: 1, kind: 'dyn', mode: 'INSERT',
+    xrTypeId: 53, quTypeId: 1, kind: 'dyn', mode: 'INSERT',
     vals: { main: 38, p1: 44, p2: 7500, p3: 100, damp: 20, lc: 50, width: 100 },
     tip: 'XR18/X32 Insert: Boğuk salonlarda PA hoparlörlerine faz kaydırmadan belirgin netlik ve sıkı bas kazandırır.'
   },
   {
     id: 'FXF-DYN-COMB', source: 'factory', cat: 'Dynamics', icon: '📊', color: '#1ec8ff',
     name: 'Master 5-Bant Multiband (Combinator)',
-    xrTypeId: 53, quTypeId: 1, kind: 'dyn', mode: 'INSERT',
+    xrTypeId: 39, quTypeId: 1, kind: 'dyn', mode: 'INSERT',
     vals: { main: 40, p1: 48, p2: 5200, p3: 100, damp: 30, lc: 35, width: 100 },
     tip: 'XR18/X32 Insert: Main LR üzerinde 5 frekans bandını bağımsız dengeler; yüksek seste miksin dağılmasını önler.'
   },

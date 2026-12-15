@@ -195,6 +195,31 @@ NG.MixerBridge = {
           }
           return;
         }
+        // Allen & Heath Qu Serisi UDP 51320 Keşif Yanıtı ("Qu Find" -> ASCII mikser adı)
+        if (this._discoverBucket && u8 && u8.length >= 2 && u8[0] !== 0x2F && (Number(senderPort) === 51320 || (u8[0] === 0x51 && u8[1] === 0x75))) {
+          let txt = '';
+          for (let i = 0; i < u8.length; i++) {
+            const c = u8[i];
+            if (c === 0) break;
+            if (c >= 32 && c < 127) txt += String.fromCharCode(c);
+          }
+          txt = txt.trim();
+          const ip = senderIp || '';
+          if (ip && !/^Qu\s*Find$/i.test(txt)) {
+            const name = txt || 'A&H Qu-24';
+            this._discoverBucket.set(`qu24@${ip}`, {
+              id: `qu24-${ip}`,
+              driverId: 'qu24',
+              ip,
+              port: 51325,
+              name,
+              model: /qu/i.test(name) ? name : 'Qu-24',
+              firmware: '',
+              ping: 'CANLI'
+            });
+          }
+          return;
+        }
         const msg = NG.oscParse(u8);
         if (msg) this._onIncomingMessage(msg, senderIp || this.host, senderPort || this.port);
       } catch (e) {
@@ -428,12 +453,17 @@ NG.MixerBridge = {
     const found = new Map();
     this._discoverBucket = found;
     const pkt = NG.oscBuild('/xinfo', []);
-    // XR18 (10024) ve X32/M32 (10023) portlarına broadcast gönder
+    // Allen & Heath Qu Serisi UDP 51320 Keşif Paketi: ASCII "Qu Find"
+    const quFind = new Uint8Array([0x51, 0x75, 0x20, 0x46, 0x69, 0x6E, 0x64]);
+    // XR18 (10024), X32/M32 (10023) ve Allen & Heath Qu (51320) portlarına eşzamanlı broadcast gönder
     this._udp.broadcast(10024, pkt);
     this._udp.broadcast(10023, pkt);
+    this._udp.broadcast(51320, quFind);
     setTimeout(() => {
       if (this._discoverBucket === found) {
         this._udp.broadcast(10024, pkt);
+        this._udp.broadcast(10023, pkt);
+        this._udp.broadcast(51320, quFind);
       }
     }, 350);
 
@@ -878,6 +908,11 @@ NG.MixerBridge = {
 
     sendKeepAlive();
     sendMeterSubs();
+    // Bağlantı kurulduğunda aktif seçili hedef için donanım RTA kaynağını hemen aç (X-Air Edit olmadan canlı RTA!)
+    if (typeof drv.cmdRtaSource === 'function') {
+      const selT = (NG.S && NG.S.selTarget) || { kind: 'main', idx: 0 };
+      this.setRtaSource(selT.kind || 'main', selT.idx || 0);
+    }
 
     this._keepAliveTimer = setInterval(sendKeepAlive, KEEPALIVE_MS);
     this._meterTimer = setInterval(sendMeterSubs, METER_SUB_MS);
@@ -1746,13 +1781,20 @@ NG.MixerBridge = {
   },
 
   setRtaSource(kind, idx0)          { const d = this.getDriver(); if (d && d.cmdRtaSource) this._execCmd(d.cmdRtaSource(kind, idx0)); },
+  setRtaSourceIdx(srcIdx)           { const d = this.getDriver(); if (d && d.cmdRtaSourceIdx) this._execCmd(d.cmdRtaSourceIdx(srcIdx)); },
   setRtaPos(isPost)                 { const d = this.getDriver(); if (d && d.cmdRtaPos) this._execCmd(d.cmdRtaPos(!!isPost)); },
+  setEqMode(kind, idx0, mode)       { const d = this.getDriver(); if (d && d.cmdEqMode) this._execCmd(d.cmdEqMode(kind, idx0, mode)); },
+  setBusGeqBand(kind, idx0, bIdx, db) { const d = this.getDriver(); if (d && d.cmdBusGeqBand) this._execCmd(d.cmdBusGeqBand(kind, idx0, bIdx, db)); },
   setSolo(params)                   { const d = this.getDriver(); if (d && d.cmdSolo) this._execCmd(d.cmdSolo(params)); },
+  setChUsbRtnSrc(chIdx0, usbIdx0)   { const d = this.getDriver(); if (d && d.cmdChUsbRtnSrc) this._execCmd(d.cmdChUsbRtnSrc(chIdx0, usbIdx0)); },
+  setPhonesSrc(sideIdx0, srcIdx)    { const d = this.getDriver(); if (d && d.cmdPhonesSrc) this._execCmd(d.cmdPhonesSrc(sideIdx0, srcIdx)); },
   setUsbSendSrc(usb1To18, srcIdx)   { const d = this.getDriver(); if (d && d.cmdUsbSendSrc) this._execCmd(d.cmdUsbSendSrc(usb1To18, srcIdx)); },
   setAuxOutSrc(aux1To6, srcIdx)     { const d = this.getDriver(); if (d && d.cmdAuxOutSrc) this._execCmd(d.cmdAuxOutSrc(aux1To6, srcIdx)); },
   setMainOutSrc(out1To2, srcIdx)    { const d = this.getDriver(); if (d && d.cmdMainOutSrc) this._execCmd(d.cmdMainOutSrc(out1To2, srcIdx)); },
   setP16Out(p16_1To16, src, pos)    { const d = this.getDriver(); if (d && d.cmdP16Out) this._execCmd(d.cmdP16Out(p16_1To16, src, pos)); },
-  setSampleRate(srStr)              { const d = this.getDriver(); if (d && d.cmdSampleRate) this._execCmd(d.cmdSampleRate(srStr)); }
+  setSampleRate(srStr)              { const d = this.getDriver(); if (d && d.cmdSampleRate) this._execCmd(d.cmdSampleRate(srStr)); },
+  applyAccessPoint(cfg)             { const d = this.getDriver(); if (d && d.cmdAccessPoint) this._execCmd(d.cmdAccessPoint(cfg)); },
+  applyWlanClient(cfg)              { const d = this.getDriver(); if (d && d.cmdWlanClient) this._execCmd(d.cmdWlanClient(cfg)); }
 };
 
 // Tek ve çakışmasız NG.sendOsc kısayolu

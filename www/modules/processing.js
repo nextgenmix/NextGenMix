@@ -189,11 +189,9 @@ function selectTarget(kind, idx) {
     return;
   }
   NG.renderAll();
-  if (S.view === 'peq') {
-    layoutPeq(false);
-    if (NG.MixerBridge && typeof NG.MixerBridge.setRtaSource === 'function') {
-      NG.MixerBridge.setRtaSource(kind, idx || 0);
-    }
+  if (S.view === 'peq') layoutPeq(false);
+  if (G.rta && NG.MixerBridge && typeof NG.MixerBridge.setRtaSource === 'function') {
+    NG.MixerBridge.setRtaSource(kind, idx || 0);
   }
 }
 
@@ -3367,15 +3365,18 @@ NG.setScreen = function(s) {
   $$('#tabs .tab').forEach(t => t.classList.toggle('on', t.dataset.screen === s));
   $('#routingScreen').classList.toggle('hidden', s !== 'routing');
   if ($('#fxScreen')) $('#fxScreen').classList.toggle('hidden', s !== 'fx');
+  if ($('#metersScreen')) $('#metersScreen').classList.toggle('hidden', s !== 'meters');
   if ($('#scenesScreen')) $('#scenesScreen').classList.toggle('hidden', s !== 'scenes');
   if ($('#toolsScreen')) $('#toolsScreen').classList.toggle('hidden', s !== 'tools');
   const isSetupOrAccess = (s === 'setup' || s === 'access' || s === 'settings');
   if ($('#settingsScreen')) $('#settingsScreen').classList.toggle('hidden', !isSetupOrAccess);
-  $('#placeholder').classList.toggle('hidden', ['processing', 'routing', 'fx', 'scenes', 'tools', 'setup', 'access', 'settings'].includes(s));
+  $('#placeholder').classList.toggle('hidden', ['processing', 'routing', 'fx', 'meters', 'scenes', 'tools', 'setup', 'access', 'settings'].includes(s));
   if (s !== 'fx' && typeof NG.stopFxAnim === 'function') NG.stopFxAnim();
   if (s !== 'tools' && typeof NG.stopToolsAnim === 'function') NG.stopToolsAnim();
+  if (s !== 'meters' && NG.MetersUtility && NG.MetersUtility.stopMetersLoop) NG.MetersUtility.stopMetersLoop();
   if (s === 'routing') NG.renderRouting();
   else if (s === 'fx' && NG.renderFx) NG.renderFx();
+  else if (s === 'meters' && NG.MetersUtility && NG.MetersUtility.mountInto) NG.MetersUtility.mountInto($('#metersScreen'));
   else if (s === 'scenes' && NG.renderScenes) NG.renderScenes();
   else if (s === 'tools' && NG.renderTools) NG.renderTools();
   else if (isSetupOrAccess && NG.renderSettings) {
@@ -4897,6 +4898,7 @@ const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').re
 function getModalDevices() {
   const base = (NG.Drivers && NG.Drivers.profiles) ? NG.Drivers.profiles : [];
   const merged = base.map(p => ({
+    uid: p.id,
     id: p.id,
     name: p.name,
     sub: p.sub,
@@ -4912,17 +4914,38 @@ function getModalDevices() {
     discovered: false
   }));
 
-  // Gerçek ağ taramasından bulunan cihazları eşle veya ekle
-  discoveredDevs.forEach(d => {
-    const existing = merged.find(x => x.id === d.driverId);
-    if (existing) {
-      existing.ip = d.ip;
-      existing.discovered = true;
-      existing.fw = d.firmware;
-      if (d.name) existing.sub = `${d.name}${d.firmware ? ' · FW ' + d.firmware : ''}`;
-    }
+  // Ağda bulunan TÜM gerçek mikserleri (aynı modelden 2-3+ cihaz dahil) ayrı ayrı en üste ekle
+  const foundCards = [];
+  const seenKeys = new Set();
+  discoveredDevs.forEach((d, idx) => {
+    if (!d || d.simulated) return;
+    const key = `${d.driverId || 'xr18'}@${d.ip}:${d.port || ''}`;
+    if (seenKeys.has(key)) return;
+    seenKeys.add(key);
+    const prof = base.find(p => p.id === d.driverId) || base[0];
+    if (!prof) return;
+    const pNum = d.port || prof.port;
+    foundCards.push({
+      uid: `disc:${key}:${idx}`,
+      id: prof.id,
+      name: d.name || d.model || prof.name,
+      sub: `${prof.short}${d.firmware ? ' · FW ' + d.firmware : ''}${d.mac ? ' · ' + d.mac : ''}`,
+      ip: d.ip,
+      grp: prof.grp,
+      portNum: pNum,
+      port: pNum ? `${pNum} · ${prof.proto}` : `— · ${prof.proto}`,
+      proto: prof.proto,
+      short: prof.short,
+      pic: prof.pic,
+      ready: true,
+      saved: true,
+      discovered: true,
+      fw: d.firmware || '',
+      mac: d.mac || ''
+    });
   });
-  return merged;
+
+  return [...foundCards, ...merged];
 }
 
 function updateTopMixerChip() {
@@ -4988,32 +5011,33 @@ function renderDevs(filter) {
   });
 
   list.forEach(d => {
-    const isAct = S.mixer === d.id;
-    const isLiveConn = isAct && br && br.connected && br.mode === 'udp';
+    const isLiveConn = br && br.connected && br.mode === 'udp' && br.driverId === d.id && (!d.discovered || br.host === d.ip);
+    const isAct = d.discovered ? isLiveConn : (S.mixer === d.id);
     const stTxt = isLiveConn
       ? '● CANLI BAĞLI'
       : (d.discovered ? '● AĞDA BULUNDU' : (d.ready ? (isAct ? '● SEÇİLİ' : '● HAZIR') : '○ YAKINDA'));
     const stCol = isLiveConn ? '#2ee673' : (d.discovered ? '#1ec8ff' : (d.ready ? '#ff9f1c' : '#5b6e82'));
-    const btnLbl = isLiveConn ? 'BAĞLI' : (d.id === 'demo' ? 'DEMO AÇ' : (d.ready ? (isAct ? 'SEÇİLİ' : 'SEÇ') : 'YAKINDA'));
+    const btnLbl = isLiveConn ? '✓ BAĞLI' : (d.id === 'demo' ? 'DEMO AÇ' : (d.discovered ? 'BAĞLAN' : (d.ready ? (isAct ? 'SEÇİLİ' : 'SEÇ') : 'YAKINDA')));
+    const badgeHtml = (typeof NG.getMixerBadgeSvg === 'function') ? NG.getMixerBadgeSvg(d.id) : esc(d.pic);
 
     const el = document.createElement('div');
     el.className = 'dev' + (isAct ? ' act' : '');
     if (!d.ready) el.style.opacity = '0.68';
     el.innerHTML = `
       <div class="st"><span style="color:${stCol}">${stTxt}</span><span style="color:var(--mu)">${esc(d.proto)}</span></div>
-      <div class="pic">${esc(d.pic)}</div>
+      <div class="pic">${badgeHtml}</div>
       <b>${esc(d.name)}</b>
       <div class="sub">${esc(d.sub)}</div>
       <div class="ip">${esc(d.ip)}${d.portNum ? ':' + d.portNum : ''}</div>
-      <button class="btn ${isAct ? 'cyan' : (d.ready ? 'flat' : 'flat')}">${btnLbl}</button>`;
-    el.onclick = () => selectMixer(d.id);
+      <button class="btn ${isAct ? 'cyan' : 'flat'}">${btnLbl}</button>`;
+    el.onclick = () => selectMixer(d.uid || d.id);
     box.appendChild(el);
   });
 }
 
-function selectMixer(id) {
+function selectMixer(idOrUid) {
   const list = getModalDevices();
-  const d = list.find(x => x.id === id) || list[0];
+  const d = list.find(x => x.uid === idOrUid || x.id === idOrUid) || list[0];
   if (!d) return;
   $('#portRo').textContent = d.port;
   $('#ipIn').value = d.ip.split(' ')[0];
@@ -5505,8 +5529,29 @@ function tick(now) {
       drawQuGeq28Rta(t);
       return;
     }
+    if (NG.RtaEngine && NG.RtaEngine.tickXrGeqRta) {
+      const xrWrap = $('#xrGeq31Wrap');
+      if (xrWrap && !xrWrap.classList.contains('hidden')) {
+        NG.RtaEngine.tickXrGeqRta(performance.now());
+        return;
+      }
+    }
     syncPeqRtaCanvasSize();
     const ctx = peqRtaCtx;
+    if (NG.RtaEngine && ctx && peqRtaCw > 0 && peqRtaCh > 0) {
+      const rCfg = NG.RtaEngine.cfg;
+      if (!G.rta || !rCfg.eqOverlay) {
+        ctx.clearRect(0, 0, peqRtaCw, peqRtaCh);
+      } else if (rCfg.mode === 'spec') {
+        const res = NG.RtaEngine.draw('peq', ctx, peqRtaCw, peqRtaCh, performance.now(), { alpha: 0.62, bottomPad: 16 });
+        if (Math.floor(t * 6) !== lastRtaLblTick) {
+          lastRtaLblTick = Math.floor(t * 6);
+          const pkLbl = $('#peqPeak');
+          if (pkLbl) pkLbl.textContent = `SPEC · ${NG.RtaEngine.getActiveSourceLabel()} · PEAK: ${FMT.hz(res.peakHz)}`;
+        }
+        return;
+      }
+    }
     const nBars = PEQ_RTA_BANDS;
     let pk = 0, pi = 0;
     // Sabit yerde dikey sıçrayan müzik/vokal enerjisi (yana akan dalga yok!)
@@ -5517,15 +5562,14 @@ function tick(now) {
       let tgt = 0;
       if (G.rta) {
         if (isLiveUdp && lm && lm.live) {
-          // 100-bin XR18 RTA'yı 64-bant PEQ alanına tepe-korumalı (max-pool) eşle;
-          // X-Air Edit ölçeği: -66 dBFS taban, -6 dBFS tavan (0 dB PEQ çizgisini rahatça aşar)
+          // X-Air Edit 1/12-oktav 100-bin RTA ölçeği: -82 dBFS taban, -53 dBFS = 0 dB çizgisi, -24 dBFS tavan
           const rStart = Math.min(99, Math.floor((i / nBars) * 100));
           const rEnd = Math.min(100, Math.max(rStart + 1, Math.floor(((i + 1) / nBars) * 100)));
           let binDb = -90;
           for (let ri = rStart; ri < rEnd; ri++) {
             if (lm.rta[ri] > binDb) binDb = lm.rta[ri];
           }
-          tgt = binDb <= -88 ? 0 : clamp((binDb + 66) / 60, 0.015, 1.0);
+          tgt = binDb <= -89 ? 0 : clamp((binDb + 82) / 58, 0.02, 1.0);
         } else {
           const f = 20 * Math.pow(1000, (i + 0.5) / nBars);
           const logF = Math.log10(f);

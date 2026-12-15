@@ -21,8 +21,7 @@
     { id: 'GATED',     label: 'Gated Verb' },
     { id: 'TAP DELAY', label: 'Tap Delay' },
     { id: 'ADT',       label: 'ADT' },
-    { id: 'MOD',       label: 'Modulation' },
-    { id: 'HYPABASS',  label: 'Hypabass' }
+    { id: 'MOD',       label: 'Modulation' }
   ];
 
   const MAX_QU_FRAMES = 3000;
@@ -187,7 +186,7 @@
       return {
         channels: '24 Mono Mic/Line + 3 Stereo (ST1–3)',
         buses: 'MIX 1–10 + GRP 1–4 + MTX 1–4 + Main LR + 4 DCA + 4 MG',
-        fxSlots: '4 RackExtra FX (SMR, Gated, Tap Delay, ADT, Mod, Hypabass · 74B Blok)',
+        fxSlots: '4 RackExtra FX (SMR, Gated, Tap Delay, ADT, Mod · 74B Blok)',
         geq: '28-Band Output GEQ (31.5 Hz–16 kHz) + 31-Band Stereo RTA (UDP 7F 24)',
         automix: '16-CH AMM (TCP 51326 · UDP 7F 28)',
         library: '7F 1A Factory FX + 7F 1B Factory CH + 7F 18 User CH + 100 Scenes (7F 16)',
@@ -275,10 +274,10 @@
       await sleep(550);
 
       const origFx1 = getCurrentFx1Block();
-      const lib = (NG.S && NG.S.qu24 && Array.isArray(NG.S.qu24.hwFxLib)) ? NG.S.qu24.hwFxLib.slice() : [];
+      let lib = (NG.S && NG.S.qu24 && Array.isArray(NG.S.qu24.hwFxLib)) ? NG.S.qu24.hwFxLib.slice() : [];
       if (!lib.length) {
-        setFxProgress(0, 1, '⚠ 7f 1A Fabrika FX listesi boş geldi — önce Tam Dump çekip tekrar deneyin');
-        return;
+        // Qu-24 v1.95 7f 1A boş dönerse 0..87 fabrika indekslerini doğrudan FX1'de tara
+        lib = Array.from({ length: 88 }, (_, idx) => ({ idx, eng: 0, name: `Preset #${idx}` }));
       }
 
       // Başlangıç FX1 preset indeksini bul (geri yüklemek için)
@@ -299,8 +298,9 @@
 
         const cmd = (drv && typeof drv.cmdFxType === 'function')
           ? drv.cmdFxType(0, item.idx)
-          : { bytes: new Uint8Array([0xF7, 0x1B, 0x1A, 0x07, 0x00, 0x00, item.idx & 0x7F, 0x00, 0x00]) };
-        if (cmd && cmd.bytes) br._tcp.sendAux(cmd.bytes);
+          : { rawBytes: new Uint8Array([0xF7, 0x1B, 0x1A, 0x07, 0x00, 0x00, item.idx & 0x7F, 0x00, 0x00]) };
+        const rawSend = cmd && (cmd.rawBytes || cmd.bytes);
+        if (rawSend) br._tcp.sendAux(rawSend);
 
         await sleep(320);
 
@@ -473,7 +473,7 @@
 
         <div class="dt-card">
           <div class="dt-card-h">
-            <b>🔬 6 ANA MOTOR CANLI BYTE-DIFF KNOB ÖĞRETİCİ</b>
+            <b>🔬 5 ANA MOTOR CANLI BYTE-DIFF KNOB ÖĞRETİCİ</b>
             <div class="dt-row">
               <button type="button" class="dt-btn ${qfx.learning ? 'rd' : 'am'}" id="dtQuLearnBtn">
                 ${qfx.learning ? '⏹ ÖĞRENMEYİ DURDUR' : '🔴 KNOB ÖĞREN'}

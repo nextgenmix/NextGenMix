@@ -1627,6 +1627,9 @@
   }
 
   function triggerBlobDownload(filename, content, mimeType) {
+    if (typeof NG.downloadTextFile === 'function') {
+      return NG.downloadTextFile(filename, content, mimeType);
+    }
     const blob = new Blob([content], { type: mimeType });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1650,20 +1653,22 @@
     const txtFilename = `nextgen_full_map_${mId}_${timestamp}.txt`;
     const jsonFilename = `nextgen_full_map_${mId}_${timestamp}.json`;
 
-    if (window.NativeFile && typeof window.NativeFile.saveBoth === 'function') {
+    const nf = window.NativeFiles || window.NativeFile;
+    if (nf && typeof nf.saveTextFile === 'function') {
       try {
-        const rawRes = window.NativeFile.saveBoth(txtFilename, txt, jsonFilename, jsonStr);
-        const parsed = JSON.parse(rawRes);
-        if (Array.isArray(parsed) && parsed.length === 2) {
-          const isOk = v => v && !String(v).startsWith('ERROR') && !String(v).includes('failed');
-          if (isOk(parsed[0]) && isOk(parsed[1])) {
-            NG.showToast && NG.showToast('✓ Downloads/NextGenMix/ klasörüne TXT + JSON kaydedildi');
-            return;
-          }
-          console.warn('[DevTest] NativeFile.saveBoth kısmi/hatalı yanıt:', parsed);
+        const r1 = String(nf.saveTextFile(txtFilename, txt, 'text/plain') || '');
+        const r2 = String(nf.saveTextFile(jsonFilename, jsonStr, 'application/json') || '');
+        if (r1.startsWith('OK:') && r2.startsWith('OK:')) {
+          NG.showToast && NG.showToast(`✓ Kaydedildi: ${r1.slice(3)} + .json`);
+          return;
+        }
+        if (typeof nf.shareFile === 'function') {
+          nf.shareFile(txtFilename, 'text/plain', txt);
+          NG.showToast && NG.showToast(`📤 Paylaşım açıldı: ${txtFilename}`);
+          return;
         }
       } catch (err) {
-        console.error('[DevTest] NativeFile.saveBoth hatası:', err);
+        console.error('[DevTest] NativeFile.saveTextFile hatası:', err);
       }
     }
 
@@ -1671,7 +1676,6 @@
     setTimeout(() => {
       triggerBlobDownload(jsonFilename, jsonStr, 'application/json;charset=utf-8');
     }, 350);
-    NG.showToast && NG.showToast('⬇ Full Map (.txt ve .json) indirildi');
   }
 
   function renderModal() {

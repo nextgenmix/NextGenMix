@@ -1,0 +1,460 @@
+/* =========================================================
+   NEXTGEN MIX · modules/meters-utility.css
+   Tam Ekran Meters Sayfası + Utility Yüzer Paneller & Snapshot/MG Barı
+   ========================================================= */
+
+/* Üst Menü Sağ UTILITY / QUICK BAR Tetikleyicisi */
+.util-top-btn {
+  margin-left: auto;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid #1b2838;
+  background: #0c131c;
+  color: #8299b0;
+  font: 700 11px var(--mono, monospace);
+  letter-spacing: 0.4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.util-top-btn.on {
+  background: linear-gradient(180deg, #0e3826, #092418);
+  border-color: var(--gr, #2ee673);
+  color: var(--gr, #2ee673);
+}
+
+/* Orta Alanda METERS Sayfası (Üst Menü, Sol Ray ve Sağ MIX/Master Dock %100 Görünür) */
+#metersScreen {
+  position: absolute;
+  left: 98px;
+  top: 58px;
+  right: var(--right-dock, 164px);
+  bottom: 8px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  background: #060b12;
+  border: 1px solid #182636;
+  border-radius: 9px;
+  overflow-y: auto;
+  min-height: 0;
+  min-width: 0;
+}
+#app:not([data-screen="meters"]) #metersScreen,
+#metersScreen.hidden { display: none !important; }
+
+.mt-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  background: linear-gradient(180deg, #0f1a28, #0a121c);
+  border: 1px solid rgba(30, 200, 255, 0.2);
+  border-radius: 7px;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+}
+.mt-topbar b { font: 700 11px var(--mono, monospace); color: #8ee8ff; letter-spacing: 0.4px; }
+.mt-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 700 8.5px var(--mono, monospace);
+  color: #7d98b3;
+}
+.mt-legend i { font-style: normal; padding: 1px 4px; border-radius: 3px; }
+.mt-lg-m { background: rgba(255, 59, 71, 0.25); color: #ff7b84; }
+.mt-lg-p { background: rgba(255, 208, 38, 0.22); color: #ffe066; }
+.mt-lg-g { background: rgba(46, 230, 115, 0.2); color: #6ef5a0; }
+.mt-lg-c { background: rgba(30, 200, 255, 0.2); color: #7ee6ff; }
+.mt-lg-a { background: rgba(255, 159, 28, 0.28); color: #ffbe5c; }
+
+.mt-top-acts { display: flex; gap: 5px; align-items: center; }
+.mt-btn {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #101d2c;
+  color: #b7cfe5;
+  font: 700 9.5px var(--mono, monospace);
+  cursor: pointer;
+}
+.mt-btn.on { background: rgba(46, 230, 115, 0.18); border-color: #2ee673; color: #7ef2a6; }
+
+.mt-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* 2 Yatay Satır (Üst: Girişler · Alt: Çıkış & Dönüş Grupları) */
+.mt-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 12px;
+  background: linear-gradient(180deg, #111822, #0b1018);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  padding: 8px 10px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.mt-row-groups {
+  justify-content: flex-start;
+  gap: 16px;
+}
+
+.mt-cluster {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 0 0 auto;
+}
+.mt-cluster.grow {
+  flex: 1 1 auto;
+}
+.mt-bars {
+  display: grid;
+  gap: 3px;
+  align-items: stretch;
+}
+
+/* Her Mikserde Standart Boyda İnce Qu-Pad Tarzı Meter Şeridi */
+.mt-strip {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  width: 100%;
+  min-width: 30px;
+  padding: 2.5px 2px 3px;
+  border-radius: 4px;
+  border: 1px solid #263a4f;
+  background: linear-gradient(180deg, #15241c, #0c1712);
+}
+.mt-strip.mt-blk-end { margin-right: 5px; }
+
+/* Grup Renk Kodları (Qu-Pad Meters Felsefesi) */
+.mt-strip.mt-c-in   { background: linear-gradient(180deg, #163322, #0c1c13); border-color: #286942; }
+.mt-strip.mt-c-fx   { background: linear-gradient(180deg, #13302b, #0a1a18); border-color: #247868; }
+.mt-strip.mt-c-grp  { background: linear-gradient(180deg, #1a2448, #0f152c); border-color: #4158b8; }
+.mt-strip.mt-c-bus  { background: linear-gradient(180deg, #1c2c3d, #101a25); border-color: #3e648c; }
+.mt-strip.mt-c-lr   { background: linear-gradient(180deg, #3b3214, #211c0a); border-color: #b59428; }
+.mt-strip.mt-c-mtx  { background: linear-gradient(180deg, #381838, #1e0d1f); border-color: #9e3d9e; }
+.mt-strip.mt-c-solo { background: linear-gradient(180deg, #212833, #11161d); border-color: #7c8fa6; }
+
+.mt-strip.is-muted { border-color: #e83845 !important; }
+.mt-strip.is-pafl  { border-color: #ffd026 !important; }
+
+/* 1) En Üstte MUTE */
+.mt-flg.m {
+  height: 13px;
+  line-height: 13px;
+  text-align: center;
+  border-radius: 2px;
+  font: 700 7.5px var(--mono, monospace);
+  background: rgba(8, 12, 18, 0.72);
+  color: #6b7f94;
+  flex: 0 0 auto;
+}
+.mt-flg.m.on { background: #e82c3a; color: #fff; }
+
+/* 2) İki Satırlı Net Başlık (Üstte Tür · Altta Numara) */
+.mt-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.05;
+  min-height: 20px;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+.mt-head small {
+  font: 700 7px var(--mono, monospace);
+  color: rgba(235, 245, 255, 0.78);
+  white-space: nowrap;
+}
+.mt-head b {
+  font: 800 9.5px var(--mono, monospace);
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+/* 3) Standart Boy İnce Sinyal Çubuğu + İnce GR + Beyaz Fader Çentiği */
+.mt-meter-box {
+  position: relative;
+  flex: 0 0 112px;
+  height: 112px;
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+  padding: 2px 0;
+}
+.mt-track {
+  position: relative;
+  width: 7px;
+  flex: 0 0 7px;
+  background: #051109;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.mt-fill {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, #16db65 0%, #2ef277 62%, #ffd026 80%, #ff9f1c 90%, #ff3b47 97%);
+  transform-origin: bottom center;
+  transform: scaleY(0.01);
+  will-change: transform;
+}
+.mt-pk {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  bottom: 0;
+  background: #ffffff;
+  opacity: 0;
+  pointer-events: none;
+}
+.mt-fdr-mark {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  bottom: 75%;
+  background: #ffffff;
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.95);
+  pointer-events: none;
+  z-index: 2;
+}
+.mt-gr-track {
+  position: relative;
+  width: 2.5px;
+  flex: 0 0 2.5px;
+  background: rgba(10, 6, 4, 0.8);
+  border-radius: 1.5px;
+  overflow: hidden;
+}
+.mt-gr-fill {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, #ff3b47 0%, #ff9f1c 100%);
+  transform-origin: top center;
+  transform: scaleY(0);
+  will-change: transform;
+}
+
+/* 4) Kompakt G / C Aktivite Noktaları */
+.mt-dyn {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5px;
+  flex: 0 0 auto;
+}
+.mt-dled {
+  height: 11px;
+  line-height: 11px;
+  text-align: center;
+  border-radius: 2px;
+  font: 800 7px var(--mono, monospace);
+  background: rgba(7, 12, 18, 0.65);
+  color: #465b70;
+}
+.mt-dled.g.on  { background: rgba(46, 230, 115, 0.28); color: #82ffa9; }
+.mt-dled.g.act { background: #ff4757; color: #fff; }
+.mt-dled.c.on  { background: rgba(30, 200, 255, 0.28); color: #96f2ff; }
+.mt-dled.c.act { background: #ff9f1c; color: #160c00; }
+
+/* 5) Alt Kullanıcı Etiketi + En Altta PAFL / SOLO */
+.mt-tag {
+  font: 600 8px var(--sans, sans-serif);
+  color: #eef6ff;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-height: 12px;
+  line-height: 12px;
+  flex: 0 0 auto;
+}
+.mt-tag.empty { color: transparent; }
+
+.mt-flg.p {
+  height: 13px;
+  line-height: 13px;
+  text-align: center;
+  border-radius: 2px;
+  font: 700 7px var(--mono, monospace);
+  background: rgba(8, 12, 18, 0.78);
+  color: #8aa0b5;
+  flex: 0 0 auto;
+}
+.mt-flg.p.on { background: #f2c200; color: #081018; }
+
+/* 8'li Banka Alt Çizgi Göstergesi */
+.mt-bank-bars {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+  padding: 0 2px;
+}
+.mt-bank-seg {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font: 700 8px var(--mono, monospace);
+  color: #b7cde2;
+}
+.mt-bank-seg::before,
+.mt-bank-seg::after {
+  content: '';
+  flex: 1 1 0;
+  height: 1.5px;
+  background: rgba(220, 236, 255, 0.35);
+  border-radius: 1px;
+}
+
+/* UTILITY & QUICK SNAPSHOT / MG YÜZER PANELİ */
+.util-drawer {
+  position: fixed;
+  top: 56px;
+  right: 12px;
+  width: min(560px, 95vw);
+  max-height: calc(100vh - 70px);
+  z-index: 9300;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px;
+  background: linear-gradient(180deg, rgba(16, 28, 42, 0.98), rgba(9, 16, 25, 0.98));
+  border: 1px solid rgba(30, 200, 255, 0.48);
+  border-radius: 12px;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.78);
+  color: #e7f3ff;
+  overflow-y: auto;
+}
+.util-drawer.hidden { display: none !important; }
+
+.util-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.util-hdr b { font: 700 12.5px var(--mono, monospace); color: #8ee8ff; letter-spacing: 0.4px; }
+.util-x {
+  width: 30px; height: 30px; border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16); background: #132234; color: #fff; cursor: pointer;
+}
+
+.util-quick-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 7px;
+  background: rgba(5, 10, 17, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  align-items: center;
+}
+.util-snap-pill {
+  flex: 1 1 130px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: #0b1624;
+  border: 1px solid rgba(30, 200, 255, 0.25);
+  font: 700 10.5px var(--mono, monospace);
+  color: #cce6ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.util-qbtn {
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #101e2e;
+  color: #c5dcf2;
+  font: 700 10.5px var(--mono, monospace);
+  cursor: pointer;
+}
+.util-qbtn.cy { border-color: rgba(30, 200, 255, 0.55); color: #8ee8ff; }
+.util-qbtn.gr { border-color: rgba(46, 230, 115, 0.55); color: #8ff5b5; }
+.util-qbtn.am { border-color: rgba(255, 159, 28, 0.55); color: #ffd485; }
+.util-qbtn.mg-on { background: rgba(255, 59, 71, 0.3); border-color: #ff3b47; color: #fff; }
+
+.util-tabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+.util-tabs button {
+  height: 32px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: #0d1724;
+  color: #9bb4cd;
+  font: 700 10.5px var(--mono, monospace);
+  cursor: pointer;
+}
+.util-tabs button.on {
+  background: rgba(30, 200, 255, 0.22);
+  border-color: #1ec8ff;
+  color: #ffffff;
+}
+
+.util-fader-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 7px;
+}
+.util-fcard {
+  background: #08101a;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 7px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.util-fcard-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.util-fcard-top b { font: 700 10.5px var(--mono, monospace); color: #dff0ff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.util-fcard-top span { font: 700 10px var(--mono, monospace); color: #7ee6ff; }
+.util-fcard input[type="range"] { width: 100%; accent-color: #1ec8ff; touch-action: none; }
+.util-fcard-btns { display: flex; gap: 4px; }
+.util-fcard-btns button {
+  flex: 1;
+  height: 26px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #122030;
+  color: #bdd3e8;
+  font: 700 9.5px var(--mono, monospace);
+  cursor: pointer;
+}
+.util-fcard-btns button.muted { background: rgba(255, 59, 71, 0.3); border-color: #ff3b47; color: #fff; }
+.util-fcard-btns button.sof { border-color: rgba(30, 200, 255, 0.5); color: #8ee8ff; }
+
+@media (max-width: 960px) {
+  .mt-g-in, .mt-g-usb, .mt-g-p16, .mt-g-bus, .mt-g-main, .mt-g-fx { grid-column: span 12; }
+  .util-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

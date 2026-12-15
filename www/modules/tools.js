@@ -434,6 +434,8 @@
             <div class="tl-ctitle">📊 CANLI RTA SPEKTRUM &amp; FEEDBACK AVCISI (${tm.rtaSrc})</div>
             <div class="tl-rta-tools">
               <span class="tl-peak-pill" id="tlRtaPeakPill">PEAK: ${fmtHz(rta.lastPeakHz)} (${rta.lastPeakDb.toFixed(1)} dB)</span>
+              <button type="button" class="tl-mini-btn ${NG.RtaEngine && NG.RtaEngine.cfg.mode === "spec" ? "on-am" : "on"}" data-tlact="rta-viewmode">${NG.RtaEngine && NG.RtaEngine.cfg.mode === "spec" ? "SPECTRO" : "100-BAR"}</button>
+              <button type="button" class="tl-mini-btn" data-tlact="rta-cfg">⚙ RTA</button>
               <button type="button" class="tl-mini-btn ${rta.speed === "FAST" ? "on" : ""}" data-tlact="rta-speed" data-val="FAST">FAST</button>
               <button type="button" class="tl-mini-btn ${rta.speed === "AVG" ? "on" : ""}" data-tlact="rta-speed" data-val="AVG">AVG</button>
               <button type="button" class="tl-mini-btn ${rta.peakHold ? "on" : ""}" data-tlact="rta-pkhold">PEAK HOLD</button>
@@ -924,6 +926,15 @@
 
     switch (act) {
       /* RTA & AFS */
+      case "rta-viewmode":
+        if (NG.RtaEngine) {
+          NG.RtaEngine.cfg.mode = NG.RtaEngine.cfg.mode === "spec" ? "bar" : "spec";
+          try { localStorage.setItem("ngmix_rta_cfg_v1", JSON.stringify(NG.RtaEngine.cfg)); } catch (_) {}
+        }
+        break;
+      case "rta-cfg":
+        if (NG.RtaEngine && NG.RtaEngine.openSettings) NG.RtaEngine.openSettings();
+        return;
       case "rta-speed": rta.speed = val; break;
       case "rta-pkhold": rta.peakHold = !rta.peakHold; break;
       case "rta-freeze": rta.freeze = !rta.freeze; break;
@@ -934,6 +945,10 @@
       case "fb-target":
         fb.target = val;
         pushAfsToConsole();
+        if (NG.MixerBridge && typeof NG.MixerBridge.setRtaSource === "function") {
+          const isBus = String(val || "").startsWith("bus:");
+          NG.MixerBridge.setRtaSource(isBus ? "bus" : "main", isBus ? (+val.split(":")[1] || 0) : 0);
+        }
         break;
       case "fb-sel":
         fb.selectedSlot = Number(id);
@@ -1258,6 +1273,7 @@
       cancelAnimationFrame(animRaf);
       animRaf = 0;
     }
+    if (NG.MetersUtility && NG.MetersUtility.stopMetersLoop) NG.MetersUtility.stopMetersLoop();
   }
   NG.stopToolsAnim = stopToolsAnimLoop;
 
@@ -1308,6 +1324,15 @@
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
     }
 
+    if (NG.RtaEngine && NG.RtaEngine.cfg.mode === "spec") {
+      const spRes = NG.RtaEngine.draw("toolsRta", ctx, W, H, performance.now(), { freeze: rta.freeze, alpha: 0.94 });
+      rta.lastPeakHz = spRes.peakHz;
+      rta.lastPeakDb = spRes.peakDb;
+      const pkEl = $("tlRtaPeakPill");
+      if (pkEl) pkEl.textContent = `SPEC · PEAK: ${fmtHz(spRes.peakHz)} (${spRes.peakDb.toFixed(1)} dB)`;
+      return;
+    }
+
     const br = NG.MixerBridge;
     const lm = (br && br.mode === "udp" && br.connected && br.meters && br.meters.live) ? br.meters : null;
     const smooth = rta.speed === "AVG" ? 0.14 : 0.42;
@@ -1324,7 +1349,7 @@
           for (let ri = rStart; ri < rEnd; ri++) {
             if (lm.rta[ri] > binDb) binDb = lm.rta[ri];
           }
-          tgt = binDb <= -88 ? 0 : clamp((binDb + 66) / 60, 0.015, 1.0);
+          tgt = binDb <= -89 ? 0 : clamp((binDb + 82) / 58, 0.02, 1.0);
         } else {
           // Gerçekçi sahne spektrumu (yana kaymayan, yerinde dikey sıçrayan müzik + hafif 2.0 kHz feedback tepe)
           const logF = Math.log10(f);

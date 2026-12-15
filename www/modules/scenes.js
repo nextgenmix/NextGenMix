@@ -642,9 +642,9 @@ function buildCueListHtml(st) {
         </div>
 
         <div class="cue-go-cluster">
-          <button type="button" class="cue-btn-prev" id="cuePrevGo" title="Önceki Cue">◀ PREV</button>
-          <button type="button" class="cue-btn-go" id="cueGoNext">▶ GO NEXT</button>
-          <button type="button" class="cue-btn-undo" id="cueUndoBtn" ${st.undoSnap ? '' : 'disabled'} title="Son GO işlemini geri al">↩ UNDO</button>
+          <button type="button" class="cue-btn-prev" id="cuePrevGo" title="Önceki Cue">◀ ÖNCEKİ</button>
+          <button type="button" class="cue-btn-go" id="cueGoNext">▶ SIRADAKİNİ YÜKLE</button>
+          <button type="button" class="cue-btn-undo" id="cueUndoBtn" ${st.undoSnap ? '' : 'disabled'} title="Son yükleme işlemini geri al">↩ GERİ AL</button>
         </div>
 
         <div class="cue-clock-box">
@@ -735,10 +735,10 @@ function buildCueListHtml(st) {
               </div>
             </div>
 
-            <div class="sc-go-row">
-              <button type="button" class="sc-go-btn" id="cueFireSel">▶ BU CUE'YU ŞİMDİ YÜKLE</button>
-              <button type="button" class="sc-cbtn cyan" id="cueSetNext" style="height:40px">▸ NEXT YAP</button>
-              <button type="button" class="sc-cbtn red" id="cueDelBtn" style="height:40px">🗑</button>
+            <div class="sc-go-row sc-go-row3">
+              <button type="button" class="sc-go-btn" id="cueFireSel">▶ ŞİMDİ YÜKLE</button>
+              <button type="button" class="sc-cbtn cyan" id="cueSetNext">▸ SIRADAKİ</button>
+              <button type="button" class="sc-cbtn red" id="cueDelBtn">🗑 SİL</button>
             </div>
 
             <textarea class="sc-note-area" id="cueNoteIn" placeholder="Sahne yönetmeni notu / ışık-video işareti...">${esc(selCue.note || '')}</textarea>
@@ -803,12 +803,12 @@ function buildScenesMainHtml(st) {
       </div>
 
       <div class="sc-go-row">
-        <button type="button" class="sc-go-btn" id="scGoBtn">▶ GO (SAHNEYİ YÜKLE)</button>
-        <button type="button" class="sc-undo-btn" id="scUndoBtn" ${st.undoSnap ? '' : 'disabled'}>↩ UNDO GO</button>
+        <button type="button" class="sc-go-btn" id="scGoBtn">▶ SAHNEYİ YÜKLE</button>
+        <button type="button" class="sc-undo-btn" id="scUndoBtn" ${st.undoSnap ? '' : 'disabled'}>↩ GERİ AL</button>
       </div>
 
       <div class="sc-crud-row">
-        <button type="button" class="sc-cbtn" id="scStoreBtn">💾 STORE</button>
+        <button type="button" class="sc-cbtn" id="scStoreBtn">💾 KAYDET</button>
         <button type="button" class="sc-cbtn" id="scCopyBtn">📋 KOPYALA</button>
         <button type="button" class="sc-cbtn cyan" id="scAddToCue">🎭 + CUE</button>
         <button type="button" class="sc-cbtn" id="scLockBtn">${curSc.locked ? '🔓 AÇ' : '🔒 KİLİT'}</button>
@@ -1039,7 +1039,7 @@ function buildPresetsHtml(st) {
               <div class="sc-go-row">
                 <button type="button" class="sc-go-btn" id="fxApplyBtn">▶ ${fxSlot.code} SLOTUNA UYGULA</button>
                 <button type="button" class="sc-new-btn" id="fxSaveNew">+ ${fxSlot.code} KAYDET</button>
-                <button type="button" class="sc-cbtn red" id="fxDelBtn" style="height:40px" title="Seçili FX presetini sil">🗑</button>
+                <button type="button" class="sc-cbtn red" id="fxDelBtn" style="height:40px;min-width:64px" title="Seçili FX presetini sil">🗑 SİL</button>
               </div>
             ` : `
               <div class="sc-ulib-right-empty">
@@ -1186,7 +1186,7 @@ function buildPresetsHtml(st) {
             <div class="sc-go-row">
               <button type="button" class="sc-go-btn" id="cpApplyBtn">▶ ${chCode(tgtIdx)} KANALINA UYGULA</button>
               <button type="button" class="sc-new-btn" id="cpSaveNew">+ ${chCode(tgtIdx)} KAYDET</button>
-              <button type="button" class="sc-cbtn red" id="cpDelBtn" style="height:40px" title="Seçili preseti sil">🗑</button>
+              <button type="button" class="sc-cbtn red" id="cpDelBtn" style="height:40px;min-width:64px" title="Seçili preseti sil">🗑 SİL</button>
             </div>
           ` : `
             <div class="sc-ulib-right-empty">

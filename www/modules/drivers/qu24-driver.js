@@ -139,23 +139,141 @@ function outToNativeId(kind, idx0) {
 function nativeIdToBusIdx(id) {
   return QU_NATIVE_BUS_IDS.indexOf(id);
 }
+function nativeIdToStripObj(id, S) {
+  if (!S) return null;
+  const chI = nativeIdToChIdx(id);
+  if (chI >= 0 && S.ch && S.ch[chI]) return { kind: 'ch', idx: chI, label: chI < 24 ? `CH${chI + 1}` : `ST${chI - 23}`, obj: S.ch[chI] };
+  if (id === QU_NATIVE_LR_ID && S.mainLr) return { kind: 'main', idx: 0, label: 'LR', obj: S.mainLr };
+  const bi = nativeIdToBusIdx(id);
+  if (bi >= 0 && S.buses && S.buses[bi]) return { kind: 'bus', idx: bi, label: QU_BUS_NAMES[bi], obj: S.buses[bi] };
+  if (id >= 0x23 && id <= 0x26 && S.fxReturns && S.fxReturns[id - 0x23]) {
+    const fi = id - 0x23;
+    return { kind: 'fxret', idx: fi, label: `FX${fi + 1}RET`, obj: S.fxReturns[fi] };
+  }
+  return null;
+}
 function buildQuF7(b1, b2, b3, b4, ch, sub, u16) {
   const v = u16 & 0xFFFF;
   return new Uint8Array([0xF7, b1 & 0xFF, b2 & 0xFF, b3 & 0xFF, b4 & 0xFF, ch & 0xFF, sub & 0xFF, v & 0xFF, (v >> 8) & 0xFF]);
 }
+// Gerçek Qu-24 v1.95 200-örnekli fader kalibrasyonu: 0 dB = 0x8000 (32768), 256 adım/dB (-69 dB = 15104, +10 dB = 35328, -∞ = 0)
 function dbToQu16(db) {
   if (db <= -90) return 0x0000;
-  return clamp(Math.round(0x8000 + clamp(db, -60, 10) * 256), 0x1D00, 0x8A00);
+  return clamp(Math.round(0x8000 + clamp(db, -70, 10) * 256), 0x1D00, 0x8A00);
 }
 function qu16ToDb(raw) {
-  if (raw <= 0x0100) return -100;
-  return clamp(+((raw - 0x8000) / 256).toFixed(1), -60, 10);
+  if (raw <= 0x1201) return -100;
+  return clamp(+((raw - 0x8000) / 256).toFixed(1), -70, 10);
 }
 function geqDbToQu16(db) {
   return clamp(Math.round(0x8000 + clamp(db, -12, 12) * 256), 0x7400, 0x8C00);
 }
 function qu16ToGeqDb(raw) {
   return clamp(+((raw - 0x8000) / 256).toFixed(1), -12, 12);
+}
+// Qu-24 v1.95 16-bit logaritmik frekans (20 Hz = 0x29CB, 20 kHz = 0xDCDE) ve dB/süre çözücüleri
+function qu16ToFreqHz(raw, minHz = 20, maxHz = 20000) {
+  const norm = clamp((raw - 0x29CB) / (0xDCDE - 0x29CB), 0, 1);
+  return Math.round(clamp(20 * Math.pow(1000, norm), minHz, maxHz));
+}
+function qu16ToPeqDb(raw) {
+  return clamp(+((raw - 0x8000) / 256).toFixed(1), -15, 15);
+}
+function qu16ToSignedDb(raw, minDb, maxDb) {
+  return clamp(+((raw - 0x8000) / 256).toFixed(1), minDb, maxDb);
+}
+function qu16ToDepthDb(raw) {
+  return clamp(Math.round((0x8000 - raw) / 256), 0, 60);
+}
+function qu16ToTimeMs(raw, minMs, maxMs, loU16 = 0x2000, hiU16 = 0x8800) {
+  const norm = clamp((raw - loU16) / (hiU16 - loU16), 0, 1);
+  return Math.round(clamp(minMs * Math.pow(maxMs / Math.max(0.01, minMs), norm), minMs, maxMs));
+}
+function qu16WidthToQ(raw) {
+  // Qu-24 v1.95 PEQ Width (1..25 adım: 1.5 Oct .. 1/9 Oct) -> Q (0.4 .. 10.0)
+  const step = clamp(raw & 0xFF, 1, 25);
+  return +(0.4 * Math.pow(10 / 0.4, (step - 1) / 24)).toFixed(2);
+}
+
+// Canlı Qu-24 v1.95 6-Motor Byte-Diff kalibrasyon tablosu (F7 1B 1A 06 <slot> <paramId> <u16>)
+const QU_FX_PARAM_RANGES = {
+  smr: {
+    0: [19485, 30615], 1: [41314, 56622], 2: [32768, 35488], 3: [29790, 41705],
+    4: [41314, 56622], 5: [32784, 32928], 6: [32768, 33088], 7: [32784, 32928],
+    8: [32799, 33088], 9: [32768, 33088], 10: [33088, 35473], 11: [22528, 32768],
+    12: [33088, 35488], 13: [22528, 32768], 14: [32768, 33088], 15: [32768, 33088],
+    16: [32784, 33073], 17: [32788, 33088], 18: [32608, 32848], 19: [11927, 36707],
+    20: [32608, 32848], 21: [32098, 54709], 22: [22528, 32768], 23: [22528, 32768]
+  },
+  gated: {
+    0: [32768, 35488], 1: [32768, 32800], 2: [32768, 38256], 3: [32768, 40752],
+    4: [32768, 40752], 6: [32768, 32928], 7: [10666, 48617], 8: [30615, 56622]
+  },
+  delay: {
+    0: [10699, 50530], 1: [30615, 56622], 2: [36707, 56622], 3: [32784, 32928],
+    4: [32768, 32784], 5: [22038, 36543], 6: [32768, 32784], 7: [22038, 36543],
+    8: [32784, 33088], 9: [32784, 33088]
+  },
+  adt: {
+    3: [32784, 33088], 4: [32768, 32784], 5: [32784, 33088], 6: [32768, 32784],
+    7: [32784, 33088], 8: [32768, 37888]
+  },
+  mod: {
+    0: [32768, 32832], 1: [32768, 32784], 2: [32784, 33088], 3: [32784, 33088],
+    4: [32768, 32784], 5: [32784, 33088], 11: [32784, 32816]
+  }
+};
+// UI fx.js 1-tabanlı knob indeksini Qu-24 gerçek paramId'sine haritala
+const QU_FX_UI_TO_PARAM = {
+  smr:   { 1: 2, 2: 0, 3: 3, 4: 1, 5: 19, 6: 21, 7: 11, 8: 6 },
+  gated: { 1: 0, 2: 2, 3: 3, 4: 4, 5: 7,  6: 8,  7: 6,  8: 1 },
+  delay: { 1: 3, 2: 5, 3: 1, 4: 8, 5: 0,  6: 2,  7: 7,  8: 9 },
+  adt:   { 1: 3, 2: 8, 3: 5, 4: 7, 5: 4,  6: 6 },
+  mod:   { 1: 2, 2: 3, 3: 5, 4: 0, 5: 1,  6: 4,  7: 11 }
+};
+function getQuFxEngineKey(fxSlot) {
+  if (!fxSlot) return 'smr';
+  const eng = fxSlot.quEngine;
+  const sub = fxSlot.quSub;
+  if (eng === 1 || sub === 10 || fxSlot.kind === 'delay') return 'delay';
+  if (sub === 14 || /gate/i.test(fxSlot.quHwName || fxSlot.name || '')) return 'gated';
+  if (sub === 9 || /adt/i.test(fxSlot.quHwName || fxSlot.name || '')) return 'adt';
+  if (sub === 7 || sub === 8 || sub === 11 || sub === 12 || fxSlot.kind === 'mod') return 'mod';
+  return 'smr';
+}
+function applyQuFxParamToUi(fxSlot, paramId, u16) {
+  if (!fxSlot) return;
+  if (!Array.isArray(fxSlot.quParams)) fxSlot.quParams = new Array(24).fill(0);
+  if (paramId >= 0 && paramId < 24) fxSlot.quParams[paramId] = u16;
+  const engKey = getQuFxEngineKey(fxSlot);
+  const ranges = QU_FX_PARAM_RANGES[engKey] || QU_FX_PARAM_RANGES.smr;
+  const rng = ranges[paramId];
+  if (!rng || rng[1] <= rng[0]) return;
+  const norm = clamp((u16 - rng[0]) / (rng[1] - rng[0]), 0, 1);
+  if (engKey === 'smr') {
+    if (paramId === 0) fxSlot.main = +(0.3 + norm * 9.7).toFixed(2);
+    else if (paramId === 2) fxSlot.p1 = Math.round(norm * 200);
+    else if (paramId === 1) fxSlot.p2 = Math.round(1200 + norm * 16800);
+    else if (paramId === 19) fxSlot.lc = Math.round(20 + norm * 480);
+  } else if (engKey === 'gated') {
+    if (paramId === 2) fxSlot.main = +(0.1 + norm * 2.4).toFixed(2);
+    else if (paramId === 0) fxSlot.p1 = Math.round(norm * 200);
+    else if (paramId === 8) fxSlot.p2 = Math.round(1200 + norm * 16800);
+    else if (paramId === 7) fxSlot.lc = Math.round(20 + norm * 800);
+  } else if (engKey === 'delay') {
+    if (paramId === 5) fxSlot.main = Math.round(10 + norm * 1350);
+    else if (paramId === 3) fxSlot.p1 = Math.round(norm * 95);
+    else if (paramId === 1) fxSlot.p2 = Math.round(1000 + norm * 17000);
+    else if (paramId === 0) fxSlot.lc = Math.round(20 + norm * 1000);
+  } else if (engKey === 'adt') {
+    if (paramId === 8) fxSlot.main = Math.round(norm * 100);
+    else if (paramId === 3) fxSlot.p1 = Math.round(norm * 100);
+    else if (paramId === 7) fxSlot.p3 = Math.round(norm * 100);
+  } else if (engKey === 'mod') {
+    if (paramId === 3) fxSlot.main = Math.round(norm * 100);
+    else if (paramId === 2) fxSlot.p1 = Math.round(norm * 100);
+    else if (paramId === 5) fxSlot.p3 = Math.round(norm * 100);
+  }
 }
 function readAscii(u8, start, maxLen) {
   let s = '';
@@ -188,58 +306,203 @@ function midiIdToBusIdx(id) {
   return QU_CH.buses.indexOf(id);
 }
 
-// Allen & Heath Qu-24 Tam iLive RackExtra FX Fabrika (ROM) Kütüphanesi (36 Preset · 7 Ana Motor)
+// Allen & Heath Qu-24 Tam iLive RackExtra FX Fabrika (ROM) Kütüphanesi (88 Preset · 5 Gerçek Qu-24 Motoru)
 const QU24_FX_CATALOG = [
-  // ---- 1) SMR LIVE · EMT PLATE (3) ----
-  { id: 0,  cat: 'REVERB', name: 'SMR LIVE · EMT 250',      sub: 'EMT MODEL · VINTAGE',    color: '#a865ff', kind: 'reverb', defMode: 'SEND',   preset: 'EMT 250',         main: 2.2, p1: 24,  p2: 6400, p3: 85, damp: 48, lc: 150, width: 100 },
-  { id: 1,  cat: 'REVERB', name: 'SMR LIVE · EMT VOCAL',    sub: 'EMT MODEL · VOCAL PLATE',color: '#b478ff', kind: 'reverb', defMode: 'SEND',   preset: 'EMT Vocal Plate', main: 1.9, p1: 20,  p2: 8200, p3: 88, damp: 34, lc: 160, width: 100 },
-  { id: 2,  cat: 'REVERB', name: 'SMR LIVE · EMT BRIGHT',   sub: 'EMT MODEL · BRIGHT',     color: '#c08dff', kind: 'reverb', defMode: 'SEND',   preset: 'EMT Bright',      main: 2.0, p1: 18,  p2: 10500,p3: 86, damp: 22, lc: 180, width: 100 },
+  // ---- 1) SMR REVERB · EMT & PLATE MODELS (16) ----
+  { id: 0, cat: 'REVERB', quEngine: 2, quSub: 2, name: 'SMR · EMT 250',            sub: 'EMT PLATE · VINTAGE',     color: '#a865ff', kind: 'reverb', defMode: 'SEND',   preset: 'EMT 250',          main: 2.2, p1: 24, p2: 6400, p3: 85, damp: 48, lc: 150, width: 100 },
+  { id: 1, cat: 'REVERB', quEngine: 2, quSub: 2, name: 'SMR · EMT Vocal Plate',    sub: 'EMT PLATE · VOCAL',       color: '#b478ff', kind: 'reverb', defMode: 'SEND',   preset: 'EMT Vocal Plate',  main: 1.9, p1: 20, p2: 8200, p3: 88, damp: 34, lc: 160, width: 100 },
+  { id: 2, cat: 'REVERB', quEngine: 2, quSub: 2, name: 'SMR · EMT Bright',         sub: 'EMT PLATE · BRIGHT',      color: '#c08dff', kind: 'reverb', defMode: 'SEND',   preset: 'EMT Bright',       main: 2.0, p1: 18, p2: 10500,p3: 86, damp: 22, lc: 180, width: 100 },
+  { id: 3, cat: 'REVERB', quEngine: 2, quSub: 2, name: 'SMR · Plate Gold Dly\'d',  sub: 'CLASSIC PLATE · DELAYED', color: '#9c5cff', kind: 'reverb', defMode: 'SEND',   preset: 'Plate Gold Dly\'d',main: 2.3, p1: 35, p2: 7800, p3: 88, damp: 36, lc: 150, width: 100 },
+  { id: 4, cat: 'REVERB', quEngine: 2, quSub: 2, name: 'SMR · Plate Bright',       sub: 'CLASSIC PLATE · AIR',     color: '#a86bff', kind: 'reverb', defMode: 'SEND',   preset: 'Plate Bright',     main: 2.1, p1: 18, p2: 10800,p3: 88, damp: 24, lc: 170, width: 100 },
+  { id: 5, cat: 'REVERB', quEngine: 2, quSub: 2, name: 'SMR · Plate Warm',         sub: 'CLASSIC PLATE · WARM',    color: '#8f4fe8', kind: 'reverb', defMode: 'SEND',   preset: 'Plate Warm',       main: 2.0, p1: 22, p2: 5600, p3: 86, damp: 54, lc: 120, width: 100 },
+  { id: 6, cat: 'REVERB', quEngine: 2, quSub: 2, name: 'SMR · Plate Dark',         sub: 'CLASSIC PLATE · SMOOTH',  color: '#8242db', kind: 'reverb', defMode: 'SEND',   preset: 'Plate Dark',       main: 2.2, p1: 24, p2: 4600, p3: 84, damp: 62, lc: 110, width: 95 },
+  { id: 7, cat: 'REVERB', quEngine: 2, quSub: 2, name: 'SMR · Plate Vox',          sub: 'CLASSIC PLATE · LEAD VOX',color: '#b070ff', kind: 'reverb', defMode: 'SEND',   preset: 'Plate Vox',        main: 1.8, p1: 26, p2: 8600, p3: 90, damp: 32, lc: 180, width: 100 },
+  { id: 8, cat: 'REVERB', quEngine: 2, quSub: 2, name: 'SMR · Plate Snare',        sub: 'CLASSIC PLATE · DRUMS',   color: '#9e58f5', kind: 'reverb', defMode: 'SEND',   preset: 'Plate Snare',      main: 1.4, p1: 12, p2: 9200, p3: 85, damp: 28, lc: 160, width: 100 },
+  { id: 9, cat: 'REVERB', quEngine: 2, quSub: 2, name: 'SMR · Plate Percussion',   sub: 'CLASSIC PLATE · PERC',    color: '#8e4ae6', kind: 'reverb', defMode: 'SEND',   preset: 'Plate Perc',       main: 1.5, p1: 14, p2: 9600, p3: 84, damp: 26, lc: 170, width: 100 },
+  { id: 10, cat: 'REVERB', quEngine: 2, quSub: 2, name: 'SMR · Plate Long',         sub: 'CLASSIC PLATE · BALLAD',  color: '#7c3dd4', kind: 'reverb', defMode: 'SEND',   preset: 'Plate Long',       main: 3.4, p1: 32, p2: 7200, p3: 90, damp: 40, lc: 140, width: 100 },
+  { id: 11, cat: 'REVERB', quEngine: 2, quSub: 2, name: 'SMR · Plate Short',        sub: 'CLASSIC PLATE · TIGHT',   color: '#a364f0', kind: 'reverb', defMode: 'SEND',   preset: 'Plate Short',      main: 1.0, p1: 10, p2: 8800, p3: 82, damp: 30, lc: 150, width: 95 },
+  { id: 12, cat: 'REVERB', quEngine: 2, quSub: 2, name: 'SMR · Large Plate',        sub: 'CLASSIC · VOCAL & SAZ',   color: '#3498db', kind: 'reverb', defMode: 'SEND',   preset: 'Large Plate',      main: 2.1, p1: 22, p2: 8600, p3: 88, damp: 32, lc: 150, width: 100 },
+  { id: 13, cat: 'REVERB', quEngine: 2, quSub: 2, name: 'SMR · Gold Foil Plate',    sub: 'CLASSIC · VINTAGE GOLD',  color: '#5dade2', kind: 'reverb', defMode: 'SEND',   preset: 'Gold Foil',        main: 2.4, p1: 28, p2: 7600, p3: 88, damp: 38, lc: 140, width: 100 },
+  { id: 14, cat: 'REVERB', quEngine: 2, quSub: 2, name: 'SMR · Steel Plate',        sub: 'CLASSIC · CRISP METAL',   color: '#2e86c1', kind: 'reverb', defMode: 'SEND',   preset: 'Steel Plate',      main: 1.7, p1: 15, p2: 11200,p3: 86, damp: 20, lc: 180, width: 100 },
+  { id: 15, cat: 'REVERB', quEngine: 2, quSub: 2, name: 'SMR · Rich Plate',         sub: 'CLASSIC · STRINGS/PIANO', color: '#48a9e6', kind: 'reverb', defMode: 'SEND',   preset: 'Rich Plate',       main: 2.6, p1: 30, p2: 8000, p3: 90, damp: 36, lc: 120, width: 100 },
 
-  // ---- 2) SMR LIVE · HALL (5) ----
-  { id: 3,  cat: 'REVERB', name: 'SMR LIVE · HALL 480',     sub: 'HALL MODEL · FLAGSHIP',  color: '#c97aff', kind: 'reverb', defMode: 'SEND',   preset: 'Hall 480',        main: 2.8, p1: 32,  p2: 7200, p3: 90, damp: 42, lc: 130, width: 100 },
-  { id: 4,  cat: 'REVERB', name: 'SMR LIVE · HALL 481 LIVE',sub: 'HALL MODEL · LIVE STAGE',color: '#bc6bff', kind: 'reverb', defMode: 'SEND',   preset: 'Hall 481 Live',   main: 2.5, p1: 28,  p2: 7600, p3: 88, damp: 38, lc: 140, width: 100 },
-  { id: 5,  cat: 'REVERB', name: 'SMR LIVE · CONCERT HALL', sub: 'HALL MODEL · SYMPHONIC', color: '#9b59b6', kind: 'reverb', defMode: 'SEND',   preset: 'Concert Hall',    main: 3.1, p1: 36,  p2: 6800, p3: 90, damp: 44, lc: 120, width: 100 },
-  { id: 6,  cat: 'REVERB', name: 'SMR LIVE · WARM HALL',    sub: 'HALL MODEL · DARK WARM', color: '#8e44ad', kind: 'reverb', defMode: 'SEND',   preset: 'Warm Hall',       main: 2.4, p1: 26,  p2: 5200, p3: 86, damp: 58, lc: 110, width: 95 },
-  { id: 7,  cat: 'REVERB', name: 'SMR LIVE · ARENA / CATH', sub: 'HALL MODEL · HUGE SPACE',color: '#7d3c98', kind: 'reverb', defMode: 'SEND',   preset: 'Arena Cathedral', main: 4.2, p1: 48,  p2: 5800, p3: 94, damp: 52, lc: 130, width: 100 },
+  // ---- 2) SMR REVERB · HALL, ARENA & CATHEDRAL (16) ----
+  { id: 16, cat: 'REVERB', quEngine: 2, quSub: 3, name: 'SMR · Hall 480',           sub: 'HALL MODEL · FLAGSHIP',   color: '#c97aff', kind: 'reverb', defMode: 'SEND',   preset: 'Hall 480',         main: 2.8, p1: 32, p2: 7200, p3: 90, damp: 42, lc: 130, width: 100 },
+  { id: 17, cat: 'REVERB', quEngine: 2, quSub: 3, name: 'SMR · Hall 481 Live',      sub: 'HALL MODEL · LIVE STAGE', color: '#bc6bff', kind: 'reverb', defMode: 'SEND',   preset: 'Hall 481 Live',    main: 2.5, p1: 28, p2: 7600, p3: 88, damp: 38, lc: 140, width: 100 },
+  { id: 18, cat: 'REVERB', quEngine: 2, quSub: 3, name: 'SMR · Concert Hall',       sub: 'HALL MODEL · SYMPHONIC',  color: '#9b59b6', kind: 'reverb', defMode: 'SEND',   preset: 'Concert Hall',     main: 3.1, p1: 36, p2: 6800, p3: 90, damp: 44, lc: 120, width: 100 },
+  { id: 19, cat: 'REVERB', quEngine: 2, quSub: 3, name: 'SMR · Warm Hall',          sub: 'HALL MODEL · DARK WARM',  color: '#8e44ad', kind: 'reverb', defMode: 'SEND',   preset: 'Warm Hall',        main: 2.4, p1: 26, p2: 5200, p3: 86, damp: 58, lc: 110, width: 95 },
+  { id: 20, cat: 'REVERB', quEngine: 2, quSub: 3, name: 'SMR · Bright Hall',        sub: 'HALL MODEL · OPEN AIR',   color: '#b874f5', kind: 'reverb', defMode: 'SEND',   preset: 'Bright Hall',      main: 2.7, p1: 30, p2: 9800, p3: 88, damp: 26, lc: 150, width: 100 },
+  { id: 21, cat: 'REVERB', quEngine: 2, quSub: 3, name: 'SMR · Large Hall',         sub: 'HALL MODEL · GRAND',      color: '#a45de6', kind: 'reverb', defMode: 'SEND',   preset: 'Large Hall',       main: 3.5, p1: 40, p2: 6400, p3: 92, damp: 46, lc: 120, width: 100 },
+  { id: 22, cat: 'REVERB', quEngine: 2, quSub: 3, name: 'SMR · Medium Hall',        sub: 'HALL MODEL · BALANCED',   color: '#9850db', kind: 'reverb', defMode: 'SEND',   preset: 'Medium Hall',      main: 2.1, p1: 22, p2: 7400, p3: 86, damp: 40, lc: 130, width: 100 },
+  { id: 23, cat: 'REVERB', quEngine: 2, quSub: 3, name: 'SMR · Small Hall',         sub: 'HALL MODEL · CLUB',       color: '#8c44cf', kind: 'reverb', defMode: 'SEND',   preset: 'Small Hall',       main: 1.5, p1: 16, p2: 7800, p3: 84, damp: 36, lc: 130, width: 95 },
+  { id: 24, cat: 'REVERB', quEngine: 2, quSub: 3, name: 'SMR · Vocal Hall',         sub: 'HALL MODEL · LEAD VOX',   color: '#c280ff', kind: 'reverb', defMode: 'SEND',   preset: 'Vocal Hall',       main: 2.3, p1: 34, p2: 8400, p3: 88, damp: 34, lc: 170, width: 100 },
+  { id: 25, cat: 'REVERB', quEngine: 2, quSub: 3, name: 'SMR · Opera Hall',         sub: 'HALL MODEL · CLASSICAL',  color: '#ab68eb', kind: 'reverb', defMode: 'SEND',   preset: 'Opera Hall',       main: 2.9, p1: 38, p2: 6600, p3: 90, damp: 45, lc: 110, width: 100 },
+  { id: 26, cat: 'REVERB', quEngine: 2, quSub: 3, name: 'SMR · Arena 1',            sub: 'HALL MODEL · STADIUM',    color: '#7d3c98', kind: 'reverb', defMode: 'SEND',   preset: 'Arena 1',          main: 3.8, p1: 44, p2: 6000, p3: 92, damp: 50, lc: 130, width: 100 },
+  { id: 27, cat: 'REVERB', quEngine: 2, quSub: 3, name: 'SMR · Arena 2',            sub: 'HALL MODEL · HUGE SPACE', color: '#70328a', kind: 'reverb', defMode: 'SEND',   preset: 'Arena 2',          main: 4.2, p1: 48, p2: 5800, p3: 94, damp: 52, lc: 130, width: 100 },
+  { id: 28, cat: 'REVERB', quEngine: 2, quSub: 3, name: 'SMR · Cathedral',          sub: 'HALL MODEL · LONG TAIL',  color: '#642a7d', kind: 'reverb', defMode: 'SEND',   preset: 'Cathedral',        main: 5.2, p1: 54, p2: 5200, p3: 95, damp: 56, lc: 140, width: 100 },
+  { id: 29, cat: 'REVERB', quEngine: 2, quSub: 3, name: 'SMR · Church',             sub: 'HALL MODEL · STONE',      color: '#6d3087', kind: 'reverb', defMode: 'SEND',   preset: 'Church',           main: 4.5, p1: 46, p2: 5600, p3: 92, damp: 54, lc: 130, width: 100 },
+  { id: 30, cat: 'REVERB', quEngine: 2, quSub: 3, name: 'SMR · Taj Mahal',          sub: 'HALL MODEL · EPIC',       color: '#5b2473', kind: 'reverb', defMode: 'SEND',   preset: 'Taj Mahal',        main: 6.4, p1: 60, p2: 4800, p3: 96, damp: 60, lc: 140, width: 100 },
+  { id: 31, cat: 'REVERB', quEngine: 2, quSub: 3, name: 'SMR · Rich Hall',          sub: 'HALL MODEL · LUSH',       color: '#9f5ee0', kind: 'reverb', defMode: 'SEND',   preset: 'Rich Hall',        main: 2.9, p1: 30, p2: 7400, p3: 90, damp: 40, lc: 120, width: 100 },
 
-  // ---- 3) SMR LIVE · CLASSIC PLATE / CHAMBER (3) ----
-  { id: 8,  cat: 'REVERB', name: 'SMR LIVE · LARGE PLATE',  sub: 'CLASSIC · VOCAL & SAZ',  color: '#3498db', kind: 'reverb', defMode: 'SEND',   preset: 'Large Plate',     main: 2.1, p1: 22,  p2: 8600, p3: 88, damp: 32, lc: 150, width: 100 },
-  { id: 9,  cat: 'REVERB', name: 'SMR LIVE · CHAMBER',      sub: 'CLASSIC · LIVE CHAMBER', color: '#2980b9', kind: 'reverb', defMode: 'SEND',   preset: 'Live Chamber',    main: 1.7, p1: 16,  p2: 7400, p3: 84, damp: 40, lc: 130, width: 95 },
-  { id: 10, cat: 'REVERB', name: 'SMR LIVE · RICH VERB',    sub: 'CLASSIC · STRINGS/PIANO',color: '#5dade2', kind: 'reverb', defMode: 'SEND',   preset: 'Rich Verb',       main: 2.6, p1: 30,  p2: 8000, p3: 90, damp: 36, lc: 120, width: 100 },
+  // ---- 3) SMR REVERB · ROOM, CHAMBER, STAGE & STUDIO (16) ----
+  { id: 32, cat: 'REVERB', quEngine: 2, quSub: 1, name: 'SMR · Wood Room',          sub: 'ROOM MODEL · NATURAL',    color: '#7c8cff', kind: 'reverb', defMode: 'SEND',   preset: 'Wood Room',        main: 1.1, p1: 12, p2: 7800, p3: 80, damp: 35, lc: 110, width: 95 },
+  { id: 33, cat: 'REVERB', quEngine: 2, quSub: 1, name: 'SMR · Drum Room',          sub: 'ROOM MODEL · PUNCHY',     color: '#6375ff', kind: 'reverb', defMode: 'SEND',   preset: 'Drum Room',        main: 0.9, p1: 10, p2: 6800, p3: 82, damp: 42, lc: 100, width: 100 },
+  { id: 34, cat: 'REVERB', quEngine: 2, quSub: 1, name: 'SMR · Small Ambience',     sub: 'ROOM MODEL · SHORT AIR',  color: '#8f9eff', kind: 'reverb', defMode: 'SEND',   preset: 'Small Ambience',   main: 0.6, p1: 8,  p2: 9200, p3: 75, damp: 28, lc: 150, width: 90 },
+  { id: 35, cat: 'REVERB', quEngine: 2, quSub: 1, name: 'SMR · Large Ambience',     sub: 'ROOM MODEL · WIDE AIR',   color: '#7484f7', kind: 'reverb', defMode: 'SEND',   preset: 'Large Ambience',   main: 0.85,p1: 14, p2: 8800, p3: 78, damp: 30, lc: 140, width: 100 },
+  { id: 36, cat: 'REVERB', quEngine: 2, quSub: 1, name: 'SMR · Live Chamber',       sub: 'CHAMBER · STUDIO',        color: '#2980b9', kind: 'reverb', defMode: 'SEND',   preset: 'Live Chamber',     main: 1.7, p1: 16, p2: 7400, p3: 84, damp: 40, lc: 130, width: 95 },
+  { id: 37, cat: 'REVERB', quEngine: 2, quSub: 1, name: 'SMR · Vocal Chamber',      sub: 'CHAMBER · WARM VOX',      color: '#3490cc', kind: 'reverb', defMode: 'SEND',   preset: 'Vocal Chamber',    main: 1.8, p1: 22, p2: 8000, p3: 86, damp: 36, lc: 160, width: 100 },
+  { id: 38, cat: 'REVERB', quEngine: 2, quSub: 1, name: 'SMR · Bright Chamber',     sub: 'CHAMBER · CRISP',         color: '#4aa3df', kind: 'reverb', defMode: 'SEND',   preset: 'Bright Chamber',   main: 1.6, p1: 18, p2: 9600, p3: 84, damp: 26, lc: 150, width: 100 },
+  { id: 39, cat: 'REVERB', quEngine: 2, quSub: 1, name: 'SMR · Jazz Club',          sub: 'ROOM MODEL · INTIMATE',   color: '#5b6ef0', kind: 'reverb', defMode: 'SEND',   preset: 'Jazz Club',        main: 1.2, p1: 14, p2: 6400, p3: 80, damp: 46, lc: 110, width: 95 },
+  { id: 40, cat: 'REVERB', quEngine: 2, quSub: 1, name: 'SMR · Studio Room',        sub: 'ROOM MODEL · TIGHT',      color: '#4e61e0', kind: 'reverb', defMode: 'SEND',   preset: 'Studio Room',      main: 0.95,p1: 10, p2: 7200, p3: 78, damp: 38, lc: 120, width: 95 },
+  { id: 41, cat: 'REVERB', quEngine: 2, quSub: 1, name: 'SMR · Live Stage',         sub: 'ROOM MODEL · STAGE',      color: '#6b7cf5', kind: 'reverb', defMode: 'SEND',   preset: 'Live Stage',       main: 1.4, p1: 18, p2: 7600, p3: 82, damp: 36, lc: 130, width: 100 },
+  { id: 42, cat: 'REVERB', quEngine: 2, quSub: 1, name: 'SMR · Tiled Room',         sub: 'ROOM MODEL · BRIGHT',     color: '#7d8eff', kind: 'reverb', defMode: 'SEND',   preset: 'Tiled Room',       main: 1.3, p1: 12, p2: 10400,p3: 84, damp: 22, lc: 140, width: 100 },
+  { id: 43, cat: 'REVERB', quEngine: 2, quSub: 1, name: 'SMR · Snare Room',         sub: 'ROOM MODEL · SNARE',      color: '#5768db', kind: 'reverb', defMode: 'SEND',   preset: 'Snare Room',       main: 0.8, p1: 8,  p2: 8200, p3: 82, damp: 32, lc: 140, width: 100 },
+  { id: 44, cat: 'REVERB', quEngine: 2, quSub: 1, name: 'SMR · Acoustic Room',      sub: 'ROOM MODEL · STRINGS',    color: '#6879eb', kind: 'reverb', defMode: 'SEND',   preset: 'Acoustic Room',    main: 1.3, p1: 15, p2: 8000, p3: 82, damp: 34, lc: 110, width: 95 },
+  { id: 45, cat: 'REVERB', quEngine: 2, quSub: 1, name: 'SMR · Brass Room',         sub: 'ROOM MODEL · HORNS',      color: '#5060d6', kind: 'reverb', defMode: 'SEND',   preset: 'Brass Room',       main: 1.2, p1: 14, p2: 7400, p3: 80, damp: 40, lc: 120, width: 100 },
+  { id: 46, cat: 'REVERB', quEngine: 2, quSub: 1, name: 'SMR · Spring Vintage',     sub: 'CLASSIC · GUITAR SPRING', color: '#4657c9', kind: 'reverb', defMode: 'SEND',   preset: 'Spring Vintage',   main: 1.6, p1: 6,  p2: 5800, p3: 84, damp: 48, lc: 180, width: 80 },
+  { id: 47, cat: 'REVERB', quEngine: 2, quSub: 1, name: 'SMR · Non-Linear Verb',    sub: 'CLASSIC · PUNCH TAIL',    color: '#7382f0', kind: 'reverb', defMode: 'SEND',   preset: 'Non-Linear',       main: 0.75,p1: 10, p2: 7600, p3: 86, damp: 30, lc: 130, width: 100 },
 
-  // ---- 4) SMR LIVE · ROOM (3) ----
-  { id: 11, cat: 'REVERB', name: 'SMR LIVE · WOOD ROOM',    sub: 'ROOM MODEL · NATURAL',   color: '#7c8cff', kind: 'reverb', defMode: 'SEND',   preset: 'Wood Room',       main: 1.1, p1: 12,  p2: 7800, p3: 80, damp: 35, lc: 110, width: 95 },
-  { id: 12, cat: 'REVERB', name: 'SMR LIVE · DRUM ROOM',    sub: 'ROOM MODEL · PUNCHY',    color: '#6375ff', kind: 'reverb', defMode: 'SEND',   preset: 'Drum Room',       main: 0.9, p1: 10,  p2: 6800, p3: 82, damp: 42, lc: 100, width: 100 },
-  { id: 13, cat: 'REVERB', name: 'SMR LIVE · AMBIENCE',     sub: 'ROOM MODEL · SHORT AIR', color: '#8f9eff', kind: 'reverb', defMode: 'SEND',   preset: 'Small Ambience',  main: 0.6, p1: 8,   p2: 9200, p3: 75, damp: 28, lc: 150, width: 90 },
+  // ---- 4) GATED VERB (8 — INSERT & SEND DESTEKLİ) ----
+  { id: 48, cat: 'REVERB', quEngine: 2, quSub: 14, name: 'GATED · 80s Snare',       sub: 'GATED · SNARE INSERT',    color: '#e066ff', kind: 'reverb', defMode: 'INSERT', preset: '80s Snare',        main: 0.7, p1: 10, p2: 7000, p3: 95, damp: 25, lc: 140, width: 100 },
+  { id: 49, cat: 'REVERB', quEngine: 2, quSub: 14, name: 'GATED · Powerbox',        sub: 'GATED · HEAVY DRUMS',     color: '#d94dff', kind: 'reverb', defMode: 'INSERT', preset: 'Powerbox',         main: 0.85,p1: 14, p2: 6200, p3: 92, damp: 30, lc: 120, width: 100 },
+  { id: 50, cat: 'REVERB', quEngine: 2, quSub: 14, name: 'GATED · Gate RevPan',     sub: 'GATED · STEREO PAN',      color: '#cc33ff', kind: 'reverb', defMode: 'SEND',   preset: 'Gate RevPan',      main: 0.95,p1: 16, p2: 7500, p3: 88, damp: 28, lc: 150, width: 120 },
+  { id: 51, cat: 'REVERB', quEngine: 2, quSub: 14, name: 'GATED · Tight Drum',      sub: 'GATED · SHORT TOM/SNARE', color: '#b829e6', kind: 'reverb', defMode: 'INSERT', preset: 'Tight Drum',       main: 0.45,p1: 6,  p2: 8000, p3: 90, damp: 20, lc: 160, width: 95 },
+  { id: 52, cat: 'REVERB', quEngine: 2, quSub: 14, name: 'GATED · Slap Gate',       sub: 'GATED · FAST CUT',        color: '#c442f0', kind: 'reverb', defMode: 'SEND',   preset: 'Slap Gate',        main: 0.55,p1: 24, p2: 6800, p3: 88, damp: 28, lc: 150, width: 100 },
+  { id: 53, cat: 'REVERB', quEngine: 2, quSub: 14, name: 'GATED · Reverse Gate',    sub: 'GATED · REVERSE SWELL',   color: '#ad24db', kind: 'reverb', defMode: 'SEND',   preset: 'Reverse Gate',     main: 1.1, p1: 18, p2: 7200, p3: 90, damp: 24, lc: 140, width: 110 },
+  { id: 54, cat: 'REVERB', quEngine: 2, quSub: 14, name: 'GATED · Big Tom Gate',    sub: 'GATED · FLOOR TOM',       color: '#9f1ecc', kind: 'reverb', defMode: 'INSERT', preset: 'Big Tom Gate',     main: 0.65,p1: 12, p2: 5400, p3: 92, damp: 34, lc: 90,  width: 100 },
+  { id: 55, cat: 'REVERB', quEngine: 2, quSub: 14, name: 'GATED · Ambient Gate',    sub: 'GATED · WIDE ROOM',       color: '#d45cff', kind: 'reverb', defMode: 'SEND',   preset: 'Ambient Gate',     main: 0.9, p1: 20, p2: 8400, p3: 86, damp: 22, lc: 130, width: 115 },
 
-  // ---- 5) GATED VERB (4 — INSERT & SEND DESTEKLİ) ----
-  { id: 14, cat: 'REVERB', name: 'GATED VERB · 80s SNARE',  sub: 'GATED · SNARE INSERT',   color: '#e066ff', kind: 'reverb', defMode: 'INSERT', preset: '80s Snare',       main: 0.7, p1: 10,  p2: 7000, p3: 95, damp: 25, lc: 140, width: 100 },
-  { id: 15, cat: 'REVERB', name: 'GATED VERB · POWERBOX',   sub: 'GATED · HEAVY DRUMS',    color: '#d94dff', kind: 'reverb', defMode: 'INSERT', preset: 'Powerbox',        main: 0.85,p1: 14,  p2: 6200, p3: 92, damp: 30, lc: 120, width: 100 },
-  { id: 16, cat: 'REVERB', name: 'GATED VERB · PANNED',     sub: 'GATED · STEREO PAN',     color: '#cc33ff', kind: 'reverb', defMode: 'SEND',   preset: 'Panned Gate',     main: 0.95,p1: 16,  p2: 7500, p3: 88, damp: 28, lc: 150, width: 120 },
-  { id: 17, cat: 'REVERB', name: 'GATED VERB · TIGHT DRUM', sub: 'GATED · SHORT TOM/SNARE',color: '#b829e6', kind: 'reverb', defMode: 'INSERT', preset: 'Tight Drum',      main: 0.45,p1: 6,   p2: 8000, p3: 90, damp: 20, lc: 160, width: 95 },
+  // ---- 5) STEREO TAP DELAY (13 — GLOBAL TAP TEMPO DESTEKLİ) ----
+  { id: 56, cat: 'DELAY', quEngine: 1, quSub: 10, name: 'TAP DELAY · Delay Vocal', sub: 'VOCAL ECHO · TAP TEMPO',  color: '#2ee673', kind: 'delay',  defMode: 'SEND',   preset: 'Delay Vocal',      main: 380, p1: 34, p2: 5200, p3: 75, damp: 40, lc: 220, width: 100 },
+  { id: 57, cat: 'DELAY', quEngine: 1, quSub: 10, name: 'TAP DELAY · Delay 2tap',  sub: 'DUAL TAP · STEREO',       color: '#28d166', kind: 'delay',  defMode: 'SEND',   preset: 'Delay 2tap',       main: 420, p1: 36, p2: 5800, p3: 78, damp: 36, lc: 200, width: 100 },
+  { id: 58, cat: 'DELAY', quEngine: 1, quSub: 10, name: 'TAP DELAY · 1/4 Note',    sub: 'QUARTER SYNC · TAP',      color: '#22c25d', kind: 'delay',  defMode: 'SEND',   preset: '1/4 Tap',          main: 500, p1: 32, p2: 5600, p3: 78, damp: 38, lc: 200, width: 100 },
+  { id: 59, cat: 'DELAY', quEngine: 1, quSub: 10, name: 'TAP DELAY · Dotted 1/8',  sub: 'RHYTHMIC · BALLAD/POP',   color: '#1eb555', kind: 'delay',  defMode: 'SEND',   preset: 'Dotted 1/8',       main: 375, p1: 40, p2: 5400, p3: 80, damp: 36, lc: 210, width: 100 },
+  { id: 60, cat: 'DELAY', quEngine: 1, quSub: 10, name: 'TAP DELAY · 1/8 Note',    sub: 'FAST RHYTHMIC · TAP',     color: '#26d6a1', kind: 'delay',  defMode: 'SEND',   preset: '1/8 Tap',          main: 250, p1: 30, p2: 6000, p3: 76, damp: 34, lc: 220, width: 100 },
+  { id: 61, cat: 'DELAY', quEngine: 1, quSub: 10, name: 'TAP DELAY · Triplet 1/8', sub: 'SWING · JAZZ/BLUES',      color: '#20c492', kind: 'delay',  defMode: 'SEND',   preset: 'Triplet 1/8',      main: 333, p1: 34, p2: 5200, p3: 76, damp: 40, lc: 210, width: 100 },
+  { id: 62, cat: 'DELAY', quEngine: 1, quSub: 10, name: 'TAP DELAY · Ping Pong',   sub: 'STEREO L↔R BOUNCE',       color: '#1abc9c', kind: 'delay',  defMode: 'SEND',   preset: 'Ping Pong',        main: 420, p1: 42, p2: 5800, p3: 80, damp: 36, lc: 200, width: 110 },
+  { id: 63, cat: 'DELAY', quEngine: 1, quSub: 10, name: 'TAP DELAY · Slapback',    sub: 'SHORT VINTAGE SLAP',      color: '#16a085', kind: 'delay',  defMode: 'SEND',   preset: 'Slapback',         main: 125, p1: 14, p2: 4600, p3: 72, damp: 45, lc: 260, width: 85 },
+  { id: 64, cat: 'DELAY', quEngine: 1, quSub: 10, name: 'TAP DELAY · Stereo Haas', sub: 'WIDE MICRO DELAY',        color: '#10b981', kind: 'delay',  defMode: 'INSERT', preset: 'Stereo Haas',      main: 24,  p1: 4,  p2: 9500, p3: 65, damp: 15, lc: 120, width: 130 },
+  { id: 65, cat: 'DELAY', quEngine: 1, quSub: 10, name: 'TAP DELAY · Long Dub',    sub: 'HIGH FEEDBACK ECHO',      color: '#0d9e6e', kind: 'delay',  defMode: 'SEND',   preset: 'Long Dub',         main: 620, p1: 64, p2: 3800, p3: 82, damp: 58, lc: 280, width: 100 },
+  { id: 66, cat: 'DELAY', quEngine: 1, quSub: 10, name: 'TAP DELAY · Warm Tape',   sub: 'ANALOG TAPE FILTER',      color: '#34d399', kind: 'delay',  defMode: 'SEND',   preset: 'Warm Tape',        main: 440, p1: 38, p2: 3600, p3: 78, damp: 62, lc: 250, width: 95 },
+  { id: 67, cat: 'DELAY', quEngine: 1, quSub: 10, name: 'TAP DELAY · Multi-Tap',   sub: '3-TAP STEREO PATTERN',    color: '#2dd4bf', kind: 'delay',  defMode: 'SEND',   preset: 'Multi-Tap',        main: 460, p1: 44, p2: 5000, p3: 80, damp: 42, lc: 220, width: 115 },
+  { id: 68, cat: 'DELAY', quEngine: 1, quSub: 10, name: 'TAP DELAY · Acoustic',    sub: 'SUBTLE GUITAR/SAZ ECHO',  color: '#14b8a6', kind: 'delay',  defMode: 'SEND',   preset: 'Acoustic Echo',    main: 310, p1: 24, p2: 6400, p3: 70, damp: 32, lc: 200, width: 100 },
 
-  // ---- 6) STEREO TAP DELAY (8 — GLOBAL TAP TEMPO DESTEKLİ) ----
-  { id: 18, cat: 'DELAY',  name: 'TAP DELAY · DELAY VOCAL', sub: 'VOCAL ECHO · TAP TEMPO', color: '#2ee673', kind: 'delay',  defMode: 'SEND',   preset: 'Delay Vocal',     main: 380, p1: 34,  p2: 5200, p3: 75, damp: 40, lc: 220, width: 100 },
-  { id: 19, cat: 'DELAY',  name: 'TAP DELAY · 1/4 NOTE',    sub: 'QUARTER SYNC · TAP',     color: '#28d166', kind: 'delay',  defMode: 'SEND',   preset: '1/4 Tap',         main: 500, p1: 32,  p2: 5600, p3: 78, damp: 38, lc: 200, width: 100 },
-  { id: 20, cat: 'DELAY',  name: 'TAP DELAY · DOTTED 1/8',  sub: 'RHYTHMIC · BALLAD/POP',  color: '#22c25d', kind: 'delay',  defMode: 'SEND',   preset: 'Dotted 1/8',      main: 375, p1: 40,  p2: 5400, p3: 80, damp: 36, lc: 210, width: 100 },
-  { id: 21, cat: 'DELAY',  name: 'TAP DELAY · PING PONG',   sub: 'STEREO L↔R BOUNCE',      color: '#26d6a1', kind: 'delay',  defMode: 'SEND',   preset: 'Ping Pong',       main: 420, p1: 42,  p2: 5800, p3: 80, damp: 36, lc: 200, width: 110 },
-  { id: 22, cat: 'DELAY',  name: 'TAP DELAY · SLAPBACK',    sub: 'SHORT VINTAGE SLAP',     color: '#1abc9c', kind: 'delay',  defMode: 'SEND',   preset: 'Slapback',        main: 125, p1: 14,  p2: 4600, p3: 72, damp: 45, lc: 260, width: 85 },
-  { id: 23, cat: 'DELAY',  name: 'TAP DELAY · STEREO HAAS', sub: 'WIDE MICRO DELAY',       color: '#16a085', kind: 'delay',  defMode: 'INSERT', preset: 'Stereo Haas',     main: 24,  p1: 4,   p2: 9500, p3: 65, damp: 15, lc: 120, width: 130 },
-  { id: 24, cat: 'DELAY',  name: 'TAP DELAY · LONG DUB',    sub: 'HIGH FEEDBACK ECHO',     color: '#10b981', kind: 'delay',  defMode: 'SEND',   preset: 'Long Dub',        main: 620, p1: 64,  p2: 3800, p3: 82, damp: 58, lc: 280, width: 100 },
-  { id: 25, cat: 'DELAY',  name: 'TAP DELAY · WARM TAPE',   sub: 'ANALOG TAPE FILTER',     color: '#34d399', kind: 'delay',  defMode: 'SEND',   preset: 'Warm Tape',       main: 440, p1: 38,  p2: 3600, p3: 78, damp: 62, lc: 250, width: 95 },
+  // ---- 6) ADT · AUTO DOUBLE TRACKER (8) ----
+  { id: 69, cat: 'MOD', quEngine: 2, quSub: 9,  name: 'ADT · Classic',           sub: 'AUTO DOUBLE TRACKER',     color: '#1ec8ff', kind: 'mod',    defMode: 'SEND',   preset: 'ADT Classic',      main: 46, p1: 28, p2: 7600, p3: 82, damp: 20, lc: 100, width: 100 },
+  { id: 70, cat: 'MOD', quEngine: 2, quSub: 9,  name: 'ADT · EkoChorus',         sub: 'ADT · CHORUS DOUBLER',    color: '#38bdf8', kind: 'mod',    defMode: 'SEND',   preset: 'ADT EkoChorus',    main: 54, p1: 34, p2: 8000, p3: 84, damp: 18, lc: 110, width: 115 },
+  { id: 71, cat: 'MOD', quEngine: 2, quSub: 9,  name: 'ADT · Vocal Thickener',   sub: 'DOUBLE LEAD VOCAL',       color: '#0ea5e9', kind: 'mod',    defMode: 'SEND',   preset: 'Vocal Thickener',  main: 38, p1: 22, p2: 8200, p3: 76, damp: 18, lc: 120, width: 110 },
+  { id: 72, cat: 'MOD', quEngine: 2, quSub: 9,  name: 'ADT · Wide Guitar / Saz', sub: 'STEREO INST DOUBLER',     color: '#0284c7', kind: 'mod',    defMode: 'INSERT', preset: 'Wide Doubler',     main: 52, p1: 30, p2: 7200, p3: 70, damp: 22, lc: 110, width: 125 },
+  { id: 73, cat: 'MOD', quEngine: 2, quSub: 9,  name: 'ADT · Subtle Spread',     sub: 'NATURAL STEREO WIDTH',    color: '#22d3ee', kind: 'mod',    defMode: 'SEND',   preset: 'Subtle Spread',    main: 30, p1: 18, p2: 8800, p3: 74, damp: 16, lc: 100, width: 115 },
+  { id: 74, cat: 'MOD', quEngine: 2, quSub: 9,  name: 'ADT · Slap Double',       sub: 'ROCKABILLY / VINTAGE',    color: '#06b6d4', kind: 'mod',    defMode: 'SEND',   preset: 'Slap Double',      main: 62, p1: 20, p2: 6400, p3: 78, damp: 28, lc: 140, width: 100 },
+  { id: 75, cat: 'MOD', quEngine: 2, quSub: 9,  name: 'ADT · Choir Detune',      sub: 'PITCH DETUNE ENSEMBLE',   color: '#0891b2', kind: 'mod',    defMode: 'SEND',   preset: 'Choir Detune',     main: 48, p1: 42, p2: 7800, p3: 82, damp: 20, lc: 120, width: 120 },
+  { id: 76, cat: 'MOD', quEngine: 2, quSub: 9,  name: 'ADT · Synth Fat',         sub: 'KEYS / PAD WIDENER',      color: '#34d1ff', kind: 'mod',    defMode: 'INSERT', preset: 'Synth Fat',        main: 56, p1: 36, p2: 8600, p3: 80, damp: 18, lc: 90,  width: 130 },
 
-  // ---- 7) ADT, CHORUS, SYMPHONIC, FLANGER & PHASER (10) ----
-  { id: 26, cat: 'MOD',    name: 'ADT · CLASSIC',           sub: 'AUTO DOUBLE TRACKER',    color: '#1ec8ff', kind: 'mod',    defMode: 'SEND',   preset: 'ADT Classic',     main: 46,  p1: 28,  p2: 7600, p3: 82, damp: 20, lc: 100, width: 100 },
-  { id: 27, cat: 'MOD',    name: 'ADT · VOCAL THICKENER',   sub: 'DOUBLE LEAD VOCAL',      color: '#38bdf8', kind: 'mod',    defMode: 'SEND',   preset: 'Vocal Thickener', main: 38,  p1: 22,  p2: 8200, p3: 76, damp: 18, lc: 120, width: 110 },
-  { id: 28, cat: 'MOD',    name: 'ADT · WIDE GUITAR / SAZ', sub: 'STEREO INST DOUBLER',    color: '#0ea5e9', kind: 'mod',    defMode: 'INSERT', preset: 'Wide Doubler',    main: 52,  p1: 30,  p2: 7200, p3: 70, damp: 22, lc: 110, width: 125 },
-  { id: 29, cat: 'MOD',    name: 'SYMPHONIC VOX',           sub: 'iLIVE SYMPHONIC CHORUS', color: '#34d1ff', kind: 'mod',    defMode: 'SEND',   preset: 'SymphonicVox',    main: 58,  p1: 35,  p2: 8400, p3: 85, damp: 18, lc: 90,  width: 115 },
-  { id: 30, cat: 'MOD',    name: 'SYMPHONY STRINGS',        sub: 'LUSH ORCHESTRAL CHORUS', color: '#60a5fa', kind: 'mod',    defMode: 'SEND',   preset: 'SymphonyStrings', main: 64,  p1: 26,  p2: 9000, p3: 88, damp: 15, lc: 80,  width: 120 },
-  { id: 31, cat: 'MOD',    name: 'CHORUS · CLASSIC',        sub: '80s WARM ENSEMBLE',      color: '#00b4d8', kind: 'mod',    defMode: 'SEND',   preset: 'Classic Chorus',  main: 52,  p1: 40,  p2: 7200, p3: 80, damp: 22, lc: 100, width: 100 },
-  { id: 32, cat: 'MOD',    name: 'FLANGER · VINTAGE JET',   sub: 'CLASSIC STUDIO FLANGE',  color: '#ff9f1c', kind: 'mod',    defMode: 'SEND',   preset: 'Vintage Jet',     main: 62,  p1: 48,  p2: 6800, p3: 78, damp: 25, lc: 120, width: 100 },
-  { id: 33, cat: 'MOD',    name: 'FLANGER · AMBIENT SWEEP', sub: 'SUBTLE STEREO FLANGE',   color: '#ffb74d', kind: 'mod',    defMode: 'SEND',   preset: 'Ambient Flange',  main: 42,  p1: 24,  p2: 7800, p3: 72, damp: 20, lc: 110, width: 115 },
-  { id: 34, cat: 'MOD',    name: 'PHASER · 12-STAGE WARM',  sub: 'CLASSIC 12-STAGE PHASE', color: '#f39c12', kind: 'mod',    defMode: 'SEND',   preset: '12-Stage Phase',  main: 56,  p1: 42,  p2: 6400, p3: 80, damp: 20, lc: 110, width: 100 },
-  { id: 35, cat: 'MOD',    name: 'PHASER · ZERO-DEPTH',     sub: 'MANUAL OFFSET SWEEP',    color: '#e67e22', kind: 'mod',    defMode: 'INSERT', preset: 'Zero-Depth',      main: 48,  p1: 30,  p2: 6000, p3: 75, damp: 22, lc: 100, width: 100 }
+  // ---- 7) MODULATION · CHORUS, SYMPHONIC, FLANGER & PHASER (11) ----
+  { id: 77, cat: 'MOD', quEngine: 2, quSub: 12, name: 'CHORUS · SymphonicVox',   sub: 'iLIVE SYMPHONIC CHORUS',  color: '#60a5fa', kind: 'mod',    defMode: 'SEND',   preset: 'SymphonicVox',     main: 58, p1: 35, p2: 8400, p3: 85, damp: 18, lc: 90,  width: 115 },
+  { id: 78, cat: 'MOD', quEngine: 2, quSub: 12, name: 'CHORUS · SymphonyStrings',sub: 'LUSH ORCHESTRAL CHORUS',  color: '#3b82f6', kind: 'mod',    defMode: 'SEND',   preset: 'SymphonyStrings',  main: 64, p1: 26, p2: 9000, p3: 88, damp: 15, lc: 80,  width: 120 },
+  { id: 79, cat: 'MOD', quEngine: 2, quSub: 11, name: 'CHORUS · Classic',        sub: '80s WARM ENSEMBLE',       color: '#00b4d8', kind: 'mod',    defMode: 'SEND',   preset: 'Classic Chorus',   main: 52, p1: 40, p2: 7200, p3: 80, damp: 22, lc: 100, width: 100 },
+  { id: 80, cat: 'MOD', quEngine: 2, quSub: 11, name: 'CHORUS · Rich Ensemble',  sub: 'MULTI-VOICE CHORUS',      color: '#0096c7', kind: 'mod',    defMode: 'SEND',   preset: 'Rich Ensemble',    main: 60, p1: 32, p2: 7800, p3: 84, damp: 20, lc: 100, width: 115 },
+  { id: 81, cat: 'MOD', quEngine: 2, quSub: 11, name: 'CHORUS · Acoustic Shimmer',sub: 'GUITAR / BAGLAMA AIR',   color: '#48cae4', kind: 'mod',    defMode: 'SEND',   preset: 'Acoustic Shimmer', main: 44, p1: 28, p2: 9200, p3: 76, damp: 16, lc: 120, width: 110 },
+  { id: 82, cat: 'MOD', quEngine: 2, quSub: 7,  name: 'FLANGER · Flange Jangle', sub: 'BRIGHT GUITAR FLANGE',    color: '#ff9f1c', kind: 'mod',    defMode: 'SEND',   preset: 'Flange Jangle',    main: 54, p1: 38, p2: 7600, p3: 78, damp: 22, lc: 120, width: 105 },
+  { id: 83, cat: 'MOD', quEngine: 2, quSub: 7,  name: 'FLANGER · Vintage Jet',   sub: 'CLASSIC STUDIO FLANGE',   color: '#f59e0b', kind: 'mod',    defMode: 'SEND',   preset: 'Vintage Jet',      main: 62, p1: 48, p2: 6800, p3: 78, damp: 25, lc: 120, width: 100 },
+  { id: 84, cat: 'MOD', quEngine: 2, quSub: 7,  name: 'FLANGER · Ambient Sweep', sub: 'SUBTLE STEREO FLANGE',    color: '#ffb74d', kind: 'mod',    defMode: 'SEND',   preset: 'Ambient Flange',   main: 42, p1: 24, p2: 7800, p3: 72, damp: 20, lc: 110, width: 115 },
+  { id: 85, cat: 'MOD', quEngine: 2, quSub: 8,  name: 'PHASER · 12-Stage Warm',  sub: 'CLASSIC 12-STAGE PHASE',  color: '#f39c12', kind: 'mod',    defMode: 'SEND',   preset: '12-Stage Phase',   main: 56, p1: 42, p2: 6400, p3: 80, damp: 20, lc: 110, width: 100 },
+  { id: 86, cat: 'MOD', quEngine: 2, quSub: 8,  name: 'PHASER · Zero-Depth',     sub: 'MANUAL OFFSET SWEEP',     color: '#e67e22', kind: 'mod',    defMode: 'INSERT', preset: 'Zero-Depth',       main: 48, p1: 30, p2: 6000, p3: 75, damp: 22, lc: 100, width: 100 },
+  { id: 87, cat: 'MOD', quEngine: 2, quSub: 8,  name: 'PHASER · Funk AutoPhase', sub: 'EP / FUNK GUITAR',        color: '#d97706', kind: 'mod',    defMode: 'INSERT', preset: 'Funk AutoPhase',   main: 64, p1: 52, p2: 7200, p3: 82, damp: 18, lc: 110, width: 105 }
 ];
+
+// Qu-24 5 Gerçek Motor İçin Expert (Front Panel) Parametre Şemaları (quParamId -> F7 1B 1A 06)
+function buildQu24FxExpertSchema(fx) {
+  const engKey = getQuFxEngineKey(fx);
+  if (engKey === 'delay') {
+    return {
+      ext: [
+        { key: 'time',   quParamId: 5, lbl: 'DELAY TIME L',  val: Math.round(fx.main || 380), min: 10, max: 1350, unit: ' ms', def: 380 },
+        { key: 'timeR',  quParamId: 7, lbl: 'DELAY TIME R',  val: Math.round(fx.main || 380), min: 10, max: 1350, unit: ' ms', def: 380 },
+        { key: 'fbL',    quParamId: 3, lbl: 'FEEDBACK',      val: Math.round(fx.p1 || 34),    min: 0,  max: 95,   unit: '%',   def: 34 },
+        { key: 'lc',     quParamId: 0, lbl: 'LOW CUT (HPF)', val: Math.round(fx.lc || 200),   min: 20, max: 1000, unit: ' Hz', def: 200 },
+        { key: 'hc',     quParamId: 1, lbl: 'HIGH CUT (LPF)',val: Math.round((fx.p2 || 5600) / 100) / 10, min: 1.0, max: 18, unit: ' kHz', def: 5.6, dec: 1 },
+        { key: 'feedhc', quParamId: 2, lbl: 'HF DAMPING',    val: Math.round(fx.damp || 38),  min: 0,  max: 100,  unit: '%',   def: 38 },
+        { key: 'spread', quParamId: 8, lbl: 'STEREO WIDTH',  val: Math.round(fx.width || 100),min: 0,  max: 100,  unit: '%',   def: 100 },
+        { key: 'pan',    quParamId: 9, lbl: 'TAP BALANCE',   val: 50,                         min: 0,  max: 100,  unit: '%',   def: 50 }
+      ],
+      switches: [
+        { key: 'syncL', quParamId: 4, lbl: 'TAP SYNC L',  on: true },
+        { key: 'syncR', quParamId: 6, lbl: 'TAP SYNC R',  on: true },
+        { key: 'pp',    lbl: 'PING-PONG', on: false },
+        { key: 'mono',  lbl: 'MONO SUM',  on: false }
+      ]
+    };
+  }
+  if (engKey === 'gated') {
+    return {
+      ext: [
+        { key: 'predelay', quParamId: 0, lbl: 'PRE-DELAY',    val: Math.round(fx.p1 || 12),   min: 0, max: 200, unit: ' ms', def: 12 },
+        { key: 'decay',    quParamId: 2, lbl: 'GATE TIME',    val: +(fx.main || 0.7).toFixed(2), min: 0.1, max: 2.5, unit: ' s', def: 0.7, dec: 2 },
+        { key: 'hold',     quParamId: 3, lbl: 'HOLD TIME',    val: 40,                        min: 0, max: 100, unit: '%', def: 40 },
+        { key: 'rel',      quParamId: 4, lbl: 'RELEASE TIME', val: 45,                        min: 0, max: 100, unit: '%', def: 45 },
+        { key: 'shape',    quParamId: 6, lbl: 'DECAY SHAPE',  val: 50,                        min: 0, max: 100, unit: '%', def: 50 },
+        { key: 'lc',       quParamId: 7, lbl: 'LO CUT (HPF)', val: Math.round(fx.lc || 140),  min: 20, max: 800, unit: ' Hz', def: 140 },
+        { key: 'hc',       quParamId: 8, lbl: 'HI CUT (LPF)', val: Math.round((fx.p2 || 7000) / 100) / 10, min: 1.2, max: 18, unit: ' kHz', def: 7.0, dec: 1 },
+        { key: 'diff',     quParamId: 1, lbl: 'DIFFUSION',    val: 70,                        min: 0, max: 100, unit: '%', def: 70 }
+      ],
+      switches: [
+        { key: 'rev',  lbl: 'REVERSE',  on: false },
+        { key: 'wide', lbl: 'WIDE PAN', on: true }
+      ]
+    };
+  }
+  if (engKey === 'adt') {
+    return {
+      ext: [
+        { key: 'depth',  quParamId: 8, lbl: 'ADT WIDTH',     val: Math.round(fx.main || 46), min: 0, max: 100, unit: '%', def: 46 },
+        { key: 'rate',   quParamId: 3, lbl: 'MOD SPEED',     val: Math.round(fx.p1 || 28),   min: 0, max: 100, unit: '%', def: 28 },
+        { key: 'double', quParamId: 5, lbl: 'DOUBLE DELAY',  val: 40,                        min: 0, max: 100, unit: '%', def: 40 },
+        { key: 'mix',    quParamId: 7, lbl: 'ADT DEPTH',     val: Math.round(fx.p3 || 80),   min: 0, max: 100, unit: '%', def: 80 }
+      ],
+      switches: [
+        { key: 'auto', quParamId: 4, lbl: 'AUTO PAN',   on: false },
+        { key: 'dbl',  quParamId: 6, lbl: 'DOUBLE INV', on: false }
+      ]
+    };
+  }
+  if (engKey === 'mod') {
+    return {
+      ext: [
+        { key: 'rate',   quParamId: 2, lbl: 'LFO SPEED',     val: Math.round(fx.p1 || 35),   min: 0, max: 100, unit: '%', def: 35 },
+        { key: 'depth',  quParamId: 3, lbl: 'MOD DEPTH',     val: Math.round(fx.main || 54), min: 0, max: 100, unit: '%', def: 54 },
+        { key: 'mix',    quParamId: 5, lbl: 'REGEN / MIX',   val: Math.round(fx.p3 || 80),   min: 0, max: 100, unit: '%', def: 80 },
+        { key: 'voices', quParamId: 0, lbl: 'VOICE / STAGE', val: 50,                        min: 0, max: 100, unit: '%', def: 50 },
+        { key: 'manual', quParamId: 11,lbl: 'MANUAL OFFSET', val: 45,                        min: 0, max: 100, unit: '%', def: 45 }
+      ],
+      switches: [
+        { key: 'stereo', quParamId: 1, lbl: 'STEREO MODE', on: true },
+        { key: 'inv',    quParamId: 4, lbl: 'PHASE INV',   on: false }
+      ]
+    };
+  }
+  // SMR Reverb (12 Gerçek Qu-24 Expert Parametresi)
+  return {
+    ext: [
+      { key: 'decay',    quParamId: 0,  lbl: 'DECAY TIME',   val: +(fx.main || 2.2).toFixed(2), min: 0.3, max: 10,  unit: ' s',   def: 2.2, dec: 2 },
+      { key: 'predelay', quParamId: 2,  lbl: 'PRE-DELAY',    val: Math.round(fx.p1 || 22),      min: 0,   max: 200, unit: ' ms',  def: 22 },
+      { key: 'hfdecay',  quParamId: 1,  lbl: 'HF DECAY',     val: Math.round((fx.p2 || 7600) / 100) / 10, min: 1.2, max: 18, unit: ' kHz', def: 7.6, dec: 1 },
+      { key: 'size',     quParamId: 3,  lbl: 'ROOM SIZE',    val: 65,                           min: 0,   max: 100, unit: '%',    def: 65 },
+      { key: 'hc',       quParamId: 4,  lbl: 'HF ROLLOFF',   val: Math.round((fx.p2 || 8000) / 100) / 10, min: 1.5, max: 18, unit: ' kHz', def: 8.0, dec: 1 },
+      { key: 'diff',     quParamId: 6,  lbl: 'DIFFUSION',    val: 72,                           min: 0,   max: 100, unit: '%',    def: 72 },
+      { key: 'er',       quParamId: 11, lbl: 'EARLY REFL',   val: 58,                           min: 0,   max: 100, unit: '%',    def: 58 },
+      { key: 'echo',     quParamId: 13, lbl: 'ECHO LEVEL',   val: 42,                           min: 0,   max: 100, unit: '%',    def: 42 },
+      { key: 'lc',       quParamId: 19, lbl: 'LF CUT (HPF)', val: Math.round(fx.lc || 140),     min: 20,  max: 500, unit: ' Hz',  def: 140 },
+      { key: 'hcut',     quParamId: 21, lbl: 'HF CUT (LPF)', val: 9.5,                          min: 1.5, max: 18,  unit: ' kHz', def: 9.5, dec: 1 },
+      { key: 'mod',      quParamId: 16, lbl: 'MODULATION',   val: 35,                           min: 0,   max: 100, unit: '%',    def: 35 },
+      { key: 'spread',   quParamId: 22, lbl: 'STEREO WIDTH', val: Math.round(fx.width || 100),  min: 0,   max: 100, unit: '%',    def: 100 }
+    ],
+    switches: [
+      { key: 'tail', lbl: 'LONG TAIL', on: false },
+      { key: 'air',  lbl: 'AIR BOOST', on: true }
+    ]
+  };
+}
 
 // Qu-24 Sahne & Türk Müziği Kanal Kütüphanesi (Kullanıcı LIBRARY/LIB000..021 paketinden)
 const QU24_CH_PRESETS = [
@@ -328,6 +591,7 @@ function createQu24Driver() {
     busNames: QU_BUS_NAMES,
     fxCatalog: QU24_FX_CATALOG,
     chPresets: QU24_CH_PRESETS,
+    getFxExpertSchema: buildQu24FxExpertSchema,
 
     faderDbToFloat: db => dbToQu7(db) / 127,
     floatToFaderDb: f => qu7ToDb(Math.round(clamp(f, 0, 1) * 127)),
@@ -877,10 +1141,19 @@ function createQu24Driver() {
     },
     cmdFxParam(slotIdx0, parIdx, norm) {
       const slot = clamp(slotIdx0 | 0, 0, 3);
-      const pId = clamp(parIdx | 0, 0, 23);
-      // 0..1 normalize değeri Qu-24 16-bit parametre aralığına (0x8000..0xA000) haritala
-      const raw = clamp(Math.round(0x8000 + clamp(Number(norm) || 0, 0, 1) * 0x2000), 0x7000, 0xB000);
-      return wrap(`fx/${slot + 1}/par/${pId}`, buildQuF7(0x1B, 0x1A, 0x06, 0x00, slot, pId, raw), `FX${slot + 1} P${pId}`, { native51326: true });
+      const fxSlot = NG.S && Array.isArray(NG.S.fxRack) ? NG.S.fxRack[slot] : null;
+      const engKey = getQuFxEngineKey(fxSlot);
+      const uiMap = QU_FX_UI_TO_PARAM[engKey] || QU_FX_UI_TO_PARAM.smr;
+      // parIdx >= 100 ise Expert panelden gelen doğrudan Qu-24 paramId (0..23)
+      const pId = parIdx >= 100
+        ? clamp((parIdx | 0) - 100, 0, 23)
+        : (uiMap[parIdx] !== undefined ? uiMap[parIdx] : clamp((parIdx | 0) > 0 ? (parIdx | 0) - 1 : 0, 0, 23));
+      const ranges = QU_FX_PARAM_RANGES[engKey] || QU_FX_PARAM_RANGES.smr;
+      const rng = ranges[pId] || [0x8000, 0x8140];
+      const t = clamp(Number(norm) || 0, 0, 1);
+      const raw = clamp(Math.round(rng[0] + t * (rng[1] - rng[0])), 0, 0xFFFF);
+      if (fxSlot) applyQuFxParamToUi(fxSlot, pId, raw);
+      return wrap(`fx/${slot + 1}/par/${pId}`, buildQuF7(0x1B, 0x1A, 0x06, 0x00, slot, pId, raw), `FX${slot + 1} ${engKey.toUpperCase()} P${pId}=0x${raw.toString(16)}`, { native51326: true });
     },
     cmdFxInsertMode(slotIdx0, isIns, targetId) {
       const slot = clamp(slotIdx0 | 0, 0, 3);
@@ -1130,6 +1403,9 @@ function createQu24Driver() {
             if (match && typeof match.id === 'number') {
               S.fxRack[f].type = match.id;
             }
+            for (let pi = 0; pi < Math.min(24, paramsU16.length); pi++) {
+              applyQuFxParamToUi(S.fxRack[f], pi, paramsU16[pi]);
+            }
             changed = true;
           }
         }
@@ -1278,6 +1554,9 @@ function createQu24Driver() {
                 S.fxRack[slotIdx].name = fxName;
                 S.fxRack[slotIdx].quEngine = eng;
                 S.fxRack[slotIdx].quSub = sub;
+                for (let pi = 0; pi < Math.min(24, paramsU16.length); pi++) {
+                  applyQuFxParamToUi(S.fxRack[slotIdx], pi, paramsU16[pi]);
+                }
                 out.changed = true;
                 frameHandled = true;
                 frameSummary = `FX${slotIdx + 1}_LOAD="${fxName}" (eng=${eng}, sub=${sub})`;
@@ -1369,9 +1648,26 @@ function createQu24Driver() {
               frameSummary = `${cmd === 0x18 ? 'USER_LIB' : 'FACT_LIB'}=${list.length}`;
               out.events.push(frameSummary);
             }
-          } else if (cmd === 0x0A || cmd === 0x0B || cmd === 0x13 || cmd === 0x20 || cmd === 0x21 || cmd === 0x22) {
+          } else if (cmd === 0x0B && plen >= 4 && S) {
+            // Qu-24 Aktif & Sıradaki Sahne Durumu (7F 0B 04 00 <curLo> <curHi> <nextLo> <nextHi>)
+            out.handled = true;
+            frameHandled = true;
+            const curScn = (buf[pStart] | (buf[pStart + 1] << 8)) + 1;
+            const nextScn = (buf[pStart + 2] | (buf[pStart + 3] << 8)) + 1;
+            if (!S.qu24) S.qu24 = {};
+            if (curScn >= 1 && curScn <= 100) {
+              if (S.qu24.activeScene !== curScn) out.changed = true;
+              S.qu24.activeScene = curScn;
+              if (!S.hwSnapState) S.hwSnapState = { index: curScn, names: Array.from({ length: 100 }, () => '') };
+              S.hwSnapState.index = curScn;
+            }
+            if (nextScn >= 1 && nextScn <= 100) S.qu24.nextScene = nextScn;
+            frameSummary = `SCENE_CUR=${curScn} NEXT=${nextScn}`;
+          } else if (cmd === 0x0A || cmd === 0x13 || cmd === 0x20 || cmd === 0x21 || cmd === 0x22) {
             // Qu-24 Sistem / Surface / SoftKey / Metre onay durum paketleri
             out.handled = true;
+            frameHandled = true;
+            frameSummary = cmd === 0x13 ? `SURFACE_STATUS (${plen}B)` : (cmd === 0x0A ? 'SYS_STATUS_0A' : `HB_${hex2(cmd).toUpperCase()}`);
           }
           out.frames.push({
             kind: '7f',
@@ -1548,13 +1844,102 @@ function createQu24Driver() {
               else if (b2 === 0x07 && b3 === 0x06 && S.ch[chI].gate) { S.ch[chI].gate.on = !!vLo; out.changed = true; fHandled = true; fSummary = `CH${chI + 1} GATE=${vLo}`; }
               else if (b2 === 0x08 && b3 === 0x06 && S.ch[chI].comp) { S.ch[chI].comp.on = !!vLo; out.changed = true; fHandled = true; fSummary = `CH${chI + 1} COMP=${vLo}`; }
             }
-          } else if (b1 === 0x0B && b2 === 0x08 && b3 === 0x07 && S) {
-            // 4-Tip Compressor (0=PEAK, 1=RMS, 2=OPTO, 3=PUNCH)
+          } else if (b1 === 0x1B && b2 === 0x1A && b3 === 0x06 && S) {
+            // Canlı Qu-24 FX Parametre Değişimi: F7 1B 1A 06 00 <slot=0..3> <paramId=0..23> <lo> <hi>
+            const slot = ch;
+            const paramId = sub;
+            if (slot < 4 && paramId < 24) {
+              if (!S.qu24) S.qu24 = {};
+              if (!Array.isArray(S.qu24.hwFxSlots)) S.qu24.hwFxSlots = [];
+              if (!S.qu24.hwFxSlots[slot]) S.qu24.hwFxSlots[slot] = { slot: slot + 1, paramsU16: new Array(24).fill(0) };
+              if (!Array.isArray(S.qu24.hwFxSlots[slot].paramsU16)) S.qu24.hwFxSlots[slot].paramsU16 = new Array(24).fill(0);
+              S.qu24.hwFxSlots[slot].paramsU16[paramId] = u16;
+              if (Array.isArray(S.fxRack) && S.fxRack[slot]) {
+                applyQuFxParamToUi(S.fxRack[slot], paramId, u16);
+              }
+              out.changed = true;
+              fHandled = true;
+              fSummary = `FX${slot + 1} P${paramId}=0x${u16.toString(16).padStart(4, '0')}`;
+            }
+          } else if (b1 === 0x09 && b2 === 0x06 && S) {
+            // Gerçek Qu-24 HPF: 0C = Frekans (20 Hz–2 kHz), 0D = IN/OUT
+            const strip = nativeIdToStripObj(ch, S);
+            if (strip && strip.obj) {
+              if (b3 === 0x0D) {
+                strip.obj.lc = !!vLo;
+                out.changed = true; fHandled = true; fSummary = `${strip.label} HPF=${vLo ? 'IN' : 'OUT'}`;
+              } else if (b3 === 0x0C) {
+                strip.obj.lcFreq = qu16ToFreqHz(u16, 20, 2000);
+                out.changed = true; fHandled = true; fSummary = `${strip.label} HPF=${strip.obj.lcFreq}Hz`;
+              }
+            }
+          } else if (b1 === 0x09 && b2 === 0x05 && S) {
+            // Gerçek Qu-24 4-Bant PEQ: 14=ON, 06..09=LF, 0A..0C=LM, 0D..0F=HM, 10..13=HF
+            const strip = nativeIdToStripObj(ch, S);
+            const eq = strip && strip.obj && strip.obj.eq;
+            if (eq) {
+              if (b3 === 0x14) {
+                eq.on = !!vLo;
+                out.changed = true; fHandled = true; fSummary = `${strip.label} PEQ=${vLo ? 'IN' : 'OUT'}`;
+              } else if (Array.isArray(eq.bands)) {
+                const peqMap = {
+                  0x06: [0, 'g'], 0x07: [0, 'f'], 0x08: [0, 'q'], 0x09: [0, 'type'],
+                  0x0A: [1, 'g'], 0x0B: [1, 'f'], 0x0C: [1, 'q'],
+                  0x0D: [2, 'g'], 0x0E: [2, 'f'], 0x0F: [2, 'q'],
+                  0x10: [3, 'g'], 0x11: [3, 'f'], 0x12: [3, 'q'], 0x13: [3, 'type']
+                };
+                const entry = peqMap[b3];
+                if (entry && eq.bands[entry[0]]) {
+                  const [bi, field] = entry;
+                  const band = eq.bands[bi];
+                  if (field === 'g') band.g = qu16ToPeqDb(u16);
+                  else if (field === 'f') band.f = qu16ToFreqHz(u16, 20, 20000);
+                  else if (field === 'q') band.q = qu16WidthToQ(u16);
+                  else if (field === 'type') band.type = vLo ? (bi === 0 ? 'LS' : 'HS') : 'PEQ';
+                  out.changed = true; fHandled = true;
+                  fSummary = `${strip.label} PEQ B${bi + 1} ${field}=${band[field]}`;
+                }
+              }
+            }
+          } else if (b1 === 0x0A && b2 === 0x07 && S) {
+            // Gerçek Qu-24 Gate: 06=ON, 07=Thr, 08=Depth, 09=Att, 0A=Hold, 0B=Rel
+            const strip = nativeIdToStripObj(ch, S);
+            const g = strip && strip.obj && strip.obj.gate;
+            if (g) {
+              if (b3 === 0x06) { g.on = !!vLo; fHandled = true; fSummary = `${strip.label} GATE=${vLo ? 'IN' : 'OUT'}`; }
+              else if (b3 === 0x07) { g.thr = qu16ToSignedDb(u16, -72, 18); fHandled = true; fSummary = `${strip.label} GATE THR=${g.thr}dB`; }
+              else if (b3 === 0x08) { g.range = qu16ToDepthDb(u16); fHandled = true; fSummary = `${strip.label} GATE DEPTH=${g.range}dB`; }
+              else if (b3 === 0x09) { g.att = qu16ToTimeMs(u16, 1, 300); fHandled = true; fSummary = `${strip.label} GATE ATT=${g.att}ms`; }
+              else if (b3 === 0x0A) { g.hold = qu16ToTimeMs(u16, 10, 5000); fHandled = true; fSummary = `${strip.label} GATE HOLD=${g.hold}ms`; }
+              else if (b3 === 0x0B) { g.rel = qu16ToTimeMs(u16, 10, 5000); fHandled = true; fSummary = `${strip.label} GATE REL=${g.rel}ms`; }
+              if (fHandled) out.changed = true;
+            }
+          } else if (b1 === 0x0B && b2 === 0x08 && S) {
+            // Gerçek Qu-24 4-Tip Compressor: 06=ON, 07=Tip, 08=Thr, 09=Knee, 0A=Gain, 0B=Att, 0C=Rel, 0D=Ratio
             const types = ['PEAK', 'RMS', 'OPTO', 'PUNCH'];
-            const chI = nativeIdToChIdx(ch);
-            if (chI >= 0 && S.ch && S.ch[chI] && S.ch[chI].comp) {
-              S.ch[chI].comp.quType = types[vLo] || 'PEAK';
-              out.changed = true; fHandled = true; fSummary = `CH${chI + 1} COMP_TYPE=${S.ch[chI].comp.quType}`;
+            const strip = nativeIdToStripObj(ch, S);
+            const c = strip && strip.obj && strip.obj.comp;
+            if (c) {
+              if (b3 === 0x06) { c.on = !!vLo; fHandled = true; fSummary = `${strip.label} COMP=${vLo ? 'IN' : 'OUT'}`; }
+              else if (b3 === 0x07) { c.quType = types[vLo] || 'PEAK'; fHandled = true; fSummary = `${strip.label} COMP_TYPE=${c.quType}`; }
+              else if (b3 === 0x08) { c.thr = qu16ToSignedDb(u16, -46, 18); fHandled = true; fSummary = `${strip.label} COMP THR=${c.thr}dB`; }
+              else if (b3 === 0x09) { c.knee = vLo ? 'SOFT' : 'HARD'; fHandled = true; fSummary = `${strip.label} COMP KNEE=${c.knee}`; }
+              else if (b3 === 0x0A) { c.makeup = qu16ToSignedDb(u16, 0, 18); fHandled = true; fSummary = `${strip.label} COMP GAIN=${c.makeup}dB`; }
+              else if (b3 === 0x0B) { c.att = qu16ToTimeMs(u16, 1, 300); fHandled = true; fSummary = `${strip.label} COMP ATT=${c.att}ms`; }
+              else if (b3 === 0x0C) { c.rel = qu16ToTimeMs(u16, 50, 2000); fHandled = true; fSummary = `${strip.label} COMP REL=${c.rel}ms`; }
+              else if (b3 === 0x0D) {
+                const ratioSteps = [1.0, 1.2, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 15.0, 20.0];
+                c.ratio = u16 < ratioSteps.length ? ratioSteps[u16] : clamp(+(1 + (u16 / 65535) * 19).toFixed(1), 1, 20);
+                fHandled = true; fSummary = `${strip.label} COMP RATIO=${c.ratio}:1`;
+              }
+              if (fHandled) out.changed = true;
+            }
+          } else if (b1 === 0x06 && b2 === 0x06 && b3 === 0x12 && S) {
+            // Preamp Polarity (Alternatif Native Opcode)
+            const strip = nativeIdToStripObj(ch, S);
+            if (strip && strip.obj) {
+              strip.obj.phase = !!vLo;
+              out.changed = true; fHandled = true; fSummary = `${strip.label} POL=${vLo ? '180' : '0'}`;
             }
           } else if (b1 === 0x0C && b2 === 0x47 && b3 === 0x06 && S) {
             // Ducker IN/OUT
@@ -1566,17 +1951,62 @@ function createQu24Driver() {
               out.events.push(fSummary);
             }
           } else if (b1 === 0x45 && b2 === 0x44 && S) {
-            // Ducker Trigger (0e) & Mode/Gang (08)
-            const chI = nativeIdToChIdx(ch);
-            if (chI >= 0 && S.ch && S.ch[chI] && S.ch[chI].ducker) {
-              if (b3 === 0x08) { S.ch[chI].ducker.gang = !!vLo; out.changed = true; fHandled = true; fSummary = `DUCKER CH${chI + 1} GANG=${vLo}`; }
-              else if (b3 === 0x0E) {
-                const tCh = nativeIdToChIdx(vLo);
-                const tBus = nativeIdToBusIdx(vLo);
-                if (tCh >= 0 && tCh < 24) S.ch[chI].ducker.trigger = 'CH' + String(tCh + 1).padStart(2, '0');
-                else if (tCh >= 24) S.ch[chI].ducker.trigger = `ST${tCh - 23}`;
-                else if (tBus >= 0) S.ch[chI].ducker.trigger = `BUS${tBus + 1}`;
-                out.changed = true; fHandled = true; fSummary = `DUCKER CH${chI + 1} TRIG=${S.ch[chI].ducker.trigger}`;
+            // Ducker Tek Kanal (08..0E) & Gang Ortak Parametreleri (0F..14)
+            const decodeDuckerTrig = (idByte) => {
+              const tCh = nativeIdToChIdx(idByte);
+              const tBus = nativeIdToBusIdx(idByte);
+              if (tCh >= 0 && tCh < 24) return 'CH' + String(tCh + 1).padStart(2, '0');
+              if (tCh >= 24) return `ST${tCh - 23}`;
+              if (tBus >= 0) return `BUS${tBus + 1}`;
+              return `SRC_${idByte}`;
+            };
+            if (b3 >= 0x0F && b3 <= 0x14) {
+              if (!S.qu24) S.qu24 = {};
+              if (!S.qu24.duckerGang) S.qu24.duckerGang = { thr: -30, depth: 12, att: 20, hold: 150, rel: 400, trigger: 'CH01' };
+              const dg = S.qu24.duckerGang;
+              if (b3 === 0x0F) { dg.thr = qu16ToSignedDb(u16, -72, 18); fSummary = `DUCKER GANG THR=${dg.thr}dB`; }
+              else if (b3 === 0x10) { dg.depth = qu16ToDepthDb(u16); fSummary = `DUCKER GANG DEPTH=${dg.depth}dB`; }
+              else if (b3 === 0x11) { dg.att = qu16ToTimeMs(u16, 1, 300); fSummary = `DUCKER GANG ATT=${dg.att}ms`; }
+              else if (b3 === 0x12) { dg.hold = qu16ToTimeMs(u16, 10, 5000); fSummary = `DUCKER GANG HOLD=${dg.hold}ms`; }
+              else if (b3 === 0x13) { dg.rel = qu16ToTimeMs(u16, 10, 5000); fSummary = `DUCKER GANG REL=${dg.rel}ms`; }
+              else if (b3 === 0x14) { dg.trigger = decodeDuckerTrig(vLo); fSummary = `DUCKER GANG TRIG=${dg.trigger}`; }
+              out.changed = true; fHandled = true;
+            } else {
+              const chI = nativeIdToChIdx(ch);
+              const dk = chI >= 0 && S.ch && S.ch[chI] && S.ch[chI].ducker;
+              if (dk) {
+                if (b3 === 0x08) { dk.gang = !!vLo; fHandled = true; fSummary = `DUCKER CH${chI + 1} GANG=${vLo}`; }
+                else if (b3 === 0x09) { dk.thr = qu16ToSignedDb(u16, -72, 18); fHandled = true; fSummary = `DUCKER CH${chI + 1} THR=${dk.thr}dB`; }
+                else if (b3 === 0x0A) { dk.depth = qu16ToDepthDb(u16); fHandled = true; fSummary = `DUCKER CH${chI + 1} DEPTH=${dk.depth}dB`; }
+                else if (b3 === 0x0B) { dk.att = qu16ToTimeMs(u16, 1, 300); fHandled = true; fSummary = `DUCKER CH${chI + 1} ATT=${dk.att}ms`; }
+                else if (b3 === 0x0C) { dk.hold = qu16ToTimeMs(u16, 10, 5000); fHandled = true; fSummary = `DUCKER CH${chI + 1} HOLD=${dk.hold}ms`; }
+                else if (b3 === 0x0D) { dk.rel = qu16ToTimeMs(u16, 10, 5000); fHandled = true; fSummary = `DUCKER CH${chI + 1} REL=${dk.rel}ms`; }
+                else if (b3 === 0x0E) { dk.trigger = decodeDuckerTrig(vLo); fHandled = true; fSummary = `DUCKER CH${chI + 1} TRIG=${dk.trigger}`; }
+                if (fHandled) out.changed = true;
+              }
+            }
+          } else if (b1 === 0x4A && b2 === 0x04 && b3 === 0x07 && ch < 16 && S && S.ch && S.ch[ch]) {
+            // 16-CH AMM Kanal Gain Offset (0x8000 = 0 dB)
+            S.ch[ch].amixOffset = qu16ToSignedDb(u16, -24, 15);
+            out.changed = true; fHandled = true; fSummary = `AMM CH${ch + 1} OFFSET=${S.ch[ch].amixOffset}dB`;
+          } else if (((b1 === 0x33 && b2 === 0x0F && b3 === 0x0C) || (b1 === 0x0F && b2 === 0x0F && b3 === 0x0D) || (b1 === 0x0F && b2 === 0x15 && b3 === 0x10)) && S) {
+            // Canlı Sahne Seçimi / Recall / Recall Onayı
+            fHandled = true;
+            if (b1 === 0x0F && b2 === 0x15 && b3 === 0x10) {
+              fSummary = `SCENE_ACK=${u16}`;
+            } else {
+              const scn1 = clamp(u16 + 1, 1, 100);
+              if (!S.qu24) S.qu24 = {};
+              if (b1 === 0x0F && b2 === 0x0F && b3 === 0x0D) {
+                S.qu24.activeScene = scn1;
+                if (!S.hwSnapState) S.hwSnapState = { index: scn1, names: Array.from({ length: 100 }, () => '') };
+                S.hwSnapState.index = scn1;
+                out.changed = true;
+                fSummary = `SCENE_RECALL=${scn1}`;
+                out.events.push(fSummary);
+              } else {
+                S.qu24.nextScene = scn1;
+                fSummary = `SCENE_SEL=${scn1}`;
               }
             }
           }
@@ -1840,18 +2270,33 @@ function createQu24Driver() {
               handledCount++; matched = true; S.ch[chI].gain = +((val / 127) * 65 - 5).toFixed(1); changed = true;
             } else if (param === 0x1A && chI >= 0 && S.ch[chI]) {
               handledCount++; matched = true; S.ch[chI].trim = +((val / 127) * 48 - 24).toFixed(1); changed = true;
-            } else if (param === 0x69 && chI >= 0 && S.ch[chI]) {
-              handledCount++; matched = true; S.ch[chI].v48 = !!val; changed = true;
-            } else if (param === 0x6A && chI >= 0 && S.ch[chI]) {
-              handledCount++; matched = true; S.ch[chI].pad = !!val; changed = true;
-            } else if (param === 0x12 && chI >= 0 && S.ch[chI]) {
-              handledCount++; matched = true; S.ch[chI].phase = !!val; changed = true;
-            } else if (param === 0x13 && chI >= 0 && S.ch[chI]) {
+            } else if (param === 0x69) {
               handledCount++; matched = true;
-              S.ch[chI].lcFreq = Math.round(20 * Math.pow(100, clamp(val, 0, 127) / 127));
-              changed = true;
-            } else if (param === 0x14 && chI >= 0 && S.ch[chI]) {
-              handledCount++; matched = true; S.ch[chI].lc = !!val; changed = true;
+              if (chI >= 0 && S.ch[chI]) { S.ch[chI].v48 = !!val; changed = true; }
+            } else if (param === 0x6A) {
+              handledCount++; matched = true;
+              if (chI >= 0 && S.ch[chI]) { S.ch[chI].pad = !!val; changed = true; }
+            } else if (param === 0x12) {
+              handledCount++; matched = true;
+              if (chI >= 0 && S.ch[chI]) { S.ch[chI].phase = !!val; changed = true; }
+              else if (strip && strip.obj) { strip.obj.phase = !!val; changed = true; }
+            } else if (param === 0x13) {
+              handledCount++; matched = true;
+              const hz = Math.round(20 * Math.pow(100, clamp(val, 0, 127) / 127));
+              if (chI >= 0 && S.ch[chI]) { S.ch[chI].lcFreq = hz; changed = true; }
+              else if (strip && strip.obj) { strip.obj.lcFreq = hz; changed = true; }
+            } else if (param === 0x14) {
+              handledCount++; matched = true;
+              if (chI >= 0 && S.ch[chI]) { S.ch[chI].lc = !!val; changed = true; }
+              else if (strip && strip.obj) { strip.obj.lc = !!val; changed = true; }
+            } else if (param === 0x5E) {
+              // GRP 1-2 (0x68) / GRP 3-4 (0x69) Modu: 0 = Subgroup, 1 = Mix
+              handledCount++; matched = true;
+              const bI = midiIdToBusIdx(chId);
+              if (bI >= 0 && S.buses && S.buses[bI]) {
+                S.buses[bI].grpMode = val ? 'MIX' : 'SUBGROUP';
+                changed = true;
+              }
             } else if (param === 0x26 && chI >= 0 && S.ch[chI]) {
               handledCount++; matched = true; S.ch[chI].dirOutDb = val <= 0 ? -60 : qu7ToDb(val); changed = true;
             } else if (param === 0x27 && chI >= 0 && S.ch[chI]) {
@@ -1927,13 +2372,30 @@ function createQu24Driver() {
               summary: `val=0x${hex2(val)} aux=0x${hex2(aux)}`,
               hex: `NRPN ch=${hex2(chId)} p=${hex2(param)} val=${hex2(val)} aux=${hex2(aux)}`
             });
+          } else if (d1 === 0x00 || d1 === 0x20) {
+            // MIDI Bank Select MSB (0x00) / LSB (0x20) — Sahne Recall öncesi
+            if (d1 === 0x00) rx.bankMsb = d2;
+            else rx.bankLsb = d2;
+            handledCount++;
+            frames.push({ kind: 'midi-cc', key: `MIDI_CC:${hex2(d1)}`, handled: true, summary: `bank=${d2}`, hex: `${hex2(st)} ${hex2(d1)} ${hex2(d2)}` });
           } else {
             frames.push({ kind: 'midi-cc', key: `MIDI_CC:${hex2(d1)}`, handled: false, summary: `val=0x${hex2(d2)}`, hex: `${hex2(st)} ${hex2(d1)} ${hex2(d2)}` });
           }
           return;
         }
         if (type === 0xC0) {
-          frames.push({ kind: 'midi-pc', key: `MIDI_PC:${hex2(st)}`, handled: false, summary: `prog=${d1}`, hex: `${hex2(st)} ${hex2(d1)}` });
+          // MIDI Program Change -> Qu-24 Sahne Recall (1..100)
+          const scn1 = clamp((d1 | 0) + 1, 1, 100);
+          if (S) {
+            if (!S.qu24) S.qu24 = {};
+            S.qu24.activeScene = scn1;
+            if (!S.hwSnapState) S.hwSnapState = { index: scn1, names: Array.from({ length: 100 }, () => '') };
+            S.hwSnapState.index = scn1;
+            changed = true;
+          }
+          handledCount++;
+          events.push(`SCENE=${scn1}`);
+          frames.push({ kind: 'midi-pc', key: `MIDI_PC:${hex2(st)}`, handled: true, summary: `scene=${scn1}`, hex: `${hex2(st)} ${hex2(d1)}` });
         }
       };
 
@@ -1971,6 +2433,17 @@ function createQu24Driver() {
                 const mI = chId - QU_CH.mgBase;
                 if (!Array.isArray(G.mgNames)) G.mgNames = ['MG 1', 'MG 2', 'MG 3', 'MG 4'];
                 if (nm) { G.mgNames[mI] = nm; changed = true; }
+                matched = true;
+              } else if (chId === QU_CH.lr) {
+                if (S.mainLr && nm) { S.mainLr.name = nm; changed = true; }
+                matched = true;
+              } else if (chId >= QU_CH.fxSndBase && chId < QU_CH.fxSndBase + 4) {
+                const fi = chId - QU_CH.fxSndBase;
+                if (nm && Array.isArray(S.fxRack) && S.fxRack[fi]) { S.fxRack[fi].sendName = nm; changed = true; }
+                matched = true;
+              } else if (chId >= QU_CH.fxRetBase && chId < QU_CH.fxRetBase + 4) {
+                const fi = chId - QU_CH.fxRetBase;
+                if (nm && Array.isArray(S.fxReturns) && S.fxReturns[fi]) { S.fxReturns[fi].name = nm; changed = true; }
                 matched = true;
               }
             }
