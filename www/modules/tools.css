@@ -1568,3 +1568,126 @@
   box-shadow: 0 0 12px rgba(255, 71, 87, 0.5);
 }
 .tl-seek.locked { opacity: 0.65; cursor: not-allowed; }
+
+/* ---------------- Özel RTA & İkili Left/Right Stereo Spectrogram Ekranı ---------------- */
+.tl-rtapro-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.tl-rtapro-card {
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 8px;
+}
+.tl-rtapro-head {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tl-rta-src-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 5px;
+  background: rgba(30, 200, 255, 0.14);
+  border: 1px solid rgba(30, 200, 255, 0.42);
+  color: #9cecff;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.3px;
+}
+.tl-rtapro-seg {
+  display: inline-flex;
+  background: #060b12;
+  border: 1px solid #223447;
+  border-radius: 6px;
+  padding: 2px;
+  gap: 2px;
+}
+.tl-rtapro-seg button {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #93acc4;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.tl-rtapro-seg button.on {
+  background: rgba(30, 200, 255, 0.22);
+  border-color: rgba(30, 200, 255, 0.6);
+  color: #e6f9ff;
+}
+.tl-rtapro-seg button.on-am {
+  background: rgba(255, 159, 28, 0.22);
+  border-color: rgba(255, 179, 28, 0.65);
+  color: #ffe09a;
+}
+.tl-rtapro-seg button.on-gr {
+  background: rgba(46, 230, 115, 0.2);
+  border-color: rgba(46, 230, 115, 0.6);
+  color: #b7ffd0;
+}
+.tl-rtapro-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 200px;
+  background: #05070e;
+  border: 1px solid #1f3145;
+  border-radius: 7px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.tl-rtapro-stage canvas {
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: block;
+}
+.tl-rtapro-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 2px;
+  flex: none;
+}
+.tl-rtapro-sens {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.tl-sens-lbl {
+  font-size: 11px;
+  color: #b7cde2;
+  margin-right: 2px;
+}
+.tl-sens-btn {
+  min-width: 68px;
+  height: 30px;
+  border-radius: 5px;
+  border: 1px solid #2b4056;
+  background: linear-gradient(180deg, #172330, #0d151f);
+  color: #c9dcef;
+  font-size: 11px;
+  font-weight: 400;
+  cursor: pointer;
+}
+.tl-sens-btn.on {
+  background: linear-gradient(180deg, #25d966, #149642);
+  border-color: #5cf28f;
+  color: #041c0c;
+  font-weight: 500;
+  box-shadow: 0 0 10px rgba(46, 230, 115, 0.32);
+}
+.tl-rtapro-hint {
+  font-size: 10px;
+  color: #7c97b3;
+}

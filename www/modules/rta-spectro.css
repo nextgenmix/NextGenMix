@@ -214,48 +214,6 @@
   color: #b4cde4;
 }
 
-/* PEQ Dış Üst İnce RTA Araç Çubuğu (Grafiğin içine binmez!) */
-.peq-rta-pillbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 2px 6px 4px;
-  flex: 0 0 auto;
-  min-height: 28px;
-}
-.peq-rta-pillbar .peq-peak-inline {
-  position: static !important;
-  inset: auto !important;
-  pointer-events: none;
-  font: 700 10px var(--mono, monospace);
-  color: #9ec7e8;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.peq-rta-right {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex: 0 0 auto;
-}
-.peq-rta-pbtn {
-  height: 24px;
-  padding: 0 9px;
-  border-radius: 5px;
-  border: 1px solid rgba(30, 200, 255, 0.42);
-  background: rgba(11, 22, 34, 0.95);
-  color: #8ee7ff;
-  font: 700 9.5px var(--mono, monospace);
-  cursor: pointer;
-}
-.peq-rta-pbtn.spec-on {
-  border-color: rgba(255, 179, 28, 0.65);
-  color: #ffd36e;
-  background: rgba(42, 26, 8, 0.9);
-}
-
 /* RTA Ayarları Yüzer Dokunmatik Pencere (Sıfır <select>) */
 .rta-pop-back {
   position: fixed;

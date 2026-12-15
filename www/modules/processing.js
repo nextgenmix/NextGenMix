@@ -5538,20 +5538,6 @@ function tick(now) {
     }
     syncPeqRtaCanvasSize();
     const ctx = peqRtaCtx;
-    if (NG.RtaEngine && ctx && peqRtaCw > 0 && peqRtaCh > 0) {
-      const rCfg = NG.RtaEngine.cfg;
-      if (!G.rta || !rCfg.eqOverlay) {
-        ctx.clearRect(0, 0, peqRtaCw, peqRtaCh);
-      } else if (rCfg.mode === 'spec') {
-        const res = NG.RtaEngine.draw('peq', ctx, peqRtaCw, peqRtaCh, performance.now(), { alpha: 0.62, bottomPad: 16 });
-        if (Math.floor(t * 6) !== lastRtaLblTick) {
-          lastRtaLblTick = Math.floor(t * 6);
-          const pkLbl = $('#peqPeak');
-          if (pkLbl) pkLbl.textContent = `SPEC · ${NG.RtaEngine.getActiveSourceLabel()} · PEAK: ${FMT.hz(res.peakHz)}`;
-        }
-        return;
-      }
-    }
     const nBars = PEQ_RTA_BANDS;
     let pk = 0, pi = 0;
     // Sabit yerde dikey sıçrayan müzik/vokal enerjisi (yana akan dalga yok!)

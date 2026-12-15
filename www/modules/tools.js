@@ -33,7 +33,7 @@
 
   /* ---------------- Merkezi Tools State ---------------- */
   const T = (S.tools = {
-    activeTab: "rtaafs", // "rtaafs" | "siggen" | "recorder" | "cable"
+    activeTab: "rta", // "rta" | "rtaafs" | "siggen" | "recorder" | "cable"
     rta: {
       source: "MAIN LR",
       speed: "FAST", // "FAST" | "AVG"
@@ -374,7 +374,8 @@
     const tab = T.activeTab;
 
     topRail.innerHTML = `
-      <button type="button" class="rb ${tab === "rtaafs" ? "amber on" : ""}" data-tltab="rtaafs">RTA / AFS</button>
+      <button type="button" class="rb ${tab === "rta" ? "cyan on" : ""}" data-tltab="rta">RTA / SPEC</button>
+      <button type="button" class="rb ${tab === "rtaafs" ? "amber on" : ""}" data-tltab="rtaafs">AFS</button>
       <button type="button" class="rb ${tab === "siggen" ? "green on" : ""}" data-tltab="siggen">SIG GEN</button>
       <button type="button" class="rb ${tab === "recorder" ? "cyan on" : ""}" data-tltab="recorder">TÖREN / PLAY</button>
       <button type="button" class="rb ${tab === "cable" ? "cyan on" : ""}" data-tltab="cable">HAT / KABLO</button>
@@ -388,7 +389,21 @@
     const anyToolActive = !!(T.siggen.on || T.cable.loopActive || (T.player.playing && !T.player.ceremonySafe));
     const stopToolBtn = `<button type="button" class="rb ${anyToolActive ? "red on" : ""}" data-tlact="tl-stop-tools">■ TEST / SES<br>DURDUR</button>`;
 
-    if (tab === "rtaafs") {
+    if (tab === "rta") {
+      const appEl = $("app");
+      const isPhone = !!(appEl && appEl.classList.contains("is-phone"));
+      const rawM = (NG.RtaEngine && NG.RtaEngine.cfg.mode) || "both";
+      const m = (isPhone && rawM === "both") ? "bar" : rawM;
+      const sens = (NG.RtaEngine && NG.RtaEngine.cfg.sensitivity) || "MED";
+      const modeLbl = m === "spec" ? "L/R SPEC" : (m === "both" ? "İKİSİ" : "RTA BAR");
+      const modeCls = m === "spec" ? "amber on" : (m === "both" ? "green on" : "cyan on");
+      botRail.innerHTML = `
+        <button type="button" class="rb ${modeCls}" data-tlact="rta-viewmode">${modeLbl}</button>
+        <button type="button" class="rb cyan" data-tlact="rta-cfg">⚙ RTA<br>AYAR</button>
+        <button type="button" class="rb ${T.rta.freeze ? "amber on" : ""}" data-tlact="rta-freeze">❄ RTA<br>DONDUR</button>
+        ${m !== "bar" ? `<button type="button" class="rb ${sens === "HIGH" ? "green on" : ""}" data-tlact="rta-sens-cycle">HASSAS<br>${sens}</button>` : ""}
+      `;
+    } else if (tab === "rtaafs") {
       botRail.innerHTML = `
         <button type="button" class="rb ${T.feedback.enabled ? "amber on" : ""}" data-tlact="fb-toggle">AFS<br>${T.feedback.enabled ? "ON" : "OFF"}</button>
         <button type="button" class="rb cyan" data-tlact="fb-cut-peak">⚡ ÖTENİ<br>KES</button>
@@ -417,7 +432,67 @@
     }
   }
 
-  /* ---------------- 1) RTA & 6-BANT AFS GÖRÜNÜMÜ ---------------- */
+  /* ---------------- 0) ÖZEL RTA & STEREO L/R SPECTROGRAM GÖRÜNÜMÜ ---------------- */
+  function renderRtaProView() {
+    const rta = T.rta;
+    const tm = getToolsMixerMeta();
+    const eng = NG.RtaEngine;
+    const appEl = $("app");
+    const isPhone = !!(appEl && appEl.classList.contains("is-phone"));
+    const rawMode = (eng && eng.cfg.mode) || "both";
+    // Telefonda yalnızca BAR veya L/R SPEC; tablette varsayılan İKİSİ (bölünmüş)
+    const mode = (isPhone && rawMode === "both") ? "bar" : rawMode;
+    const isSpec = mode === "spec";
+    const isBoth = mode === "both";
+    const hasSpec = isSpec || isBoth;
+    const sens = (eng && eng.cfg.sensitivity) || "MED";
+    const pos = (eng && eng.cfg.pos) || "POST";
+    const nBands = eng && eng.getMixerBandCount ? eng.getMixerBandCount() : (tm.id === "qu24" ? 31 : 100);
+    const srcLabel = eng && eng.getActiveSourceLabel ? eng.getActiveSourceLabel() : "MAIN LR";
+    const showPos = tm.id !== "qu24";
+    const titleMode = isSpec ? "STEREO SPECTROGRAM" : (isBoth ? `${nBands}-BANT RTA + L/R SPECTROGRAM` : `${nBands}-BANT RTA`);
+
+    return `
+      <div class="tl-rtapro-shell">
+        <div class="tl-card tl-rtapro-card">
+          <div class="tl-ch tl-rtapro-head">
+            <div class="tl-ctitle">
+              <span>📊 ${tm.lbl} ${titleMode}</span>
+              <span class="tl-rta-src-chip" id="tlRtaProSrc">KANAL: ${esc(srcLabel)}</span>
+            </div>
+            <div class="tl-rta-tools">
+              <span class="tl-peak-pill" id="tlRtaProPeak">PEAK: ${fmtHz(rta.lastPeakHz)} (${rta.lastPeakDb.toFixed(1)} dB)</span>
+              <div class="tl-rtapro-seg">
+                <button type="button" class="${mode === "bar" ? "on" : ""}" data-tlact="rta-setmode" data-val="bar">${nBands}-BAR</button>
+                <button type="button" class="${mode === "spec" ? "on-am" : ""}" data-tlact="rta-setmode" data-val="spec">L/R SPEC</button>
+                ${!isPhone ? `<button type="button" class="${mode === "both" ? "on-gr" : ""}" data-tlact="rta-setmode" data-val="both">İKİSİ</button>` : ""}
+              </div>
+              ${showPos ? `<button type="button" class="tl-mini-btn ${pos === "PRE" ? "on-am" : "on"}" data-tlact="rta-pos-toggle">${pos}</button>` : ""}
+              <button type="button" class="tl-mini-btn" data-tlact="rta-cfg">⚙ RTA</button>
+              <button type="button" class="tl-mini-btn ${rta.freeze ? "on-am" : ""}" data-tlact="rta-freeze">❄ FREEZE</button>
+            </div>
+          </div>
+
+          <div class="tl-rtapro-stage ${hasSpec ? "is-spec" : ""}">
+            <canvas id="tlRtaProCanvas"></canvas>
+          </div>
+
+          ${hasSpec ? `
+            <div class="tl-rtapro-foot">
+              <div class="tl-rtapro-sens">
+                <span class="tl-sens-lbl">Sensitivity:</span>
+                <button type="button" class="tl-sens-btn ${sens === "LOW" ? "on" : ""}" data-tlact="rta-sens" data-val="LOW">Low</button>
+                <button type="button" class="tl-sens-btn ${sens === "MED" ? "on" : ""}" data-tlact="rta-sens" data-val="MED">Med</button>
+                <button type="button" class="tl-sens-btn ${sens === "HIGH" ? "on" : ""}" data-tlact="rta-sens" data-val="HIGH">High</button>
+              </div>
+              <span class="tl-rtapro-hint">Left / Right canlı şelale · 0–8 sn · PAFL veya seçili kanalı takip eder</span>
+            </div>
+          ` : ""}
+        </div>
+      </div>`;
+  }
+
+  /* ---------------- 1) 6-BANT AFS FEEDBACK AVCISI GÖRÜNÜMÜ ---------------- */
   function renderRtaAfsView() {
     const rta = T.rta;
     const fb = T.feedback;
@@ -431,11 +506,9 @@
       <div class="tl-rta-shell">
         <div class="tl-card tl-rta-card">
           <div class="tl-ch">
-            <div class="tl-ctitle">📊 CANLI RTA SPEKTRUM &amp; FEEDBACK AVCISI (${tm.rtaSrc})</div>
+            <div class="tl-ctitle">🎯 FEEDBACK AVCISI RTA (${tm.rtaSrc})</div>
             <div class="tl-rta-tools">
               <span class="tl-peak-pill" id="tlRtaPeakPill">PEAK: ${fmtHz(rta.lastPeakHz)} (${rta.lastPeakDb.toFixed(1)} dB)</span>
-              <button type="button" class="tl-mini-btn ${NG.RtaEngine && NG.RtaEngine.cfg.mode === "spec" ? "on-am" : "on"}" data-tlact="rta-viewmode">${NG.RtaEngine && NG.RtaEngine.cfg.mode === "spec" ? "SPECTRO" : "100-BAR"}</button>
-              <button type="button" class="tl-mini-btn" data-tlact="rta-cfg">⚙ RTA</button>
               <button type="button" class="tl-mini-btn ${rta.speed === "FAST" ? "on" : ""}" data-tlact="rta-speed" data-val="FAST">FAST</button>
               <button type="button" class="tl-mini-btn ${rta.speed === "AVG" ? "on" : ""}" data-tlact="rta-speed" data-val="AVG">AVG</button>
               <button type="button" class="tl-mini-btn ${rta.peakHold ? "on" : ""}" data-tlact="rta-pkhold">PEAK HOLD</button>
@@ -900,7 +973,8 @@
     if (!host) return;
 
     let bodyHtml = "";
-    if (T.activeTab === "rtaafs") bodyHtml = renderRtaAfsView();
+    if (T.activeTab === "rta") bodyHtml = renderRtaProView();
+    else if (T.activeTab === "rtaafs") bodyHtml = renderRtaAfsView();
     else if (T.activeTab === "siggen") bodyHtml = renderSigGenView();
     else if (T.activeTab === "recorder") bodyHtml = renderRecorderView();
     else bodyHtml = renderCableView();
@@ -928,8 +1002,42 @@
       /* RTA & AFS */
       case "rta-viewmode":
         if (NG.RtaEngine) {
-          NG.RtaEngine.cfg.mode = NG.RtaEngine.cfg.mode === "spec" ? "bar" : "spec";
-          try { localStorage.setItem("ngmix_rta_cfg_v1", JSON.stringify(NG.RtaEngine.cfg)); } catch (_) {}
+          const appEl = $("app");
+          const isPhone = !!(appEl && appEl.classList.contains("is-phone"));
+          const cur = NG.RtaEngine.cfg.mode || "both";
+          if (isPhone) {
+            NG.RtaEngine.cfg.mode = cur === "spec" ? "bar" : "spec";
+          } else {
+            NG.RtaEngine.cfg.mode = cur === "both" ? "bar" : (cur === "bar" ? "spec" : "both");
+          }
+          if (NG.RtaEngine.saveCfg) NG.RtaEngine.saveCfg();
+        }
+        break;
+      case "rta-setmode":
+        if (NG.RtaEngine && (val === "bar" || val === "spec" || val === "both")) {
+          NG.RtaEngine.cfg.mode = val;
+          if (NG.RtaEngine.saveCfg) NG.RtaEngine.saveCfg();
+        }
+        break;
+      case "rta-sens":
+        if (NG.RtaEngine && (val === "LOW" || val === "MED" || val === "HIGH")) {
+          NG.RtaEngine.cfg.sensitivity = val;
+          if (NG.RtaEngine.saveCfg) NG.RtaEngine.saveCfg();
+        }
+        break;
+      case "rta-sens-cycle":
+        if (NG.RtaEngine) {
+          const cur = NG.RtaEngine.cfg.sensitivity || "MED";
+          NG.RtaEngine.cfg.sensitivity = cur === "LOW" ? "MED" : (cur === "MED" ? "HIGH" : "LOW");
+          if (NG.RtaEngine.saveCfg) NG.RtaEngine.saveCfg();
+        }
+        break;
+      case "rta-pos-toggle":
+        if (NG.RtaEngine) {
+          NG.RtaEngine.cfg.pos = NG.RtaEngine.cfg.pos === "PRE" ? "POST" : "PRE";
+          if (NG.G) NG.G.rtaPost = (NG.RtaEngine.cfg.pos === "POST");
+          if (NG.MixerBridge && NG.MixerBridge.setRtaPos) NG.MixerBridge.setRtaPos(NG.RtaEngine.cfg.pos === "POST");
+          if (NG.RtaEngine.saveCfg) NG.RtaEngine.saveCfg();
         }
         break;
       case "rta-cfg":
@@ -1292,6 +1400,9 @@
       tlLastTs = now;
       const t = now * 0.001;
 
+      const rtaProCv = $("tlRtaProCanvas");
+      if (rtaProCv) drawRtaProCanvas(rtaProCv);
+
       const rtaCv = $("tlRtaCanvas");
       if (rtaCv) drawRtaCanvas(rtaCv, t);
 
@@ -1299,6 +1410,32 @@
       if (sgCv) drawSigGenWave(sgCv, t);
     };
     animRaf = requestAnimationFrame(step);
+  }
+
+  function drawRtaProCanvas(cv) {
+    const g = prepCanvas(cv);
+    if (!g || !NG.RtaEngine) return;
+    const { ctx, W, H } = g;
+    const eng = NG.RtaEngine;
+    const appEl = $("app");
+    const isPhone = !!(appEl && appEl.classList.contains("is-phone"));
+    const rawMode = eng.cfg.mode || "both";
+    const mode = (isPhone && rawMode === "both") ? "bar" : rawMode;
+    const res = mode === "spec"
+      ? eng.drawStereoSpec("toolsRtaPro", ctx, W, H, performance.now(), { freeze: T.rta.freeze })
+      : (mode === "both" && eng.drawSplitRtaAndSpec
+          ? eng.drawSplitRtaAndSpec("toolsRtaPro", ctx, W, H, performance.now(), { freeze: T.rta.freeze })
+          : eng.draw("toolsRtaPro", ctx, W, H, performance.now(), { forceMode: "bar", freeze: T.rta.freeze, drawGrid: true, drawAxes: true }));
+
+    T.rta.lastPeakHz = res.peakHz;
+    T.rta.lastPeakDb = res.peakDb;
+    const pkEl = $("tlRtaProPeak");
+    if (pkEl) pkEl.textContent = `PEAK: ${fmtHz(res.peakHz)} (${res.peakDb.toFixed(1)} dB)`;
+    const srcEl = $("tlRtaProSrc");
+    if (srcEl && eng.getActiveSourceLabel) {
+      const want = `KANAL: ${eng.getActiveSourceLabel()}`;
+      if (srcEl.textContent !== want) srcEl.textContent = want;
+    }
   }
 
   function drawRtaCanvas(cv, t) {
@@ -1322,15 +1459,6 @@
     for (let i = 1; i < 5; i++) {
       const y = (H / 5) * i;
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
-    }
-
-    if (NG.RtaEngine && NG.RtaEngine.cfg.mode === "spec") {
-      const spRes = NG.RtaEngine.draw("toolsRta", ctx, W, H, performance.now(), { freeze: rta.freeze, alpha: 0.94 });
-      rta.lastPeakHz = spRes.peakHz;
-      rta.lastPeakDb = spRes.peakDb;
-      const pkEl = $("tlRtaPeakPill");
-      if (pkEl) pkEl.textContent = `SPEC · PEAK: ${fmtHz(spRes.peakHz)} (${spRes.peakDb.toFixed(1)} dB)`;
-      return;
     }
 
     const br = NG.MixerBridge;
