@@ -1,6 +1,6 @@
 /* =========================================================
    NEXTGEN MIX · modules/meters-utility.js
-   Üst Menü Meters Sayfası + Utility Yüzer Paneller + Hızlı Snapshot/MG Barı
+   Üst Menü Qu-Pad Tarzı Canlı Meters Sayfası
    ========================================================= */
 (() => {
   'use strict';
@@ -15,10 +15,6 @@
   let metersRafId = 0;
   let lastMeterFrame = 0;
   let meterStrips = []; // { el, grp, idx, tk, ti, defCode, fill, pk, gr, fdr, flgM, flgP, ledG, ledC, tag, peakVal }
-
-  let utilOpen = false;
-  let utilTab = 'buses'; // 'buses' | 'dcas' | 'u1' | 'u2' | 'spill'
-  let chClipboard = null;
 
   function getActiveMixerFam() {
     const m = (NG.S && NG.S.mixer) || 'xr18';
@@ -414,237 +410,7 @@
     }
   }
 
-  /* ---------------- 2) UTILITY YÜZER PANELLER & HIZLI SNAPSHOT / MG BARI ---------------- */
-  let drawerEl = null;
-  function ensureDrawer() {
-    if (drawerEl) return drawerEl;
-    drawerEl = document.createElement('aside');
-    drawerEl.id = 'utilDrawer';
-    drawerEl.className = 'util-drawer hidden';
-    document.body.appendChild(drawerEl);
-    return drawerEl;
-  }
-
-  function renderUtilityDrawer() {
-    const el = ensureDrawer();
-    const S = NG.S || {};
-    const G = NG.G || {};
-    const hwSnap = S.hwSnapState || { index: 1, name: 'Snapshot 01', names: [] };
-    const snapName = hwSnap.name || (hwSnap.names && hwSnap.names[hwSnap.index - 1]) || ('Snap ' + String(hwSnap.index).padStart(2, '0'));
-    const mgMute = Array.isArray(G.mgMute) ? G.mgMute : [false, false, false, false];
-
-    // Aktif yüzer panel içeriği
-    let cardsHtml = '';
-    if (utilTab === 'buses') {
-      const busNames = NG.BUS_NAMES || [];
-      const busDb = Array.isArray(G.busDb) ? G.busDb : [0, 0, 0, 0, 0, 0];
-      const busMute = Array.isArray(G.busMute) ? G.busMute : [];
-      cardsHtml = busDb.slice(0, 6).map((db, i) => `
-        <div class="util-fcard">
-          <div class="util-fcard-top"><b>BUS ${i + 1} · ${busNames[i] || ''}</b><span>${db <= -90 ? '-∞' : db.toFixed(1) + 'dB'}</span></div>
-          <input type="range" min="-60" max="10" step="0.5" value="${clamp(db, -60, 10)}" data-uf="bus" data-ui="${i}">
-          <div class="util-fcard-btns">
-            <button type="button" class="${busMute[i] ? 'muted' : ''}" data-um="bus" data-ui="${i}">MUTE</button>
-            <button type="button" class="sof" data-usof="bus${i}">SOF</button>
-          </div>
-        </div>`).join('');
-    } else if (utilTab === 'dcas') {
-      const dcaNames = G.dcaNames || ['DCA 1', 'DCA 2', 'DCA 3', 'DCA 4'];
-      const dcaDb = Array.isArray(G.dcaDb) ? G.dcaDb : [0, 0, 0, 0];
-      const dcaMute = Array.isArray(G.dcaMute) ? G.dcaMute : [];
-      cardsHtml = dcaDb.slice(0, 4).map((db, i) => `
-        <div class="util-fcard">
-          <div class="util-fcard-top"><b>${dcaNames[i] || ('DCA ' + (i + 1))}</b><span>${db <= -90 ? '-∞' : db.toFixed(1) + 'dB'}</span></div>
-          <input type="range" min="-60" max="10" step="0.5" value="${clamp(db, -60, 10)}" data-uf="dca" data-ui="${i}">
-          <div class="util-fcard-btns">
-            <button type="button" class="${dcaMute[i] ? 'muted' : ''}" data-um="dca" data-ui="${i}">MUTE</button>
-            <button type="button" class="sof" data-uspill="${i}">SPILL</button>
-          </div>
-        </div>`).join('');
-    } else if (utilTab === 'u1' || utilTab === 'u2') {
-      const layKey = utilTab === 'u1' ? 'c1' : 'c2';
-      const items = (S.custom && S.custom[layKey]) || [];
-      const chIds = items.filter(x => String(x).startsWith('ch:')).map(x => +String(x).slice(3));
-      cardsHtml = chIds.length ? chIds.map(ci => {
-        const c = S.ch && S.ch[ci];
-        if (!c) return '';
-        return `
-          <div class="util-fcard">
-            <div class="util-fcard-top"><b>CH${String(ci + 1).padStart(2, '0')} · ${c.name}</b><span>${c.db <= -90 ? '-∞' : c.db.toFixed(1) + 'dB'}</span></div>
-            <input type="range" min="-60" max="10" step="0.5" value="${clamp(c.db, -60, 10)}" data-uf="ch" data-ui="${ci}">
-            <div class="util-fcard-btns">
-              <button type="button" class="${c.mute ? 'muted' : ''}" data-um="ch" data-ui="${ci}">MUTE</button>
-            </div>
-          </div>`;
-      }).join('') : '<div style="grid-column:1/-1;color:#8aa4be;font-size:11.5px;padding:10px">Bu User katmanı boş — Routing → Custom Layer ekranından kanal ekleyin.</div>';
-    } else {
-      // DCA Spill (seçili DCA 1..4 üyeleri)
-      const dIdx = S._utilSpillDca || 0;
-      const members = (S.ch || []).map((c, idx) => ({ c, idx })).filter(x => x.c && x.c.dca && x.c.dca[dIdx]);
-      cardsHtml = `
-        <div style="grid-column:1/-1;display:flex;gap:4px;margin-bottom:2px">
-          ${[0, 1, 2, 3].map(d => `<button type="button" class="util-qbtn ${d === dIdx ? 'cy' : ''}" data-uspillpick="${d}">DCA ${d + 1}</button>`).join('')}
-        </div>
-        ${members.length ? members.map(({ c, idx }) => `
-          <div class="util-fcard">
-            <div class="util-fcard-top"><b>CH${String(idx + 1).padStart(2, '0')} · ${c.name}</b><span>${c.db <= -90 ? '-∞' : c.db.toFixed(1) + 'dB'}</span></div>
-            <input type="range" min="-60" max="10" step="0.5" value="${clamp(c.db, -60, 10)}" data-uf="ch" data-ui="${idx}">
-            <div class="util-fcard-btns">
-              <button type="button" class="${c.mute ? 'muted' : ''}" data-um="ch" data-ui="${idx}">MUTE</button>
-            </div>
-          </div>`).join('') : '<div style="grid-column:1/-1;color:#8aa4be;font-size:11.5px;padding:8px">Bu DCA grubuna atanmış kanal yok.</div>'}
-      `;
-    }
-
-    el.innerHTML = `
-      <div class="util-hdr">
-        <b>🧰 UTILITY · HIZLI SNAPSHOT, MUTE GRUP &amp; YÜZER PANELLER</b>
-        <button type="button" class="util-x" id="utilCloseBtn">✕</button>
-      </div>
-
-      <!-- Hızlı Snapshot Araç Çubuğu -->
-      <div class="util-quick-strip">
-        <button type="button" class="util-qbtn" id="uSnapPrev">◀</button>
-        <div class="util-snap-pill" id="uSnapLbl">#${String(hwSnap.index).padStart(2, '0')} · ${snapName}</div>
-        <button type="button" class="util-qbtn" id="uSnapNext">▶</button>
-        <button type="button" class="util-qbtn gr" id="uSnapGo">⚡ GO</button>
-        <button type="button" class="util-qbtn am" id="uSnapSave">💾 SAVE</button>
-      </div>
-
-      <!-- Kanal Copy / Paste + Clr Solo + Mute Group 1–4 -->
-      <div class="util-quick-strip">
-        <button type="button" class="util-qbtn cy" id="uChCopy">⧉ COPY CH</button>
-        <button type="button" class="util-qbtn ${chClipboard ? 'gr' : ''}" id="uChPaste" ${chClipboard ? '' : 'disabled'}>📋 PASTE</button>
-        <button type="button" class="util-qbtn am" id="uClrSolo">🎧 CLR SOLO</button>
-        ${[0, 1, 2, 3].map(k => `
-          <button type="button" class="util-qbtn ${mgMute[k] ? 'mg-on' : ''}" data-umg="${k}">MG ${k + 1}</button>
-        `).join('')}
-      </div>
-
-      <!-- Yüzer Hızlı Erişim Sekmeleri -->
-      <div class="util-tabs">
-        <button type="button" class="${utilTab === 'buses' ? 'on' : ''}" data-utab="buses">BUSES</button>
-        <button type="button" class="${utilTab === 'dcas' ? 'on' : ''}" data-utab="dcas">DCAs</button>
-        <button type="button" class="${utilTab === 'u1' ? 'on' : ''}" data-utab="u1">USER 1</button>
-        <button type="button" class="${utilTab === 'u2' ? 'on' : ''}" data-utab="u2">USER 2</button>
-        <button type="button" class="${utilTab === 'spill' ? 'on' : ''}" data-utab="spill">DCA SPILL</button>
-      </div>
-
-      <div class="util-fader-grid">${cardsHtml}</div>
-    `;
-
-    $('#utilCloseBtn', el).onclick = () => toggleUtility(false);
-    $$('[data-utab]', el).forEach(b => b.onclick = () => { utilTab = b.dataset.utab; renderUtilityDrawer(); });
-    $$('[data-uspillpick]', el).forEach(b => b.onclick = () => { S._utilSpillDca = +b.dataset.uspillpick; renderUtilityDrawer(); });
-    $$('[data-uspill]', el).forEach(b => b.onclick = () => { S._utilSpillDca = +b.dataset.uspill; utilTab = 'spill'; renderUtilityDrawer(); });
-
-    // Snapshot kontrolleri
-    $('#uSnapPrev', el).onclick = () => {
-      if (!S.hwSnapState) S.hwSnapState = { index: 1, name: '', names: [] };
-      S.hwSnapState.index = Math.max(1, (S.hwSnapState.index || 1) - 1);
-      renderUtilityDrawer();
-    };
-    $('#uSnapNext', el).onclick = () => {
-      if (!S.hwSnapState) S.hwSnapState = { index: 1, name: '', names: [] };
-      S.hwSnapState.index = Math.min(64, (S.hwSnapState.index || 1) + 1);
-      renderUtilityDrawer();
-    };
-    $('#uSnapGo', el).onclick = () => {
-      const idx = (S.hwSnapState && S.hwSnapState.index) || 1;
-      if (NG.MixerBridge && NG.MixerBridge.loadSnapshot) NG.MixerBridge.loadSnapshot(idx);
-      if (NG.showToast) NG.showToast(`⚡ Snapshot #${idx} yüklendi`);
-    };
-    $('#uSnapSave', el).onclick = () => {
-      const idx = (S.hwSnapState && S.hwSnapState.index) || 1;
-      const nm = (S.hwSnapState && S.hwSnapState.name) || ('Snap_' + String(idx).padStart(2, '0'));
-      if (NG.MixerBridge && NG.MixerBridge.saveSnapshot) NG.MixerBridge.saveSnapshot(idx, nm);
-      if (NG.showToast) NG.showToast(`💾 Snapshot #${idx} kaydedildi`);
-    };
-
-    // Copy / Paste Kanal + Clr Solo + MG 1-4
-    $('#uChCopy', el).onclick = () => {
-      const ch = S.ch && S.ch[S.sel || 0];
-      if (!ch) return;
-      chClipboard = JSON.parse(JSON.stringify({ eq: ch.eq, gate: ch.gate, comp: ch.comp, lc: ch.lc, lcFreq: ch.lcFreq, pan: ch.pan }));
-      if (NG.showToast) NG.showToast(`⧉ CH${String((S.sel || 0) + 1).padStart(2, '0')} DSP kopyalandı`);
-      renderUtilityDrawer();
-    };
-    $('#uChPaste', el).onclick = () => {
-      const ch = S.ch && S.ch[S.sel || 0];
-      if (!ch || !chClipboard) return;
-      Object.assign(ch, JSON.parse(JSON.stringify(chClipboard)));
-      if (NG.renderAll) NG.renderAll();
-      if (NG.showToast) NG.showToast(`📋 CH${String((S.sel || 0) + 1).padStart(2, '0')} üzerine yapıştırıldı`);
-    };
-    $('#uClrSolo', el).onclick = () => {
-      const clr = $('#clrPafl');
-      if (clr) clr.click();
-      else { S.pafl = null; if (NG.renderAll) NG.renderAll(); }
-    };
-    $$('[data-umg]', el).forEach(b => b.onclick = () => {
-      const k = +b.dataset.umg;
-      if (!Array.isArray(G.mgMute)) G.mgMute = [false, false, false, false];
-      G.mgMute[k] = !G.mgMute[k];
-      if (NG.MixerBridge && NG.MixerBridge.setMuteGroup) NG.MixerBridge.setMuteGroup(k, G.mgMute[k]);
-      if (NG.renderAll) NG.renderAll();
-      renderUtilityDrawer();
-    });
-
-    // Canlı fader ve mute kontrolleri
-    $$('[data-uf]', el).forEach(inp => inp.oninput = () => {
-      const kind = inp.dataset.uf;
-      const idx = +inp.dataset.ui;
-      const db = Number(inp.value);
-      const valSpan = inp.closest('.util-fcard').querySelector('.util-fcard-top span');
-      if (valSpan) valSpan.textContent = db <= -60 ? '-∞' : db.toFixed(1) + 'dB';
-      if (kind === 'bus' && G.busDb) {
-        G.busDb[idx] = db <= -60 ? -100 : db;
-        if (NG.MixerBridge && NG.MixerBridge.setFader) NG.MixerBridge.setFader('bus', idx, G.busDb[idx]);
-      } else if (kind === 'dca' && G.dcaDb) {
-        G.dcaDb[idx] = db <= -60 ? -100 : db;
-        if (NG.MixerBridge && NG.MixerBridge.setDcaFader) NG.MixerBridge.setDcaFader(idx, G.dcaDb[idx]);
-      } else if (kind === 'ch' && S.ch && S.ch[idx]) {
-        S.ch[idx].db = db <= -60 ? -100 : db;
-        if (NG.MixerBridge && NG.MixerBridge.setFader) NG.MixerBridge.setFader('ch', idx, S.ch[idx].db);
-      }
-      if (NG.renderAll) NG.renderAll();
-    });
-    $$('[data-um]', el).forEach(btn => btn.onclick = () => {
-      const kind = btn.dataset.um;
-      const idx = +btn.dataset.ui;
-      if (kind === 'bus' && G.busMute) {
-        G.busMute[idx] = !G.busMute[idx];
-        if (NG.MixerBridge && NG.MixerBridge.setMute) NG.MixerBridge.setMute('bus', idx, G.busMute[idx]);
-      } else if (kind === 'dca' && G.dcaMute) {
-        G.dcaMute[idx] = !G.dcaMute[idx];
-        if (NG.MixerBridge && NG.MixerBridge.setDcaMute) NG.MixerBridge.setDcaMute(idx, G.dcaMute[idx]);
-      } else if (kind === 'ch' && S.ch && S.ch[idx]) {
-        S.ch[idx].mute = !S.ch[idx].mute;
-        if (NG.MixerBridge && NG.MixerBridge.setMute) NG.MixerBridge.setMute('ch', idx, S.ch[idx].mute);
-      }
-      if (NG.renderAll) NG.renderAll();
-      renderUtilityDrawer();
-    });
-    $$('[data-usof]', el).forEach(btn => btn.onclick = () => {
-      if (NG.G) NG.G.mTarget = btn.dataset.usof;
-      if (NG.renderAll) NG.renderAll();
-      toggleUtility(false);
-    });
-  }
-
-  function toggleUtility(force) {
-    utilOpen = typeof force === 'boolean' ? force : !utilOpen;
-    const dr = ensureDrawer();
-    dr.classList.toggle('hidden', !utilOpen);
-    const topBtn = $('#btnTopUtility');
-    if (topBtn) topBtn.classList.toggle('on', utilOpen);
-    if (utilOpen) renderUtilityDrawer();
-  }
-
   function boot() {
-    const topBtn = $('#btnTopUtility');
-    if (topBtn) topBtn.onclick = () => toggleUtility();
-
     // Meters açıkken sol raydaki (DSP / Katman) tuşuna basınca anında Processing'e dön
     ['#railTop', '#railBot'].forEach(sel => {
       const el = $(sel);
@@ -673,9 +439,7 @@
     stopMetersLoop,
     togglePeakHold,
     resetPeaks,
-    isPeakHold: () => metersPeakHold,
-    toggleUtility,
-    renderUtilityDrawer
+    isPeakHold: () => metersPeakHold
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

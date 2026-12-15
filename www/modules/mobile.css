@@ -1298,23 +1298,7 @@
   #app.is-phone .rt-pool-grid { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
 }
 
-/* ---------- 7) YENİ MODÜLLER MOBİL YATAY UYUMLULUĞU (UTIL, RTA/GEQ, GATE/COMP, METERS, CUE, SETUP) ---------- */
-#app.is-phone .util-top-btn {
-  height: 30px !important;
-  padding: 0 7px !important;
-  font-size: 9px !important;
-  gap: 3px !important;
-}
-#app.is-phone .util-drawer {
-  top: 44px !important;
-  right: 6px !important;
-  width: min(460px, calc(100vw - 12px)) !important;
-  max-height: calc(100vh - 50px) !important;
-  padding: 8px !important;
-  gap: 6px !important;
-}
-#app.is-phone .util-tabs button { height: 26px !important; font-size: 8.5px !important; }
-#app.is-phone .util-qbar button { height: 26px !important; font-size: 8.5px !important; padding: 0 6px !important; }
+/* ---------- 7) YENİ MODÜLLER MOBİL YATAY UYUMLULUĞU (RTA/GEQ, GATE/COMP, METERS, CUE, SETUP) ---------- */
 
 /* PEQ üst ince RTA şeridi & XR18 Bus/LR PEQ-GEQ-TEQ çubuğu */
 #app.is-phone .peq-rta-pillbar {
