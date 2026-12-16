@@ -198,11 +198,11 @@ function ensureScenesState() {
   ];
 
   const defCues = [
-    { id: 'Q01', name: 'Salon Kapı Açılış · Fon',    type: 'media',  sceneId: '001', fade: 2.0, follow: 0.0, note: 'Konuklar yerleşirken yumuşak giriş müziği.' },
-    { id: 'Q02', name: 'Sunucu Anons & Hoş Geldiniz', type: 'speech', sceneId: '002', fade: 1.5, follow: 0.0, note: 'Işıklar kısılır, Kürsü 1 ve Telsiz 1 açılır.' },
-    { id: 'Q03', name: 'Tanıtım Filmi (VTR)',         type: 'media',  sceneId: '003', fade: 1.0, follow: 0.0, note: 'Reji işaretiyle PC L/R videosu başlar.' },
-    { id: 'Q04', name: '1. Perde · Canlı Konser',     type: 'song',   sceneId: '004', fade: 2.0, follow: 0.0, note: 'Orkestra girişi — tüm vokal ve enstrümanlar aktif.' },
-    { id: 'Q05', name: 'Final & Kapanış Müziği',      type: 'final',  sceneId: '001', fade: 3.0, follow: 0.0, note: 'Alkış sonrası 3 saniyede yumuşak çıkış fonu.' }
+    { id: 'Q01', name: 'Salon Kapı Açılış · Fon',    type: 'media',  sceneId: '001', hwSnap: 1, fade: 2.0, follow: 0.0, note: 'Konuklar yerleşirken yumuşak giriş müziği.', media: { enabled: true, action: 'cue', cueNum: 1, customOsc: '' } },
+    { id: 'Q02', name: 'Sunucu Anons & Hoş Geldiniz', type: 'speech', sceneId: '002', hwSnap: 2, fade: 1.5, follow: 0.0, note: 'Işıklar kısılır, Kürsü 1 ve Telsiz 1 açılır.', media: { enabled: true, action: 'cue', cueNum: 2, customOsc: '' } },
+    { id: 'Q03', name: 'Tanıtım Filmi (VTR)',         type: 'media',  sceneId: '003', hwSnap: 3, fade: 1.0, follow: 0.0, note: 'Reji işaretiyle PC L/R videosu başlar.', media: { enabled: true, action: 'cue', cueNum: 3, customOsc: '' } },
+    { id: 'Q04', name: '1. Perde · Canlı Konser',     type: 'song',   sceneId: '004', hwSnap: 4, fade: 2.0, follow: 0.0, note: 'Orkestra girişi — tüm vokal ve enstrümanlar aktif.', media: { enabled: true, action: 'cue', cueNum: 4, customOsc: '' } },
+    { id: 'Q05', name: 'Final & Kapanış Müziği',      type: 'final',  sceneId: '001', hwSnap: 5, fade: 3.0, follow: 0.0, note: 'Alkış sonrası 3 saniyede yumuşak çıkış fonu.', media: { enabled: true, action: 'fadeaudio', cueNum: 5, customOsc: '' } }
   ];
 
   const defRf = {
@@ -511,6 +511,29 @@ function applySceneSnapshot(sc, overrideFadeSec, onDone) {
   }
 }
 
+function ensureCueMedia(cue, idx = 0) {
+  if (!cue) return { enabled: true, action: 'cue', cueNum: idx + 1, customOsc: '' };
+  if (typeof cue.hwSnap !== 'number') cue.hwSnap = 0;
+  if (!cue.media || typeof cue.media !== 'object') {
+    cue.media = { enabled: true, action: 'cue', cueNum: idx + 1, customOsc: '' };
+  }
+  return cue.media;
+}
+
+function fmtCueMediaBadge(cue, idx = 0) {
+  const m = ensureCueMedia(cue, idx);
+  if (m.enabled === false) return '<span class="cb-media-badge off">Medya Kapalı</span>';
+  const act = m.action || 'cue';
+  if (act === 'cue') return `<span class="cb-media-badge">🎬 CUE #${m.cueNum || (idx + 1)}</span>`;
+  if (act === 'custom') return `<span class="cb-media-badge">📡 ${esc((m.customOsc || '/osc').slice(0, 14))}</span>`;
+  const labels = {
+    go: '▶ GO', next: '⏭ NEXT', prev: '⏮ PREV', pause: '⏸ PAUSE',
+    blackout: '⬛ BLK', fadeaudio: '🔇 FADE', stop: '⏹ STOP',
+    'pdf-next': '📄 PDF+', 'pdf-prev': '📄 PDF-'
+  };
+  return `<span class="cb-media-badge">${labels[act] || act.toUpperCase()}</span>`;
+}
+
 function triggerCueByIndex(cueIdx) {
   const st = S.scState;
   const cue = st.cues[cueIdx];
@@ -522,6 +545,24 @@ function triggerCueByIndex(cueIdx) {
   st.cueSelIdx = cueIdx;
   st.cueNextIdx = (cueIdx + 1 < st.cues.length) ? (cueIdx + 1) : cueIdx;
   st.loadedIdx = st.list.indexOf(sc);
+
+  // 1) Donanım Mikser Snapshot / Sahne komutu (varsa)
+  const hwSlot = parseInt(cue.hwSnap, 10) || 0;
+  if (hwSlot > 0 && NG.MixerBridge) {
+    if (NG.CueBridge && typeof NG.CueBridge.markLocalHwSnapSent === 'function') {
+      NG.CueBridge.markLocalHwSnapSent(hwSlot);
+    }
+    if (S.hwSnapState) S.hwSnapState.index = hwSlot;
+    NG.MixerBridge.loadHardwareSnapshot(hwSlot);
+  }
+
+  // 2) Eşzamanlı Hedef Medya / NG Cue / Dış Uygulama Tetikleme Paketi
+  if (NG.CueBridge && typeof NG.CueBridge.fireCue === 'function') {
+    const mRes = NG.CueBridge.fireCue(cue);
+    if (mRes && !mRes.skipped && typeof NG.showToast === 'function') {
+      NG.showToast(`${mRes.ok ? '🎯' : '⚠'} ${cue.id} · ${mRes.route}: ${mRes.detail}`);
+    }
+  }
 
   const nextIdx = (cueIdx + 1 < st.cues.length) ? (cueIdx + 1) : -1;
   const followSec = Number(cue.follow || 0);
@@ -547,6 +588,33 @@ function triggerCueByIndex(cueIdx) {
   });
   NG.renderScenes();
 }
+
+/* Çift Yönlü Durum Senkronizasyonu: Mikserden aktif sahne değişince aktif Cue satırını güncelle */
+NG.syncCueFromMixerScene = function(slot1, source = 'mixer') {
+  ensureScenesState();
+  const st = S.scState;
+  if (!st || !Array.isArray(st.cues) || !st.cues.length) return false;
+  const slot = parseInt(slot1, 10) || 0;
+  if (slot <= 0) return false;
+
+  // Önce doğrudan hwSnap eşleşmesine, yoksa sceneId sayısal eşleşmesine bak
+  let matchIdx = st.cues.findIndex(c => (parseInt(c.hwSnap, 10) || 0) === slot);
+  if (matchIdx < 0) {
+    matchIdx = st.cues.findIndex(c => (parseInt(c.sceneId, 10) || 0) === slot);
+  }
+  if (matchIdx < 0) return false;
+
+  st.cueActiveIdx = matchIdx;
+  st.cueSelIdx = matchIdx;
+  st.cueNextIdx = (matchIdx + 1 < st.cues.length) ? (matchIdx + 1) : matchIdx;
+
+  const matchedCue = st.cues[matchIdx];
+  if (typeof NG.showToast === 'function') {
+    NG.showToast(`🔄 Mikser Senkron (${String(source).toUpperCase()}): Sahne #${slot} → ${matchedCue.id} · ${matchedCue.name}`);
+  }
+  if (S.screen === 'scenes') NG.renderScenes();
+  return true;
+};
 
 function restoreUndoSnap() {
   const st = S.scState;
@@ -617,7 +685,13 @@ function buildCueListHtml(st) {
   const nextCue = st.cues[st.cueNextIdx] || st.cues[0] || null;
   const selCue = st.cues[st.cueSelIdx] || st.cues[0];
   const selType = selCue ? getCueTypeMeta(selCue.type) : CUE_TYPES[0];
+  const selMedia = selCue ? ensureCueMedia(selCue, st.cueSelIdx) : null;
   const elapsed = showTimer.running ? (showTimer.elapsedMs + (Date.now() - showTimer.startTs)) : showTimer.elapsedMs;
+  const cb = NG.CueBridge;
+  const cbStat = cb && cb.getStatusSummary ? cb.getStatusSummary() : { modeShort: 'LOCAL', detail: 'Hazır', online: true };
+  const bidirOn = cb && cb.cfg ? !!cb.cfg.bidirSync : true;
+  const hwMeta = getActiveHwMeta();
+  const quickActs = (cb && Array.isArray(cb.ACTIONS)) ? cb.ACTIONS : [];
 
   return `
     <div class="cue-shell">
@@ -629,7 +703,7 @@ function buildCueListHtml(st) {
             <b>${actCue ? actCue.id : '—'}</b>
           </div>
           <div class="cue-c-name">${actCue ? esc(actCue.name) : 'Henüz Cue başlatılmadı'}</div>
-          <div class="cue-c-sub">${actCue ? ('Sahne S' + actCue.sceneId + ' · Fade ' + Number(actCue.fade || 0).toFixed(1) + 's') : 'GO NEXT ile gösteriyi başlatın'}</div>
+          <div class="cue-c-sub">${actCue ? ('Sahne S' + actCue.sceneId + (actCue.hwSnap > 0 ? ' · HW#' + actCue.hwSnap : '') + ' · Fade ' + Number(actCue.fade || 0).toFixed(1) + 's') : 'GO ile sahne + medya akışını başlatın'}</div>
         </div>
 
         <div class="cue-card next">
@@ -638,12 +712,12 @@ function buildCueListHtml(st) {
             <b>${nextCue ? nextCue.id : '—'}</b>
           </div>
           <div class="cue-c-name">${nextCue ? esc(nextCue.name) : 'Liste Sonu'}</div>
-          <div class="cue-c-sub">${nextCue ? ('Fade ' + Number(nextCue.fade || 0).toFixed(1) + 's' + (nextCue.follow > 0 ? ' · Auto-Follow ' + nextCue.follow.toFixed(1) + 's' : '') + ' · ' + esc(nextCue.note || '').slice(0, 46)) : ''}</div>
+          <div class="cue-c-sub">${nextCue ? ('Fade ' + Number(nextCue.fade || 0).toFixed(1) + 's' + (nextCue.follow > 0 ? ' · Auto-Follow ' + nextCue.follow.toFixed(1) + 's' : '') + ' · ' + esc(nextCue.note || '').slice(0, 42)) : ''}</div>
         </div>
 
         <div class="cue-go-cluster">
           <button type="button" class="cue-btn-prev" id="cuePrevGo" title="Önceki Cue">◀ ÖNCEKİ</button>
-          <button type="button" class="cue-btn-go" id="cueGoNext">▶ SIRADAKİNİ YÜKLE</button>
+          <button type="button" class="cue-btn-go" id="cueGoNext">▶ GO (SAHNE + MEDYA)</button>
           <button type="button" class="cue-btn-undo" id="cueUndoBtn" ${st.undoSnap ? '' : 'disabled'} title="Son yükleme işlemini geri al">↩ GERİ AL</button>
         </div>
 
@@ -654,6 +728,25 @@ function buildCueListHtml(st) {
             <button type="button" id="scClockToggle">${showTimer.running ? '⏸' : '▶'}</button>
             <button type="button" id="scClockReset">↺</button>
           </div>
+        </div>
+      </div>
+
+      <!-- NG CUE & DIŞ UYGULAMA TETİKLEME KÖPRÜSÜ ŞERİDİ -->
+      <div class="cb-bar">
+        <button type="button" class="cb-bar-btn" id="cbOpenSettings" title="4 Modlu Hedef Seçici ve Köprü Ayarları">
+          <span class="cb-led ${cbStat.online ? 'on' : ''}"></span>
+          <span class="cb-mode-tag">${esc(cbStat.modeShort)}</span>
+          <span class="cb-detail">${esc(cbStat.detail)}</span>
+          <span>⚙ HEDEF</span>
+        </button>
+        <span class="cb-sync-pill ${bidirOn ? '' : 'off'}" title="Mikserden sahne değişince aktif Cue otomatik güncellenir">
+          🔄 ÇİFT YÖNLÜ SYNC: ${bidirOn ? 'AÇIK' : 'KAPALI'}
+        </span>
+        <div class="cb-quick-acts">
+          <button type="button" class="cb-qbtn go" data-cbquick="go" title="Hedef uygulamaya anında GO gönder">▶ MEDYA GO</button>
+          <button type="button" class="cb-qbtn warn" data-cbquick="blackout" title="Hedef ekrana Blackout gönder">⬛ BLK</button>
+          <button type="button" class="cb-qbtn" data-cbquick="fadeaudio" title="Hedef sesleri yumuşak kıs">🔇 FADE</button>
+          <button type="button" class="cb-qbtn stop" data-cbquick="stop" title="Hedef medya acil durdur">⏹ STOP</button>
         </div>
       </div>
 
@@ -668,7 +761,7 @@ function buildCueListHtml(st) {
       <div class="cue-body">
         <div class="sc-col-left">
           <div class="sc-top-bar">
-            <b class="sc-sec-title">🎭 EVRENSEL CUE LİSTESİ (${st.cues.length} ADIM)</b>
+            <b class="sc-sec-title">🎭 BİRLEŞİK CUE LİSTESİ (${st.cues.length} ADIM)</b>
             <button type="button" class="sc-step-btn" id="cueMoveUp" title="Seçili Cue'yu yukarı taşı">▲</button>
             <button type="button" class="sc-step-btn" id="cueMoveDn" title="Seçili Cue'yu aşağı taşı">▼</button>
             <button type="button" class="sc-new-btn" id="cueAddBtn">+ YENİ CUE</button>
@@ -676,7 +769,7 @@ function buildCueListHtml(st) {
           <div class="sc-table-wrap">
             <table class="sc-table">
               <thead>
-                <tr><th>NO</th><th>TÜR</th><th>CUE ADI</th><th>SAHNE</th><th>FADE</th><th>FOLLOW</th><th>DURUM</th></tr>
+                <tr><th>NO</th><th>TÜR</th><th>CUE ADI</th><th>SAHNE / HW</th><th>MEDYA / HEDEF</th><th>FADE</th><th>DURUM</th></tr>
               </thead>
               <tbody>
                 ${st.cues.map((c, idx) => {
@@ -684,14 +777,15 @@ function buildCueListHtml(st) {
                   const isAct = idx === st.cueActiveIdx;
                   const isNxt = idx === st.cueNextIdx;
                   const scRef = st.list.find(s => s.id === c.sceneId);
+                  const hwBadge = (c.hwSnap > 0) ? `<span class="cb-hw-badge">HW#${c.hwSnap}</span>` : '';
                   return `
                     <tr class="${idx === st.cueSelIdx ? 'sel' : ''} ${isAct ? 'active-loaded' : ''} ${isNxt && !isAct ? 'is-next' : ''}" data-cuerow="${idx}">
                       <td class="mono">${c.id}</td>
                       <td><span class="cue-type-pill" style="--tc:${tm.col}">${tm.lbl}</span></td>
                       <td>${esc(c.name)}</td>
-                      <td class="mono">${scRef ? ('S' + scRef.id) : '—'}</td>
+                      <td class="mono">${scRef ? ('S' + scRef.id) : '—'}${hwBadge}</td>
+                      <td>${fmtCueMediaBadge(c, idx)}</td>
                       <td class="mono">${Number(c.fade || 0).toFixed(1)}s</td>
-                      <td class="mono">${c.follow > 0 ? (Number(c.follow).toFixed(1) + 's') : '—'}</td>
                       <td>${isAct ? '<b style="color:var(--gr)">● AKTİF</b>' : (isNxt ? '<b style="color:var(--am)">▸ NEXT</b>' : 'Hazır')}</td>
                     </tr>`;
                 }).join('')}
@@ -726,13 +820,46 @@ function buildCueListHtml(st) {
 
             <div class="sc-timing-row">
               <div class="sc-tbox">
-                <span>Crossfade: <b>${Number(selCue.fade || 0).toFixed(1)}s</b></span>
-                <div class="sc-tstep"><button type="button" data-cuefade="-0.5">-</button><button type="button" data-cuefade="0.5">+</button></div>
+                <span>${hwMeta.lbl} HW Sahne: <b>${selCue.hwSnap > 0 ? '#' + selCue.hwSnap : 'YOK'}</b></span>
+                <div class="sc-tstep"><button type="button" data-cuehw="-1">−</button><button type="button" data-cuehw="1">+</button></div>
               </div>
               <div class="sc-tbox">
-                <span>Auto-Follow: <b>${selCue.follow > 0 ? Number(selCue.follow).toFixed(1) + 's' : 'OFF'}</b></span>
-                <div class="sc-tstep"><button type="button" data-cuefol="-0.5">-</button><button type="button" data-cuefol="0.5">+</button></div>
+                <span>Crossfade: <b>${Number(selCue.fade || 0).toFixed(1)}s</b></span>
+                <div class="sc-tstep"><button type="button" data-cuefade="-0.5">−</button><button type="button" data-cuefade="0.5">+</button></div>
               </div>
+            </div>
+
+            <!-- HEDEF MEDYA / CUE NO / AKSİYON EŞLEŞTİRMESİ -->
+            <div class="cb-cue-box">
+              <div class="cb-cue-head">
+                <span>🎯 HEDEF MEDYA / DIŞ UYGULAMA</span>
+                <button type="button" class="cb-tog-btn ${selMedia.enabled !== false ? 'on' : ''}" id="cueMediaTog">
+                  ${selMedia.enabled !== false ? '● TETİKLEME AÇIK' : '○ KAPALI'}
+                </button>
+              </div>
+              ${selMedia.enabled !== false ? `
+                <div class="cb-act-grid">
+                  ${quickActs.map(a => `
+                    <button type="button" class="cb-act-chip ${(selMedia.action || 'cue') === a.id ? 'on' : ''}" data-cuemact="${a.id}">${esc(a.lbl)}</button>
+                  `).join('')}
+                </div>
+                <div class="cb-media-subrow">
+                  <div class="sc-tbox" style="flex:0 0 auto;gap:8px">
+                    <span>Hedef Cue No: <b>#${selMedia.cueNum || 1}</b></span>
+                    <div class="sc-tstep"><button type="button" data-cuemnum="-1">−</button><button type="button" data-cuemnum="1">+</button></div>
+                  </div>
+                  <div class="sc-tbox" style="flex:0 0 auto;gap:8px">
+                    <span>Follow: <b>${selCue.follow > 0 ? Number(selCue.follow).toFixed(1) + 's' : 'OFF'}</b></span>
+                    <div class="sc-tstep"><button type="button" data-cuefol="-0.5">−</button><button type="button" data-cuefol="0.5">+</button></div>
+                  </div>
+                </div>
+                ${selMedia.action === 'custom' ? `
+                  <input class="cb-mini-in" id="cueCustomOscIn" value="${esc(selMedia.customOsc || '')}" placeholder="Özel OSC adresi (örn: /ngcue/cue/1 veya /cue/{n})">` : ''}
+              ` : `
+                <div class="sc-tbox">
+                  <span>Auto-Follow: <b>${selCue.follow > 0 ? Number(selCue.follow).toFixed(1) + 's' : 'OFF'}</b></span>
+                  <div class="sc-tstep"><button type="button" data-cuefol="-0.5">−</button><button type="button" data-cuefol="0.5">+</button></div>
+                </div>`}
             </div>
 
             <div class="sc-go-row sc-go-row3">
@@ -1338,13 +1465,33 @@ function wireScenesEvents(root, st) {
 
     const addCueBtn = $('#cueAddBtn', root);
     if (addCueBtn) addCueBtn.onclick = () => {
-      const num = 'Q' + String(st.cues.length + 1).padStart(2, '0');
+      const nextNum = st.cues.length + 1;
+      const num = 'Q' + String(nextNum).padStart(2, '0');
       const scId = (st.list[st.selIdx] && st.list[st.selIdx].id) || (st.list[0] && st.list[0].id) || '001';
-      st.cues.push({ id: num, name: 'Yeni Cue ' + num, type: 'song', sceneId: scId, fade: 1.5, follow: 0.0, note: '' });
+      st.cues.push({
+        id: num, name: 'Yeni Cue ' + num, type: 'song', sceneId: scId, hwSnap: 0,
+        fade: 1.5, follow: 0.0, note: '',
+        media: { enabled: true, action: 'cue', cueNum: nextNum, customOsc: '' }
+      });
       st.cueSelIdx = st.cues.length - 1;
       saveScenesLocal();
       NG.renderScenes();
     };
+
+    const cbOpen = $('#cbOpenSettings', root);
+    if (cbOpen) cbOpen.onclick = () => {
+      if (NG.CueBridge && typeof NG.CueBridge.openSettingsModal === 'function') {
+        NG.CueBridge.openSettingsModal();
+      }
+    };
+    $$('[data-cbquick]', root).forEach(b => b.onclick = () => {
+      if (NG.CueBridge && typeof NG.CueBridge.fireAction === 'function') {
+        const res = NG.CueBridge.fireAction(b.dataset.cbquick, 1);
+        if (typeof NG.showToast === 'function') {
+          NG.showToast(`${res.ok ? '🎯' : '⚠'} ${res.route}: ${res.detail}`);
+        }
+      }
+    });
 
     const moveCue = (dir) => {
       const i = st.cueSelIdx, j = i + dir;
@@ -1400,8 +1547,22 @@ function wireScenesEvents(root, st) {
         document.body.appendChild(ov);
       };
       $$('[data-cuetype]', root).forEach(b => b.onclick = () => { selCue.type = b.dataset.cuetype; saveScenesLocal(); NG.renderScenes(); });
+      $$('[data-cuehw]', root).forEach(b => b.onclick = () => {
+        const hwMax = getActiveHwMeta().total;
+        selCue.hwSnap = clamp((parseInt(selCue.hwSnap, 10) || 0) + (+b.dataset.cuehw), 0, hwMax);
+        saveScenesLocal();
+        NG.renderScenes();
+      });
       $$('[data-cuefade]', root).forEach(b => b.onclick = () => { selCue.fade = clamp(Math.round((Number(selCue.fade || 0) + +b.dataset.cuefade) * 10) / 10, 0, 10); saveScenesLocal(); NG.renderScenes(); });
       $$('[data-cuefol]', root).forEach(b => b.onclick = () => { selCue.follow = clamp(Math.round((Number(selCue.follow || 0) + +b.dataset.cuefol) * 10) / 10, 0, 30); saveScenesLocal(); NG.renderScenes(); });
+
+      const selM = ensureCueMedia(selCue, st.cueSelIdx);
+      const mTog = $('#cueMediaTog', root);
+      if (mTog) mTog.onclick = () => { selM.enabled = selM.enabled === false; saveScenesLocal(); NG.renderScenes(); };
+      $$('[data-cuemact]', root).forEach(b => b.onclick = () => { selM.action = b.dataset.cuemact; saveScenesLocal(); NG.renderScenes(); });
+      $$('[data-cuemnum]', root).forEach(b => b.onclick = () => { selM.cueNum = clamp((parseInt(selM.cueNum, 10) || 1) + (+b.dataset.cuemnum), 1, 128); saveScenesLocal(); NG.renderScenes(); });
+      const cOscIn = $('#cueCustomOscIn', root);
+      if (cOscIn) cOscIn.onchange = e => { selM.customOsc = e.target.value.trim(); saveScenesLocal(); NG.renderScenes(); };
       if ($('#cueFireSel', root)) $('#cueFireSel', root).onclick = () => triggerCueByIndex(st.cueSelIdx);
       if ($('#cueSetNext', root)) $('#cueSetNext', root).onclick = () => { st.cueNextIdx = st.cueSelIdx; NG.renderScenes(); };
       if ($('#cueDelBtn', root)) $('#cueDelBtn', root).onclick = () => {

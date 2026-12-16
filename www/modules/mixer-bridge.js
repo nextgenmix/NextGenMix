@@ -233,7 +233,12 @@ NG.MixerBridge = {
         const u8 = NG.oscBase64.decode(b64);
         const drv = this.getDriver();
         if (!drv || typeof drv.parseNativeTcp !== 'function') return;
+        const prevAuxSlot = (NG.S && NG.S.hwSnapState) ? (NG.S.hwSnapState.index | 0) : 0;
         const res = drv.parseNativeTcp(u8, NG.S, NG.G);
+        const nextAuxSlot = (NG.S && NG.S.hwSnapState) ? (NG.S.hwSnapState.index | 0) : 0;
+        if (nextAuxSlot > 0 && nextAuxSlot !== prevAuxSlot) {
+          this._emit('sceneChange', { slot: nextAuxSlot, source: 'qu24-native' });
+        }
         if (res.quUdpPort > 0) {
           this._quUdpPort = res.quUdpPort;
           this._startQuUdpKeepAlive(drv);
@@ -319,7 +324,12 @@ NG.MixerBridge = {
           this._emitStatus();
         }
         if (drv && typeof drv.parseStream === 'function' && NG.S && NG.G) {
+          const prevMidiSlot = (NG.S && NG.S.hwSnapState) ? (NG.S.hwSnapState.index | 0) : 0;
           const res = drv.parseStream(u8, NG.S, NG.G);
+          const nextMidiSlot = (NG.S && NG.S.hwSnapState) ? (NG.S.hwSnapState.index | 0) : 0;
+          if (nextMidiSlot > 0 && nextMidiSlot !== prevMidiSlot) {
+            this._emit('sceneChange', { slot: nextMidiSlot, source: 'qu24-midi' });
+          }
           if (res.events && res.events.length) {
             this._logTraffic('RX', '/qu24/midi', [res.events.join(' · ')]);
           }
@@ -1103,7 +1113,13 @@ NG.MixerBridge = {
     // 4. Parametreyi NG.S / NG.G içine işle ve tek rAF içinde arayüzü tazele
     let changed = false;
     if (drv && drv.applyParameter && NG.S && NG.G) {
+      const prevSnapIdx = NG.S.hwSnapState ? (NG.S.hwSnapState.index | 0) : 0;
       changed = !!drv.applyParameter(msg.address, msg.args, NG.S, NG.G);
+      const nextSnapIdx = NG.S.hwSnapState ? (NG.S.hwSnapState.index | 0) : 0;
+      const isSceneAddr = msg.address === '/-snap/index' || msg.address === '/-snapstore/index' || msg.address === '/-show/prepos/current';
+      if (nextSnapIdx > 0 && (nextSnapIdx !== prevSnapIdx || isSceneAddr)) {
+        this._emit('sceneChange', { slot: nextSnapIdx, source: drv.id || 'osc' });
+      }
       if (changed) this._scheduleUiRender();
     }
     if (this._rxTap) {
@@ -1563,6 +1579,40 @@ NG.MixerBridge = {
   setAfsLrEq(on, filters, kind = 'main', idx0 = 0) { const d = this.getDriver(); if (d && d.cmdLrEq) this._execCmd(d.cmdLrEq(on, filters, kind, idx0)); },
   loadHardwareSnapshot(slot1To64)   { const d = this.getDriver(); if (d && d.cmdSnapshotLoad) this._execCmd(d.cmdSnapshotLoad(slot1To64)); },
   saveHardwareSnapshot(slot, name)  { const d = this.getDriver(); if (d && d.cmdSnapshotSave) this._execCmd(d.cmdSnapshotSave(slot, name)); },
+  queryActiveScene() {
+    if (!this.connected) return;
+    const d = this.getDriver();
+    if (!d) return;
+    if (d.id === 'qu24' && this._tcp && this._tcp.isAuxConnected && this._tcp.isAuxConnected()) {
+      this._tcp.sendAux(new Uint8Array([0x7F, 0x04, 0x02, 0x00, 0x06, 0x00]));
+      return;
+    }
+    if (this.mode !== 'udp') return;
+    if (d.id === 'x32') this._sendRaw('/-show/prepos/current', []);
+    else this._sendRaw('/-snap/index', []);
+  },
+  sendExternalOsc(host, port, address, args = []) {
+    const h = String(host || '').trim();
+    const p = parseInt(port, 10) || 0;
+    if (!h || p < 1 || p > 65535 || !address) return { ok: false, reason: 'Geçersiz hedef' };
+    this._logTraffic('TX', `[EXT ${h}:${p}] ${address}`, args);
+    if (this.mode === 'udp' && this._udp && typeof this._udp.send === 'function') {
+      const pkt = NG.oscBuild(address, args);
+      this._udp.send(h, p, pkt);
+      return { ok: true };
+    }
+    return { ok: false, reason: 'DEMO/Tarayıcı UDP yok' };
+  },
+  sendMixerMidiRaw(bytes) {
+    if (!Array.isArray(bytes) || !bytes.length) return { ok: false, reason: 'Boş MIDI' };
+    const d = this.getDriver();
+    if (d && d.id === 'qu24' && this._tcp && this._tcp.isConnected && this._tcp.isConnected()) {
+      this._tcp.send(new Uint8Array(bytes));
+      this._logTraffic('TX', '/qu24/midi-bridge', [bytes.map(b => b.toString(16).padStart(2, '0')).join(' ')]);
+      return { ok: true, via: 'qu24-tcp' };
+    }
+    return { ok: false, reason: 'Mikser ham MIDI çıkışı aktif değil' };
+  },
   async queryHardwareSnapshots() {
     if (!this.connected) return;
     const d = this.getDriver();

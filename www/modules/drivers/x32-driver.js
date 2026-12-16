@@ -496,7 +496,7 @@ const x32Driver = {
     return cmds;
   },
   cmdSnapshotNameQueries() {
-    const out = [];
+    const out = ['/-show/prepos/current'];
     for (let i = 0; i < 100; i++) out.push(`/-show/showfile/scene/${String(i).padStart(3, '0')}/name`);
     return out;
   },
@@ -676,6 +676,13 @@ const x32Driver = {
       }
       if (fxM[3] === 'l') { fx.srcL = val | 0; fx.mode = (fx.srcL === 0 && fx.srcR === 0) ? 'INSERT' : 'SEND'; return true; }
       if (fxM[3] === 'r') { fx.srcR = val | 0; fx.mode = (fx.srcL === 0 && fx.srcR === 0) ? 'INSERT' : 'SEND'; return true; }
+    }
+
+    // Aktif Sahne İndeksi (/-show/prepos/current -> 0..99, UI 1..100)
+    if (addr === '/-show/prepos/current') {
+      if (!S.hwSnapState) S.hwSnapState = { index: 1, names: Array.from({ length: 100 }, () => '') };
+      S.hwSnapState.index = Math.max(1, Math.min(100, (val | 0) + 1));
+      return true;
     }
 
     // Scene Adları (/-show/showfile/scene/000..099/name)
