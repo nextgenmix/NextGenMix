@@ -244,14 +244,18 @@ function getQuFxEngineKey(fxSlot) {
   if (fxSlot.kind === 'mod') return 'mod';
   return 'smr';
 }
-function syncQuFxSlotMeta(fxSlot, fxName, eng, sub) {
+function syncQuFxSlotMeta(fxSlot, fxName, eng, sub, modeByte) {
   if (!fxSlot) return;
   if (fxName) {
     fxSlot.quHwName = fxName;
     fxSlot.name = fxName;
+    fxSlot.preset = fxName;
   }
   fxSlot.quEngine = eng;
   fxSlot.quSub = sub;
+  if (modeByte === 1 || modeByte === 2) {
+    fxSlot.mode = (modeByte === 2) ? 'INSERT' : 'SEND';
+  }
   const low = String(fxName || '').trim().toLowerCase();
   const match = (low && (
     QU24_FX_CATALOG.find(it => (it.preset && it.preset.toLowerCase() === low) || it.name.toLowerCase() === low)
@@ -259,7 +263,11 @@ function syncQuFxSlotMeta(fxSlot, fxName, eng, sub) {
   )) || QU24_FX_CATALOG.find(it => it.quEngine === eng && it.quSub === sub) || null;
   if (match) {
     fxSlot.type = match.id;
+    fxSlot.quTypeId = match.id;
     fxSlot.kind = match.kind;
+    fxSlot.vis = match.vis || match.kind;
+    fxSlot.tap = !!match.tap;
+    fxSlot.dual = !!match.dual;
     fxSlot.cat = match.cat;
     fxSlot.color = match.color;
     fxSlot.sub = match.sub;
@@ -267,8 +275,24 @@ function syncQuFxSlotMeta(fxSlot, fxName, eng, sub) {
     const k = (eng === 1 || sub === 10) ? 'delay'
       : ((sub === 7 || sub === 8 || sub === 9 || sub === 11 || sub === 12) ? 'mod' : 'reverb');
     fxSlot.kind = k;
+    fxSlot.vis = k;
+    fxSlot.tap = (k === 'delay');
     fxSlot.cat = k === 'delay' ? 'DELAY' : (k === 'mod' ? 'MOD' : 'REVERB');
   }
+}
+function getQuFxMidiTypeCode(catItem) {
+  if (!catItem) return 0x10;
+  const eng = catItem.quEngine;
+  const sub = catItem.quSub;
+  const nm = String(catItem.name || catItem.preset || '');
+  // Gerçek Qu-24 v1.95 MIDI NRPN p=0x47 canlı yakalama kodları:
+  // 0x0B=Plate, 0x10=Hall/Arena/Chamber/Room, 0x15=EMT, 0x30=ADT/Mod, 0x35=Tap Delay, 0x4A=Gated Verb
+  if (eng === 1 || sub === 10 || catItem.kind === 'delay') return 0x35;
+  if (sub === 14 || /gated/i.test(nm)) return 0x4A;
+  if (sub === 9 || sub === 7 || sub === 8 || sub === 11 || sub === 12 || catItem.kind === 'mod') return 0x30;
+  if (sub === 4 || /emt/i.test(nm)) return 0x15;
+  if (sub === 2 || /plate/i.test(nm)) return 0x0B;
+  return 0x10;
 }
 function applyQuFxParamToUi(fxSlot, paramId, u16) {
   if (!fxSlot) return;
@@ -1168,11 +1192,19 @@ function createQu24Driver() {
       return cmds;
     },
 
-    /* ---- Qu-24 Gerçek FX 1-4 Tip, Parametre & Mix/Insert Yönlendirme (Native 51326) ---- */
+    /* ---- Qu-24 Gerçek FX 1-4 Tip, Parametre & Mix/Insert Yönlendirme ---- */
     cmdFxType(slotIdx0, typeId) {
       const slot = clamp(slotIdx0 | 0, 0, 3);
-      const tid = clamp(typeId | 0, 0, 127);
-      return wrap(`fx/${slot + 1}/type`, buildQuF7(0x1B, 0x1A, 0x07, 0x00, slot, tid, 0), `FX${slot + 1} TYPE ${tid}`, { native51326: true });
+      const tid = clamp(typeId | 0, 0, QU24_FX_CATALOG.length - 1);
+      const catItem = QU24_FX_CATALOG.find(it => it.id === tid) || QU24_FX_CATALOG[tid] || null;
+      const midiCode = getQuFxMidiTypeCode(catItem);
+      const fxMidiId = QU_CH.fxSndBase + slot; // 0x00..0x03
+      // Gerçek Qu-24 v1.95 MIDI NRPN p=0x47 (port 51325) ile FX motor/tip değiştirme
+      return wrap(
+        `fx/${slot + 1}/type`,
+        buildNrpn(fxMidiId, 0x47, midiCode, 0x00),
+        `FX${slot + 1} ${catItem ? (catItem.preset || catItem.name) : ('TYPE ' + tid)} (0x${midiCode.toString(16)})`
+      );
     },
     cmdFxParam(slotIdx0, parIdx, norm) {
       const slot = clamp(slotIdx0 | 0, 0, 3);
@@ -1188,7 +1220,18 @@ function createQu24Driver() {
       const t = clamp(Number(norm) || 0, 0, 1);
       const raw = clamp(Math.round(rng[0] + t * (rng[1] - rng[0])), 0, 0xFFFF);
       if (fxSlot) applyQuFxParamToUi(fxSlot, pId, raw);
-      return wrap(`fx/${slot + 1}/par/${pId}`, buildQuF7(0x1B, 0x1A, 0x06, 0x00, slot, pId, raw), `FX${slot + 1} ${engKey.toUpperCase()} P${pId}=0x${raw.toString(16)}`, { native51326: true });
+      const raw14 = clamp(Math.round(t * 16383), 0, 16383);
+      const msbPkt = buildNrpn(QU_CH.fxSndBase + slot, 0x49, (raw14 >> 7) & 0x7F, pId);
+      const lsbPkt = buildNrpn(QU_CH.fxSndBase + slot, 0x48, raw14 & 0x7F, pId);
+      const midiFallback = new Uint8Array(msbPkt.length + lsbPkt.length);
+      midiFallback.set(msbPkt, 0);
+      midiFallback.set(lsbPkt, msbPkt.length);
+      return wrap(
+        `fx/${slot + 1}/par/${pId}`,
+        buildQuF7(0x1B, 0x1A, 0x06, 0x00, slot, pId, raw),
+        `FX${slot + 1} ${engKey.toUpperCase()} P${pId}=0x${raw.toString(16)}`,
+        { native51326: true, fallbackBytes: midiFallback }
+      );
     },
     cmdFxInsertMode(slotIdx0, isIns, targetId) {
       const slot = clamp(slotIdx0 | 0, 0, 3);
@@ -1426,7 +1469,7 @@ function createQu24Driver() {
             bytes74: Array.from(blk.subarray(fOff, fOff + 74))
           };
           if (Array.isArray(S.fxRack) && fxName && S.fxRack[f]) {
-            syncQuFxSlotMeta(S.fxRack[f], fxName, eng, sub);
+            syncQuFxSlotMeta(S.fxRack[f], fxName, eng, sub, modeByte);
             for (let pi = 0; pi < Math.min(24, paramsU16.length); pi++) {
               applyQuFxParamToUi(S.fxRack[f], pi, paramsU16[pi]);
             }
@@ -1574,7 +1617,7 @@ function createQu24Driver() {
                 bytes74: Array.from(blk74)
               };
               if (fxName && S.fxRack[slotIdx]) {
-                syncQuFxSlotMeta(S.fxRack[slotIdx], fxName, eng, sub);
+                syncQuFxSlotMeta(S.fxRack[slotIdx], fxName, eng, sub, blk74[70]);
                 for (let pi = 0; pi < Math.min(24, paramsU16.length); pi++) {
                   applyQuFxParamToUi(S.fxRack[slotIdx], pi, paramsU16[pi]);
                 }
@@ -1762,6 +1805,10 @@ function createQu24Driver() {
             } else if (b3 === 0x18 && ch >= 0xCD && ch <= 0xD0 && G.dcaDb) {
               G.dcaDb[ch - 0xCD] = qu16ToDb(u16); out.changed = true; fHandled = true; fSummary = `DCA${ch - 0xCC} FADER=${G.dcaDb[ch - 0xCD]}dB`;
             }
+          } else if (b1 === 0x01 && b2 === 0x04 && b3 === 0x06) {
+            // Qu-24 51326 şerit durum / PAFL / atama bildirimi (F7 01 04 06 01 <ch> <sub> <val> 00)
+            fHandled = true;
+            fSummary = `STRIP_STAT ch=0x${hex2(ch)} s=0x${hex2(sub)} v=${vLo}`;
           } else if (b1 === 0x0D && b2 === 0x0E && S) {
             // Gerçek 28-Bant Çıkış GEQ (07=IN/OUT, 06=Band 0..27)
             const bi = nativeIdToBusIdx(ch);

@@ -647,22 +647,33 @@ NG.MixerBridge = {
     this.connected = true;
     this.mixerInfo = { ip: this.host, name: 'A&H Qu-24', model: 'Qu-24', firmware: 'TCP/MIDI' };
     this._lastRxTs = performance.now();
+    this._syncBurstUntil = performance.now() + 4000;
     this._reconnectAttempts = 0;
     this.health = 'OK';
     this.healthMsg = 'Qu-24 BAĞLI · CANLI TCP/MIDI';
     this._emitStatus();
 
-    const hi = drv.handshakeCmd();
-    this._sendRaw(hi.address, hi.args, hi.rawBytes);
-    if (typeof drv.buildSyncWave2 === 'function') {
-      const w2 = drv.buildSyncWave2();
-      w2.forEach((c, idx) => setTimeout(() => {
-        if (this.connected) this._sendRaw(c.address, c.args, c.rawBytes);
-      }, 80 + idx * 18));
-    }
     this._startTcpWatchdog();
     if (drv && drv.id === 'qu24') {
+      // 1) Önce 51326 Native bağlantısını aç (7F 06 tüm 60 şeridi, adları, fader/EQ/FX'i ~200ms'de getirir)
       this._startQuNativeCompanion(drv);
+      // 2) 51325 All Call'u 350ms sonra gönder; 38 paketlik gereksiz GET NAME selini (buildSyncWave2) atla
+      if (this._quAllCallTimer) { clearTimeout(this._quAllCallTimer); this._quAllCallTimer = null; }
+      this._quAllCallTimer = setTimeout(() => {
+        this._quAllCallTimer = null;
+        if (!this.connected) return;
+        const hi = drv.handshakeCmd();
+        this._sendRaw(hi.address, hi.args, hi.rawBytes);
+      }, 350);
+    } else {
+      const hi = drv.handshakeCmd();
+      this._sendRaw(hi.address, hi.args, hi.rawBytes);
+      if (typeof drv.buildSyncWave2 === 'function') {
+        const w2 = drv.buildSyncWave2();
+        w2.forEach((c, idx) => setTimeout(() => {
+          if (this.connected) this._sendRaw(c.address, c.args, c.rawBytes);
+        }, 80 + idx * 18));
+      }
     }
   },
 
@@ -713,6 +724,10 @@ NG.MixerBridge = {
     if (this._quLibTimer) {
       clearTimeout(this._quLibTimer);
       this._quLibTimer = null;
+    }
+    if (this._quAllCallTimer) {
+      clearTimeout(this._quAllCallTimer);
+      this._quAllCallTimer = null;
     }
     this._quLibQueried = false;
     this._quUdpPort = 0;
@@ -1141,10 +1156,19 @@ NG.MixerBridge = {
   _scheduleUiRender() {
     if (this._rafRenderScheduled) return;
     this._rafRenderScheduled = true;
-    requestAnimationFrame(() => {
-      this._rafRenderScheduled = false;
-      if (typeof NG.renderAll === 'function') NG.renderAll();
-    });
+    const now = performance.now();
+    const inBurst = this._syncBurstUntil && now < this._syncBurstUntil;
+    const run = () => {
+      requestAnimationFrame(() => {
+        this._rafRenderScheduled = false;
+        if (typeof NG.renderAll === 'function') NG.renderAll();
+      });
+    };
+    if (inBurst) {
+      setTimeout(run, 80);
+    } else {
+      run();
+    }
   },
 
   /* ---------------- Paket Gönderimi + Fader Throttle ---------------- */

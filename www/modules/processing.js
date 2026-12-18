@@ -3114,6 +3114,7 @@ NG.renderAll = function(opts) {
   if (isProc && !o.skipStrips) renderStrips();
   if (!o.skipMaster) renderMaster();
   syncRailAndHeader();
+  if (S.screen === 'fx' && typeof NG.renderFx === 'function') NG.renderFx();
 
   if (dspVisible) {
     const v = S.view;

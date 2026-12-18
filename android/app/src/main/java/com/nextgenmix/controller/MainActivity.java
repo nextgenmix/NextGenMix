@@ -641,17 +641,60 @@ public class MainActivity extends BridgeActivity {
                     final InputStream in = sock.getInputStream();
                     tcpReaderThread = new Thread(() -> {
                         byte[] buf = new byte[4096];
+                        final ByteArrayOutputStream rxBatch = new ByteArrayOutputStream(8192);
+                        final Object rxLock = new Object();
+                        final boolean[] flushScheduled = new boolean[] { false };
                         try {
                             while (tcpConnected && tcpSocket == sock && !sock.isClosed()) {
                                 int n = in.read(buf);
                                 if (n < 0) break;
                                 if (n == 0) continue;
-                                final String b64 = Base64.encodeToString(buf, 0, n, Base64.NO_WRAP);
-                                final WebView wv = appWebView;
-                                if (wv != null) {
-                                    final String js = "window.onNativeTcpPacket && window.onNativeTcpPacket('"
-                                            + b64 + "','" + host + "'," + port + ");";
-                                    runOnUiThread(() -> wv.evaluateJavascript(js, null));
+                                byte[] immediateChunk = null;
+                                boolean schedule = false;
+                                synchronized (rxLock) {
+                                    rxBatch.write(buf, 0, n);
+                                    if (rxBatch.size() >= 16384) {
+                                        immediateChunk = rxBatch.toByteArray();
+                                        rxBatch.reset();
+                                    } else if (!flushScheduled[0]) {
+                                        flushScheduled[0] = true;
+                                        schedule = true;
+                                    }
+                                }
+                                if (immediateChunk != null) {
+                                    final String b64 = Base64.encodeToString(immediateChunk, Base64.NO_WRAP);
+                                    final WebView wv = appWebView;
+                                    if (wv != null) {
+                                        final String js = "window.onNativeTcpPacket && window.onNativeTcpPacket('"
+                                                + b64 + "','" + host + "'," + port + ");";
+                                        runOnUiThread(() -> wv.evaluateJavascript(js, null));
+                                    }
+                                }
+                                if (schedule) {
+                                    final WebView wv = appWebView;
+                                    if (wv != null) {
+                                        wv.postDelayed(() -> {
+                                            byte[] batch = null;
+                                            synchronized (rxLock) {
+                                                flushScheduled[0] = false;
+                                                if (rxBatch.size() > 0) {
+                                                    batch = rxBatch.toByteArray();
+                                                    rxBatch.reset();
+                                                }
+                                            }
+                                            if (batch != null && batch.length > 0) {
+                                                final String b64 = Base64.encodeToString(batch, Base64.NO_WRAP);
+                                                final WebView curWv = appWebView;
+                                                if (curWv != null) {
+                                                    final String js = "window.onNativeTcpPacket && window.onNativeTcpPacket('"
+                                                            + b64 + "','" + host + "'," + port + ");";
+                                                    curWv.evaluateJavascript(js, null);
+                                                }
+                                            }
+                                        }, 25);
+                                    } else {
+                                        synchronized (rxLock) { flushScheduled[0] = false; }
+                                    }
                                 }
                             }
                         } catch (Exception e) {
@@ -725,17 +768,60 @@ public class MainActivity extends BridgeActivity {
                     final InputStream in = sock.getInputStream();
                     auxTcpReaderThread = new Thread(() -> {
                         byte[] buf = new byte[16384];
+                        final ByteArrayOutputStream rxBatch = new ByteArrayOutputStream(16384);
+                        final Object rxLock = new Object();
+                        final boolean[] flushScheduled = new boolean[] { false };
                         try {
                             while (auxTcpConnected && auxTcpSocket == sock && !sock.isClosed()) {
                                 int n = in.read(buf);
                                 if (n < 0) break;
                                 if (n == 0) continue;
-                                final String b64 = Base64.encodeToString(buf, 0, n, Base64.NO_WRAP);
-                                final WebView wv = appWebView;
-                                if (wv != null) {
-                                    final String js = "window.onNativeTcpAuxPacket && window.onNativeTcpAuxPacket('"
-                                            + b64 + "','" + host + "'," + port + ");";
-                                    runOnUiThread(() -> wv.evaluateJavascript(js, null));
+                                byte[] immediateChunk = null;
+                                boolean schedule = false;
+                                synchronized (rxLock) {
+                                    rxBatch.write(buf, 0, n);
+                                    if (rxBatch.size() >= 16384) {
+                                        immediateChunk = rxBatch.toByteArray();
+                                        rxBatch.reset();
+                                    } else if (!flushScheduled[0]) {
+                                        flushScheduled[0] = true;
+                                        schedule = true;
+                                    }
+                                }
+                                if (immediateChunk != null) {
+                                    final String b64 = Base64.encodeToString(immediateChunk, Base64.NO_WRAP);
+                                    final WebView wv = appWebView;
+                                    if (wv != null) {
+                                        final String js = "window.onNativeTcpAuxPacket && window.onNativeTcpAuxPacket('"
+                                                + b64 + "','" + host + "'," + port + ");";
+                                        runOnUiThread(() -> wv.evaluateJavascript(js, null));
+                                    }
+                                }
+                                if (schedule) {
+                                    final WebView wv = appWebView;
+                                    if (wv != null) {
+                                        wv.postDelayed(() -> {
+                                            byte[] batch = null;
+                                            synchronized (rxLock) {
+                                                flushScheduled[0] = false;
+                                                if (rxBatch.size() > 0) {
+                                                    batch = rxBatch.toByteArray();
+                                                    rxBatch.reset();
+                                                }
+                                            }
+                                            if (batch != null && batch.length > 0) {
+                                                final String b64 = Base64.encodeToString(batch, Base64.NO_WRAP);
+                                                final WebView curWv = appWebView;
+                                                if (curWv != null) {
+                                                    final String js = "window.onNativeTcpAuxPacket && window.onNativeTcpAuxPacket('"
+                                                            + b64 + "','" + host + "'," + port + ");";
+                                                    curWv.evaluateJavascript(js, null);
+                                                }
+                                            }
+                                        }, 25);
+                                    } else {
+                                        synchronized (rxLock) { flushScheduled[0] = false; }
+                                    }
                                 }
                             }
                         } catch (Exception e) {
