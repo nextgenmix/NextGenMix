@@ -235,11 +235,40 @@ function getQuFxEngineKey(fxSlot) {
   if (!fxSlot) return 'smr';
   const eng = fxSlot.quEngine;
   const sub = fxSlot.quSub;
-  if (eng === 1 || sub === 10 || fxSlot.kind === 'delay') return 'delay';
+  if (eng === 1 || sub === 10) return 'delay';
   if (sub === 14 || /gate/i.test(fxSlot.quHwName || fxSlot.name || '')) return 'gated';
   if (sub === 9 || /adt/i.test(fxSlot.quHwName || fxSlot.name || '')) return 'adt';
-  if (sub === 7 || sub === 8 || sub === 11 || sub === 12 || fxSlot.kind === 'mod') return 'mod';
+  if (sub === 7 || sub === 8 || sub === 11 || sub === 12) return 'mod';
+  if (eng === 2 && (sub === 1 || sub === 2 || sub === 3)) return 'smr';
+  if (fxSlot.kind === 'delay') return 'delay';
+  if (fxSlot.kind === 'mod') return 'mod';
   return 'smr';
+}
+function syncQuFxSlotMeta(fxSlot, fxName, eng, sub) {
+  if (!fxSlot) return;
+  if (fxName) {
+    fxSlot.quHwName = fxName;
+    fxSlot.name = fxName;
+  }
+  fxSlot.quEngine = eng;
+  fxSlot.quSub = sub;
+  const low = String(fxName || '').trim().toLowerCase();
+  const match = (low && (
+    QU24_FX_CATALOG.find(it => (it.preset && it.preset.toLowerCase() === low) || it.name.toLowerCase() === low)
+    || QU24_FX_CATALOG.find(it => (it.preset && low.includes(it.preset.toLowerCase())) || it.name.toLowerCase().includes(low))
+  )) || QU24_FX_CATALOG.find(it => it.quEngine === eng && it.quSub === sub) || null;
+  if (match) {
+    fxSlot.type = match.id;
+    fxSlot.kind = match.kind;
+    fxSlot.cat = match.cat;
+    fxSlot.color = match.color;
+    fxSlot.sub = match.sub;
+  } else {
+    const k = (eng === 1 || sub === 10) ? 'delay'
+      : ((sub === 7 || sub === 8 || sub === 9 || sub === 11 || sub === 12) ? 'mod' : 'reverb');
+    fxSlot.kind = k;
+    fxSlot.cat = k === 'delay' ? 'DELAY' : (k === 'mod' ? 'MOD' : 'REVERB');
+  }
 }
 function applyQuFxParamToUi(fxSlot, paramId, u16) {
   if (!fxSlot) return;
@@ -860,35 +889,40 @@ function createQu24Driver() {
     cmdChEqBand(chIdx0, bandIdx0, prop, val, overrideId, labelPrefix) {
       const id = (typeof overrideId === 'number') ? overrideId : chIdxToMidiId(chIdx0);
       const b = clamp(bandIdx0 | 0, 0, 3);
-      // Qu-24 Gerçek PEQ NRPN (v1.95 doğrulaması — 4'lü adım!):
-      // LF(b=0): 0x01 Freq, 0x02 Width, 0x03 Gain, 0x04 Type(0=Shelf,1=Bell)
-      // LM(b=1): 0x05 Freq, 0x06 Width, 0x07 Gain
-      // HM(b=2): 0x09 Freq, 0x0A Width, 0x0B Gain
-      // HF(b=3): 0x0D Freq, 0x0E Width, 0x0F Gain, 0x10 Type(0=Shelf,1=Bell)
+      // Qu-24 Gerçek PEQ NRPN (v1.95 donanım raporu doğrulaması — 4'lü adım!):
+      // LF(b=0): 0x01 Gain(0x40=0dB), 0x02 Freq, 0x03 Width, 0x04 Type(0x00=PEQ, 0x06=LS)
+      // LM(b=1): 0x05 Gain, 0x06 Freq, 0x07 Width
+      // HM(b=2): 0x09 Gain, 0x0A Freq, 0x0B Width
+      // HF(b=3): 0x0D Gain, 0x0E Freq, 0x0F Width, 0x10 Type(0x00=PEQ, 0x07=HS)
       const base = 0x01 + b * 4;
       let paramId = base;
       let v = 64;
-      if (prop === 'f') {
+      if (prop === 'g') {
         paramId = base;
+        v = clamp(Math.round(64 + (clamp(val, -15, 15) / 15) * 63), 0, 127);
+      } else if (prop === 'f') {
+        paramId = base + 1;
         v = clamp(Math.round((Math.log(clamp(val, 20, 20000) / 20) / Math.log(1000)) * 127), 0, 127);
       } else if (prop === 'q') {
-        paramId = base + 1;
+        paramId = base + 2;
         v = clamp(Math.round((Math.log(clamp(val, 0.3, 10) / 0.3) / Math.log(10 / 0.3)) * 127), 0, 127);
       } else if (prop === 'type') {
         paramId = base + 3;
         const t = String(val || '').toUpperCase();
-        v = (t === 'PEQ' || t === 'BELL') ? 1 : 0;
+        const isShelf = t === 'LS' || t === 'HS' || t === 'LSHELF' || t === 'HSHELF' || t === 'SHELF';
+        v = isShelf ? (b === 0 ? 0x06 : 0x07) : 0x00;
       } else {
-        paramId = base + 2;
-        v = clamp(Math.round(((clamp(val, -15, 15) + 15) / 30) * 127), 0, 127);
+        paramId = base;
+        v = clamp(Math.round(64 + (clamp(val, -15, 15) / 15) * 63), 0, 127);
       }
       const pfx = labelPrefix || `ch/${chIdx0 + 1}`;
       return wrap(`${pfx}/peq/${b + 1}/${prop}`, buildNrpn(id, paramId, v, 0x07), `${prop}=${val}`);
     },
     cmdChGate(chIdx0, prop, val) {
       const id = chIdxToMidiId(chIdx0);
-      const map = { on: 0x46, thr: 0x41, range: 0x42, atk: 0x43, hold: 0x44, rel: 0x45 };
-      const pid = map[prop] || 0x41;
+      // Qu-24 v1.95 Gerçek Gate NRPN sırası: 0x41=Att, 0x42=Rel, 0x43=Hold, 0x44=Thr, 0x45=Depth, 0x46=IN/OUT
+      const map = { atk: 0x41, rel: 0x42, hold: 0x43, thr: 0x44, range: 0x45, on: 0x46 };
+      const pid = map[prop] || 0x44;
       let v = 0;
       if (prop === 'on') v = val ? 1 : 0;
       else if (prop === 'thr') v = clamp(Math.round(((val + 72) / 90) * 127), 0, 127);
@@ -898,8 +932,9 @@ function createQu24Driver() {
     },
     cmdChComp(chIdx0, prop, val, overrideId) {
       const id = (typeof overrideId === 'number') ? overrideId : chIdxToMidiId(chIdx0);
-      const map = { on: 0x66, thr: 0x61, rat: 0x62, atk: 0x63, rel: 0x64, makeup: 0x65, knee: 0x67, type: 0x68 };
-      const pid = map[prop] || 0x61;
+      // Qu-24 v1.95 Gerçek Comp NRPN sırası: 0x61=Type, 0x62=Att, 0x63=Rel, 0x64=Knee, 0x65=Ratio, 0x66=Thr, 0x67=Makeup, 0x68=IN/OUT
+      const map = { type: 0x61, atk: 0x62, rel: 0x63, knee: 0x64, rat: 0x65, thr: 0x66, makeup: 0x67, on: 0x68 };
+      const pid = map[prop] || 0x66;
       const typeMap = { PEAK: 0, RMS: 1, OPTO: 2, PUNCH: 3 };
       let v = 0;
       if (prop === 'on') v = val ? 1 : 0;
@@ -907,7 +942,7 @@ function createQu24Driver() {
       else if (prop === 'type') v = typeMap[String(val || 'PEAK').toUpperCase()] ?? 0;
       else if (prop === 'thr') v = clamp(Math.round(((val + 46) / 64) * 127), 0, 127);
       else if (prop === 'rat') v = clamp(Math.round(((val - 1) / 19) * 127), 0, 127);
-      else if (prop === 'makeup') v = clamp(Math.round((val / 24) * 127), 0, 127);
+      else if (prop === 'makeup') v = clamp(Math.round((val / 18) * 127), 0, 127);
       else v = clamp(Math.round((val / 500) * 127), 0, 127);
       return wrap(`ch/${chIdx0 + 1}/comp/${prop}`, buildNrpn(id, pid, v, 0x07), `${prop}=${val}`);
     },
@@ -1391,18 +1426,7 @@ function createQu24Driver() {
             bytes74: Array.from(blk.subarray(fOff, fOff + 74))
           };
           if (Array.isArray(S.fxRack) && fxName && S.fxRack[f]) {
-            S.fxRack[f].quHwName = fxName;
-            S.fxRack[f].name = fxName;
-            S.fxRack[f].quEngine = eng;
-            S.fxRack[f].quSub = sub;
-            // Katalogdan en yakın Qu-24 FX presetini eşleştir
-            const low = fxName.toLowerCase();
-            const match = QU24_FX_CATALOG.find(item => item.name.toLowerCase() === low)
-              || QU24_FX_CATALOG.find(item => low.includes(item.name.toLowerCase().slice(0, 8)) || item.name.toLowerCase().includes(low.slice(0, 8)))
-              || (sub === 9 ? QU24_FX_CATALOG.find(i => i.cat === 'ADT') : null);
-            if (match && typeof match.id === 'number') {
-              S.fxRack[f].type = match.id;
-            }
+            syncQuFxSlotMeta(S.fxRack[f], fxName, eng, sub);
             for (let pi = 0; pi < Math.min(24, paramsU16.length); pi++) {
               applyQuFxParamToUi(S.fxRack[f], pi, paramsU16[pi]);
             }
@@ -1550,10 +1574,7 @@ function createQu24Driver() {
                 bytes74: Array.from(blk74)
               };
               if (fxName && S.fxRack[slotIdx]) {
-                S.fxRack[slotIdx].quHwName = fxName;
-                S.fxRack[slotIdx].name = fxName;
-                S.fxRack[slotIdx].quEngine = eng;
-                S.fxRack[slotIdx].quSub = sub;
+                syncQuFxSlotMeta(S.fxRack[slotIdx], fxName, eng, sub);
                 for (let pi = 0; pi < Math.min(24, paramsU16.length); pi++) {
                   applyQuFxParamToUi(S.fxRack[slotIdx], pi, paramsU16[pi]);
                 }
@@ -2161,6 +2182,11 @@ function createQu24Driver() {
 
       const applyMidiMsg = (st, d1, d2) => {
         const type = st & 0xF0;
+        // Note Off (0x80) veya velocity=0 Note On — Mute çiftinin kapanış mesajı (sessizce işlendi say)
+        if (type === 0x80 || (type === 0x90 && d2 === 0)) {
+          handledCount++;
+          return;
+        }
         // Note On Mute (CH1..24, ST1..3, LR, MIX/GRP/MTX, DCA1..4, MG1..4, FX1..4 SEND & RET)
         if (type === 0x90 && d2 > 0) {
           const muted = d2 >= 0x40;
@@ -2195,7 +2221,7 @@ function createQu24Driver() {
             let matched = false;
             const strip = getStripObj(chId);
 
-            // 1) 4-Bant PEQ (p01..p10) + PEQ ON (p11) — CH, ST, LR, MIX/GRP/MTX, FX RET
+            // 1) 4-Bant PEQ (p01..p10: Gain, Freq, Width, Type) + PEQ ON (p11) — CH, ST, LR, MIX/GRP/MTX, FX RET
             if (param >= 0x01 && param <= 0x10) {
               handledCount++; matched = true;
               const eq = strip && strip.obj && strip.obj.eq;
@@ -2205,16 +2231,16 @@ function createQu24Driver() {
                 const band = eq.bands[bIdx];
                 if (band) {
                   if (sub === 0) {
-                    band.f = Math.round(20 * Math.pow(1000, clamp(val, 0, 127) / 127));
+                    band.g = +(((clamp(val, 0, 127) - 64) / 63) * 15).toFixed(1);
                     changed = true;
                   } else if (sub === 1) {
-                    band.q = +(0.3 * Math.pow(10 / 0.3, clamp(val, 0, 127) / 127)).toFixed(2);
+                    band.f = Math.round(20 * Math.pow(1000, clamp(val, 0, 127) / 127));
                     changed = true;
                   } else if (sub === 2) {
-                    band.g = +((clamp(val, 0, 127) / 127) * 30 - 15).toFixed(1);
+                    band.q = +(0.3 * Math.pow(10 / 0.3, clamp(val, 0, 127) / 127)).toFixed(2);
                     changed = true;
                   } else if (sub === 3 && (bIdx === 0 || bIdx === 3)) {
-                    band.type = val ? 'PEQ' : (bIdx === 0 ? 'LS' : 'HS');
+                    band.type = val > 0 ? (bIdx === 0 ? 'LS' : 'HS') : 'PEQ';
                     changed = true;
                   }
                 }
@@ -2321,32 +2347,32 @@ function createQu24Driver() {
                 changed = true;
               }
             } else if (param >= 0x41 && param <= 0x46) {
-              // 6) Gate (p41..p46)
+              // 6) Gate (p41..p46: Att, Rel, Hold, Thr, Depth, IN/OUT)
               handledCount++; matched = true;
               const g = chI >= 0 && S.ch[chI] && S.ch[chI].gate;
               if (g) {
                 if (param === 0x46) g.on = !!val;
-                else if (param === 0x41) g.thr = +((val / 127) * 90 - 72).toFixed(1);
-                else if (param === 0x42) g.range = Math.round((val / 127) * 60);
-                else if (param === 0x43) g.att = Math.round((val / 127) * 1000);
-                else if (param === 0x44) g.hold = Math.round((val / 127) * 1000);
-                else if (param === 0x45) g.rel = Math.round((val / 127) * 1000);
+                else if (param === 0x41) g.att = Math.round((val / 127) * 1000);
+                else if (param === 0x42) g.rel = Math.round((val / 127) * 1000);
+                else if (param === 0x43) g.hold = Math.round((val / 127) * 1000);
+                else if (param === 0x44) g.thr = +((val / 127) * 90 - 72).toFixed(1);
+                else if (param === 0x45) g.range = Math.round((val / 127) * 60);
                 changed = true;
               }
             } else if (param >= 0x61 && param <= 0x68) {
-              // 7) Compressor (p61..p68) — CH, LR, MIX/GRP/MTX
+              // 7) Compressor (p61..p68: Type, Att, Rel, Knee, Ratio, Thr, Makeup, IN/OUT) — CH, LR, MIX/GRP/MTX
               handledCount++; matched = true;
               const c = strip && strip.obj && strip.obj.comp;
               if (c) {
                 const types = ['PEAK', 'RMS', 'OPTO', 'PUNCH'];
-                if (param === 0x66) c.on = !!val;
-                else if (param === 0x61) c.thr = +((val / 127) * 64 - 46).toFixed(1);
-                else if (param === 0x62) c.ratio = +(1 + (val / 127) * 19).toFixed(1);
-                else if (param === 0x63) c.att = Math.round((val / 127) * 500);
-                else if (param === 0x64) c.rel = Math.round((val / 127) * 500);
-                else if (param === 0x65) c.makeup = +((val / 127) * 24).toFixed(1);
-                else if (param === 0x67) c.knee = val ? 'SOFT' : 'HARD';
-                else if (param === 0x68) c.quType = types[val] || 'PEAK';
+                if (param === 0x68) c.on = !!val;
+                else if (param === 0x61) c.quType = types[val] || 'PEAK';
+                else if (param === 0x62) c.att = Math.round((val / 127) * 500);
+                else if (param === 0x63) c.rel = Math.round((val / 127) * 500);
+                else if (param === 0x64) c.knee = val ? 'SOFT' : 'HARD';
+                else if (param === 0x65) c.ratio = +(1 + (val / 127) * 19).toFixed(1);
+                else if (param === 0x66) c.thr = +((val / 127) * 64 - 46).toFixed(1);
+                else if (param === 0x67) c.makeup = +((val / 127) * 18).toFixed(1);
                 changed = true;
               }
             } else if (param === 0x70 || param === 0x71) {

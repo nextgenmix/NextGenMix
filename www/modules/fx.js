@@ -866,17 +866,18 @@ NG.renderFx = function() {
   /* ===== Efekt Kataloğu Seçici Modalı ===== */
   const isQu24Fx = S.mixer === 'qu24';
   const activeCat = getActiveFxCatalog();
+  const catCount = id => activeCat.filter(item => item.cat === id).length;
   const catTabs = isQu24Fx
     ? [
-        { id: 'reverb', lbl: 'iLIVE REVERB & GATED (18)' },
-        { id: 'delay',  lbl: 'TAP DELAY (8)' },
-        { id: 'mod',    lbl: 'ADT & MODULATION (10)' }
+        { id: 'reverb', lbl: `iLIVE REVERB & GATED (${catCount('reverb')})` },
+        { id: 'delay',  lbl: `TAP DELAY (${catCount('delay')})` },
+        { id: 'mod',    lbl: `ADT & MODULATION (${catCount('mod')})` }
       ]
     : [
-        { id: 'reverb', lbl: 'REVERB (10)' },
-        { id: 'dlymod', lbl: 'DELAY & MOD (13)' },
-        { id: 'geq',    lbl: 'GEQ / TruEQ (4)' },
-        { id: 'dyn',    lbl: 'DYNAMICS & AMP (13)' }
+        { id: 'reverb', lbl: `REVERB (${catCount('reverb')})` },
+        { id: 'dlymod', lbl: `DELAY & MOD (${catCount('dlymod')})` },
+        { id: 'geq',    lbl: `GEQ / TruEQ (${catCount('geq')})` },
+        { id: 'dyn',    lbl: `DYNAMICS & AMP (${catCount('dyn')})` }
       ];
   if (!catTabs.some(t => t.id === pickerCat)) pickerCat = catTabs[0].id;
   const filteredCatalog = activeCat.filter(item => item.cat === pickerCat);

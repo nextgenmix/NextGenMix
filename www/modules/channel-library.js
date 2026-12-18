@@ -467,6 +467,134 @@ const FACTORY_CHANNELS = [
     comp: { on: false, thr: -16, ratio: 3.0, makeup: 0, att: 12, rel: 140 },
     fxRec: [-100, -100, -100, -100],
     tip: 'Sıfırdan temiz kurulum başlangıcı: 80 Hz HPF açık, 4 bant EQ düz (0 dB), Gate ve Comp kapalı.'
+  }),
+
+  // ---- QU-24 FABRİKA (ROM) KANAL KÜTÜPHANESİ (14) ----
+  mkChPreset({
+    id: 'QU-ROM-KICK', cat: 'Qu-24 Fabrika (ROM)', name: 'Qu · Kick Drum (ROM)', short: 'QU KICK', icon: '🥁', color: '#ff3b47',
+    lc: true, lcFreq: 35,
+    eq: [[60, 4.5, 1.4, 'bell'], [310, -5.5, 2.2, 'bell'], [3200, 3.2, 1.6, 'bell'], [6500, 1.5, 1.1, 'hshelf']],
+    gate: { on: true, mode: 'GATE', thr: -34, range: 36, att: 1, hold: 130, rel: 220 },
+    comp: { on: true, thr: -14, ratio: 4.0, makeup: 2.5, att: 12, rel: 85, knee: 'HARD', quType: 'PUNCH' },
+    fxRec: [-100, -100, -100, -100],
+    tip: 'Allen & Heath Qu-24 ROM Kick şablonu: Punch Bag kompresör + 60 Hz sub gövde + 310 Hz kutu temizliği.'
+  }),
+  mkChPreset({
+    id: 'QU-ROM-SNARE', cat: 'Qu-24 Fabrika (ROM)', name: 'Qu · Snare Drum (ROM)', short: 'QU SNARE', icon: '🥁', color: '#ff7043',
+    lc: true, lcFreq: 110,
+    eq: [[200, 2.8, 1.6, 'bell'], [680, -3.5, 2.3, 'bell'], [4800, 3.0, 1.4, 'bell'], [9500, 2.0, 1.0, 'hshelf']],
+    gate: { on: true, mode: 'GATE', thr: -36, range: 26, att: 1, hold: 95, rel: 190 },
+    comp: { on: true, thr: -15, ratio: 4.0, makeup: 2.5, att: 10, rel: 80, knee: 'HARD', quType: 'PUNCH' },
+    fxRec: [-14, -100, -100, -100],
+    tip: 'Qu-24 ROM Snare şablonu: Hızlı Gate + Punch Bag Comp ile net trampet çatlaması.'
+  }),
+  mkChPreset({
+    id: 'QU-ROM-HH', cat: 'Qu-24 Fabrika (ROM)', name: 'Qu · Hi-Hat / Zil (ROM)', short: 'QU HH', icon: '🥁', color: '#f5b82e',
+    phantomWarn: true, lc: true, lcFreq: 260,
+    eq: [[300, -2.5, 1.2, 'lshelf'], [1200, -2.0, 1.8, 'bell'], [6000, 1.5, 1.3, 'bell'], [10500, 2.4, 0.9, 'hshelf']],
+    gate: { on: false, mode: 'GATE', thr: -50, range: 16, att: 2, hold: 80, rel: 180 },
+    comp: { on: true, thr: -16, ratio: 2.5, makeup: 1.0, att: 6, rel: 90, knee: 'SOFT', quType: 'PEAK' },
+    fxRec: [-100, -100, -100, -100],
+    tip: 'Qu-24 ROM Hi-Hat / Cymbal: 260 Hz HPF trampet/kick sızıntısını temizler, 10.5 kHz parlaklık katar.'
+  }),
+  mkChPreset({
+    id: 'QU-ROM-TOM', cat: 'Qu-24 Fabrika (ROM)', name: 'Qu · Rack / Floor Tom (ROM)', short: 'QU TOM', icon: '🥁', color: '#f97316',
+    lc: true, lcFreq: 65,
+    eq: [[110, 3.2, 1.5, 'bell'], [420, -4.5, 2.2, 'bell'], [3500, 2.8, 1.5, 'bell'], [8000, 1.0, 1.0, 'hshelf']],
+    gate: { on: true, mode: 'GATE', thr: -36, range: 32, att: 1, hold: 165, rel: 340 },
+    comp: { on: true, thr: -15, ratio: 3.5, makeup: 2.0, att: 12, rel: 110, knee: 'HARD', quType: 'PEAK' },
+    fxRec: [-18, -100, -100, -100],
+    tip: 'Qu-24 ROM Tom şablonu: 420 Hz karton sesini alır, doğal uzama için 340 ms Gate Release kullanır.'
+  }),
+  mkChPreset({
+    id: 'QU-ROM-OH', cat: 'Qu-24 Fabrika (ROM)', name: 'Qu · Drum Overheads (ROM)', short: 'QU OH', icon: '🥁', color: '#fbbf24',
+    phantomWarn: true, lc: true, lcFreq: 160,
+    eq: [[180, -2.0, 1.2, 'lshelf'], [380, -2.8, 1.9, 'bell'], [3200, -1.2, 1.6, 'bell'], [9500, 2.5, 0.9, 'hshelf']],
+    gate: { on: false, mode: 'GATE', thr: -55, range: 12, att: 5, hold: 120, rel: 280 },
+    comp: { on: true, thr: -16, ratio: 2.4, makeup: 1.5, att: 18, rel: 160, knee: 'SOFT', quType: 'OPTO' },
+    fxRec: [-100, -100, -100, -100],
+    tip: 'Qu-24 ROM Overhead: +48V condenser için Slow Opto kompresör zilleri yumuşakça dengeler.'
+  }),
+  mkChPreset({
+    id: 'QU-ROM-BASS', cat: 'Qu-24 Fabrika (ROM)', name: 'Qu · Bass Guitar DI (ROM)', short: 'QU BASS', icon: '🎸', color: '#6366f1',
+    lc: true, lcFreq: 38,
+    eq: [[85, 3.2, 1.4, 'bell'], [250, -2.6, 1.8, 'bell'], [900, 2.2, 1.4, 'bell'], [3200, 1.2, 1.1, 'hshelf']],
+    gate: { on: false, mode: 'GATE', thr: -52, range: 18, att: 4, hold: 150, rel: 320 },
+    comp: { on: true, thr: -16, ratio: 4.5, makeup: 2.5, att: 10, rel: 100, knee: 'SOFT', quType: 'RMS' },
+    fxRec: [-100, -100, -100, -100],
+    tip: 'Qu-24 ROM Bass DI: RMS Manual kompresör tüm telleri eşit seviyede tutar, 900 Hz nota netliği verir.'
+  }),
+  mkChPreset({
+    id: 'QU-ROM-AGTR', cat: 'Qu-24 Fabrika (ROM)', name: 'Qu · Acoustic Guitar (ROM)', short: 'QU AGTR', icon: '🎸', color: '#2ee673',
+    lc: true, lcFreq: 100,
+    eq: [[180, -2.0, 1.4, 'bell'], [820, -2.8, 2.1, 'bell'], [3000, 2.0, 1.4, 'bell'], [8500, 2.4, 1.0, 'hshelf']],
+    gate: { on: false, mode: 'GATE', thr: -54, range: 14, att: 6, hold: 140, rel: 320 },
+    comp: { on: true, thr: -17, ratio: 2.8, makeup: 1.5, att: 14, rel: 140, knee: 'SOFT', quType: 'OPTO' },
+    fxRec: [-16, -100, -100, -100],
+    tip: 'Qu-24 ROM Acoustic Guitar: Piezo sertliğini (820 Hz) alır, Slow Opto kompresör pena piklerini yumuşatır.'
+  }),
+  mkChPreset({
+    id: 'QU-ROM-EGTR', cat: 'Qu-24 Fabrika (ROM)', name: 'Qu · Electric Guitar Amp (ROM)', short: 'QU EGTR', icon: '🎸', color: '#ef4444',
+    lc: true, lcFreq: 95,
+    eq: [[160, 1.5, 1.3, 'bell'], [420, -2.4, 1.9, 'bell'], [3000, 2.2, 1.4, 'bell'], [7800, -2.0, 1.2, 'hshelf']],
+    gate: { on: true, mode: 'GATE', thr: -46, range: 22, att: 3, hold: 150, rel: 280 },
+    comp: { on: true, thr: -16, ratio: 3.0, makeup: 1.5, att: 10, rel: 120, knee: 'SOFT', quType: 'PEAK' },
+    fxRec: [-18, -100, -20, -100],
+    tip: 'Qu-24 ROM Electric Guitar: Amfi dip gürültüsü için Gate + 7.8 kHz sert tiz yumuşatma.'
+  }),
+  mkChPreset({
+    id: 'QU-ROM-VOX', cat: 'Qu-24 Fabrika (ROM)', name: 'Qu · Lead Vocal (ROM)', short: 'QU VOX', icon: '🎤', color: '#1ec8ff',
+    lc: true, lcFreq: 105,
+    eq: [[120, -1.8, 1.2, 'lshelf'], [310, -2.6, 1.8, 'bell'], [3300, 2.8, 1.3, 'bell'], [10000, 2.4, 0.9, 'hshelf']],
+    gate: { on: false, mode: 'GATE', thr: -48, range: 14, att: 5, hold: 130, rel: 320 },
+    comp: { on: true, thr: -18, ratio: 3.4, makeup: 2.0, att: 10, rel: 120, knee: 'SOFT', quType: 'OPTO' },
+    fxRec: [-11, -100, -18, -100],
+    tip: 'Qu-24 ROM Lead Vocal: Slow Opto kompresör + 3.3 kHz anlaşılırlık + 10 kHz hava.'
+  }),
+  mkChPreset({
+    id: 'QU-ROM-BVX', cat: 'Qu-24 Fabrika (ROM)', name: 'Qu · Backing Vocal (ROM)', short: 'QU BVX', icon: '🎤', color: '#818cf8',
+    lc: true, lcFreq: 130,
+    eq: [[150, -2.2, 1.2, 'lshelf'], [340, -2.8, 1.8, 'bell'], [2800, 1.8, 1.4, 'bell'], [9500, 1.8, 0.9, 'hshelf']],
+    gate: { on: false, mode: 'GATE', thr: -48, range: 14, att: 6, hold: 140, rel: 320 },
+    comp: { on: true, thr: -19, ratio: 3.6, makeup: 2.0, att: 9, rel: 115, knee: 'SOFT', quType: 'RMS' },
+    fxRec: [-10, -100, -100, -100],
+    tip: 'Qu-24 ROM Backing Vocal: Ana vokali kapatmadan arka armonide temiz yer açar.'
+  }),
+  mkChPreset({
+    id: 'QU-ROM-SPCH', cat: 'Qu-24 Fabrika (ROM)', name: 'Qu · Speech / Headset (ROM)', short: 'QU SPCH', icon: '🎙️', color: '#38bdf8',
+    lc: true, lcFreq: 145,
+    eq: [[210, -3.2, 1.8, 'bell'], [680, -2.4, 2.2, 'bell'], [3300, 2.4, 1.5, 'bell'], [7800, -1.8, 1.3, 'hshelf']],
+    gate: { on: true, mode: 'GATE', thr: -43, range: 18, att: 4, hold: 180, rel: 320 },
+    comp: { on: true, thr: -20, ratio: 4.5, makeup: 2.5, att: 6, rel: 100, knee: 'HARD', quType: 'PEAK' },
+    fxRec: [-100, -100, -100, -100],
+    tip: 'Qu-24 ROM Speech / Headset: Ötme korumalı 145 Hz HPF + Peak Manual sınırlama + boşta otomatik Gate.'
+  }),
+  mkChPreset({
+    id: 'QU-ROM-KEYS', cat: 'Qu-24 Fabrika (ROM)', name: 'Qu · Piano / Keys (ROM)', short: 'QU KEYS', icon: '🎹', color: '#c97aff',
+    lc: true, lcFreq: 65,
+    eq: [[110, 1.2, 1.1, 'lshelf'], [320, -2.4, 1.8, 'bell'], [2500, 1.8, 1.4, 'bell'], [9800, 2.0, 0.9, 'hshelf']],
+    gate: { on: false, mode: 'GATE', thr: -58, range: 12, att: 6, hold: 160, rel: 360 },
+    comp: { on: true, thr: -15, ratio: 2.4, makeup: 1.0, att: 16, rel: 160, knee: 'SOFT', quType: 'OPTO' },
+    fxRec: [-16, -100, -100, -100],
+    tip: 'Qu-24 ROM Piano / Keys: Slow Opto kompresör tuşe dinamiğini doğal korur, 320 Hz kutuyu temizler.'
+  }),
+  mkChPreset({
+    id: 'QU-ROM-BRASS', cat: 'Qu-24 Fabrika (ROM)', name: 'Qu · Brass / Sax (ROM)', short: 'QU BRASS', icon: '🎷', color: '#ff9f1c',
+    lc: true, lcFreq: 110,
+    eq: [[160, -1.5, 1.3, 'lshelf'], [460, -2.4, 1.9, 'bell'], [2600, 2.2, 1.4, 'bell'], [8200, -1.2, 1.1, 'hshelf']],
+    gate: { on: false, mode: 'GATE', thr: -48, range: 14, att: 5, hold: 140, rel: 300 },
+    comp: { on: true, thr: -17, ratio: 3.5, makeup: 1.5, att: 10, rel: 120, knee: 'SOFT', quType: 'RMS' },
+    fxRec: [-15, -100, -100, -100],
+    tip: 'Qu-24 ROM Brass / Sax: RMS kompresör güçlü üflemelerde kulağı yormadan dengeli çıkış sağlar.'
+  }),
+  mkChPreset({
+    id: 'QU-ROM-STR', cat: 'Qu-24 Fabrika (ROM)', name: 'Qu · Yaylı / Bağlama / Kanun (ROM)', short: 'QU SAZ', icon: '🪕', color: '#f5b82e',
+    lc: true, lcFreq: 115,
+    eq: [[170, -1.8, 1.4, 'bell'], [520, -2.6, 2.0, 'bell'], [3100, 2.2, 1.4, 'bell'], [9200, 2.4, 1.0, 'hshelf']],
+    gate: { on: false, mode: 'GATE', thr: -54, range: 12, att: 6, hold: 150, rel: 340 },
+    comp: { on: true, thr: -17, ratio: 2.6, makeup: 1.5, att: 14, rel: 140, knee: 'SOFT', quType: 'OPTO' },
+    fxRec: [-14, -100, -100, -100],
+    tip: 'Qu-24 ROM Yaylı & Türk Müziği Telli şablonu: Slow Opto + 520 Hz rezonans temizliği + 9.2 kHz ipeksi tiz.'
   })
 ];
 
@@ -548,7 +676,41 @@ const FACTORY_BLOCKS = [
     data: { lc: true, lcFreq: 38, eq: { on: true, bands: mkBands([[95, 3.2, 1.4, 'bell'], [260, -2.6, 1.8, 'bell'], [850, 2.0, 1.4, 'bell'], [3000, 1.5, 1.1, 'hshelf']]) } } },
   { id: 'B-EQ-FLAT', kind: 'peq', source: 'factory', cat: 'PEQ Şablonları', name: 'PEQ Düz Sıfırla (0 dB)', icon: '➖', color: '#64748b',
     tip: 'Tüm 4 EQ bandını 0.0 dB düz konuma sıfırlar.',
-    data: { lc: true, lcFreq: 80, eq: { on: true, bands: mkBands([[80, 0, 1.2, 'lshelf'], [320, 0, 1.6, 'bell'], [2200, 0, 1.6, 'bell'], [10000, 0, 1.0, 'hshelf']]) } } }
+    data: { lc: true, lcFreq: 80, eq: { on: true, bands: mkBands([[80, 0, 1.2, 'lshelf'], [320, 0, 1.6, 'bell'], [2200, 0, 1.6, 'bell'], [10000, 0, 1.0, 'hshelf']]) } } },
+
+  // ---- QU-24 FABRİKA (ROM) TEK-BLOK ŞABLONLARI (10) ----
+  { id: 'B-QU-GT-DRUM', kind: 'gate', source: 'factory', cat: 'Qu-24 Fabrika (ROM)', name: 'Qu · Drum Hard Gate (ROM)', icon: '🥁', color: '#ff3b47',
+    tip: 'Qu-24 ROM davul kapısı: 1 ms hızlı açılış, 36 dB derinlik — Kick/Snare/Tom izolasyonu için.',
+    data: { gate: { on: true, mode: 'GATE', thr: -34, range: 36, att: 1, hold: 120, rel: 220 } } },
+  { id: 'B-QU-GT-VOX', kind: 'gate', source: 'factory', cat: 'Qu-24 Fabrika (ROM)', name: 'Qu · Vocal Soft Gate (ROM)', icon: '🎤', color: '#1ec8ff',
+    tip: 'Qu-24 ROM vokal kapısı: 14 dB yumuşak düşüş + 320 ms release ile nefes kesmeden sahne gürültüsünü azaltır.',
+    data: { gate: { on: true, mode: 'GATE', thr: -46, range: 14, att: 5, hold: 140, rel: 320 } } },
+  { id: 'B-QU-GT-SPCH', kind: 'gate', source: 'factory', cat: 'Qu-24 Fabrika (ROM)', name: 'Qu · Speech / Mic Gate (ROM)', icon: '🎙️', color: '#2ee673',
+    tip: 'Qu-24 ROM kürsü/headset kapısı: Konuşma aralarında ötme riskini azaltır.',
+    data: { gate: { on: true, mode: 'GATE', thr: -43, range: 18, att: 4, hold: 180, rel: 320 } } },
+
+  { id: 'B-QU-CP-PEAK', kind: 'comp', source: 'factory', cat: 'Qu-24 Fabrika (ROM)', name: 'Qu · Peak Manual Comp (ROM)', icon: '⚡', color: '#38bdf8',
+    tip: 'Qu-24 PEAK MANUAL modu: Ani pik ve konuşma/elektro gitar patlamalarını anında tutar.',
+    data: { comp: { on: true, thr: -18, ratio: 4.0, makeup: 2.0, att: 6, rel: 100, knee: 'HARD', mode: 'COMP', quType: 'PEAK' } } },
+  { id: 'B-QU-CP-RMS', kind: 'comp', source: 'factory', cat: 'Qu-24 Fabrika (ROM)', name: 'Qu · RMS Manual Comp (ROM)', icon: '⚡', color: '#6366f1',
+    tip: 'Qu-24 RMS MANUAL modu: Bas gitar, brass ve geri vokallerde doğal ortalama seviye dengeler.',
+    data: { comp: { on: true, thr: -17, ratio: 3.5, makeup: 2.0, att: 12, rel: 120, knee: 'SOFT', mode: 'COMP', quType: 'RMS' } } },
+  { id: 'B-QU-CP-OPTO', kind: 'comp', source: 'factory', cat: 'Qu-24 Fabrika (ROM)', name: 'Qu · Slow Opto Comp (ROM)', icon: '⚡', color: '#c97aff',
+    tip: 'Qu-24 SLOW OPTO (klasik optik) modu: Solist vokal, piyano, akustik gitar ve bağlamada sıcak tutuş.',
+    data: { comp: { on: true, thr: -18, ratio: 3.0, makeup: 2.0, att: 14, rel: 150, knee: 'SOFT', mode: 'COMP', quType: 'OPTO' } } },
+  { id: 'B-QU-CP-PUNCH', kind: 'comp', source: 'factory', cat: 'Qu-24 Fabrika (ROM)', name: 'Qu · Punch Bag Comp (ROM)', icon: '⚡', color: '#ff3b47',
+    tip: 'Qu-24 PUNCH BAG modu: Kick, Snare ve perküsyon vuruşlarına tok gövde ve agresif punch kazandırır.',
+    data: { comp: { on: true, thr: -14, ratio: 4.5, makeup: 2.5, att: 12, rel: 85, knee: 'HARD', mode: 'COMP', quType: 'PUNCH' } } },
+
+  { id: 'B-QU-EQ-VOX', kind: 'peq', source: 'factory', cat: 'Qu-24 Fabrika (ROM)', name: 'Qu · Lead Vocal 4-Band PEQ (ROM)', icon: '🎤', color: '#1ec8ff',
+    tip: 'Qu-24 4-bant PEQ: 105 Hz HPF + 310 Hz çamur kesimi + 3.3 kHz netlik + 10 kHz raf.',
+    data: { lc: true, lcFreq: 105, eq: { on: true, bands: mkBands([[120, -1.8, 1.2, 'lshelf'], [310, -2.6, 1.8, 'bell'], [3300, 2.8, 1.3, 'bell'], [10000, 2.4, 0.9, 'hshelf']]) } } },
+  { id: 'B-QU-EQ-DRUM', kind: 'peq', source: 'factory', cat: 'Qu-24 Fabrika (ROM)', name: 'Qu · Kick / Drum Punch PEQ (ROM)', icon: '🥁', color: '#ff3b47',
+    tip: 'Qu-24 4-bant PEQ: 60 Hz sub + 310 Hz kutu kesimi + 3.2 kHz tokmak vurgusu.',
+    data: { lc: true, lcFreq: 35, eq: { on: true, bands: mkBands([[60, 4.5, 1.4, 'bell'], [310, -5.5, 2.2, 'bell'], [3200, 3.2, 1.6, 'bell'], [6500, 1.5, 1.1, 'hshelf']]) } } },
+  { id: 'B-QU-EQ-INST', kind: 'peq', source: 'factory', cat: 'Qu-24 Fabrika (ROM)', name: 'Qu · Akustik / Saz / Gitar PEQ (ROM)', icon: '🪕', color: '#f5b82e',
+    tip: 'Qu-24 4-bant PEQ: 110 Hz HPF + 520 Hz rezonans temizliği + 3.1 kHz atak + 9.2 kHz parlaklık.',
+    data: { lc: true, lcFreq: 110, eq: { on: true, bands: mkBands([[170, -1.8, 1.4, 'bell'], [520, -2.6, 2.0, 'bell'], [3100, 2.2, 1.4, 'bell'], [9200, 2.4, 1.0, 'hshelf']]) } } }
 ];
 
 /* ==================== 3) KULLANICI KÜTÜPHANESİ (LOCALSTORAGE + UNDO) ==================== */

@@ -254,7 +254,8 @@ NG.MixerBridge = {
         if (res.gotDump06 && typeof drv.buildNativeLibraryRequests === 'function') {
           const qu = NG.S && NG.S.qu24;
           const needLibs = !qu || !Array.isArray(qu.hwFxLib) || !qu.hwFxLib.length;
-          if (needLibs && !this._quLibTimer) {
+          if (needLibs && !this._quLibTimer && !this._quLibQueried) {
+            this._quLibQueried = true;
             this._quLibTimer = setTimeout(() => {
               this._quLibTimer = null;
               if (this._tcp && this._tcp.isAuxConnected && this._tcp.isAuxConnected()) {
@@ -292,6 +293,10 @@ NG.MixerBridge = {
     window.onNativeTcpAuxState = (state, msg) => {
       const drv = this.getDriver();
       if (state === 'connected' && drv && drv.id === 'qu24' && typeof drv.buildNativeHandshake === 'function') {
+        if (this._quNativeReconnTimer) {
+          clearTimeout(this._quNativeReconnTimer);
+          this._quNativeReconnTimer = null;
+        }
         if (typeof drv.resetNativeParser === 'function') drv.resetNativeParser();
         const localPort = (this._udp && this._udp.getLocalPort) ? this._udp.getLocalPort() : 0;
         const pkts = drv.buildNativeHandshake(localPort || 49152);
@@ -303,7 +308,7 @@ NG.MixerBridge = {
           }, idx * 45);
         });
         this._logTraffic('TX', '/qu24/native/handshake', [`UDP:${localPort || 49152} -> 51326`]);
-      } else if (state === 'closed' || state === 'error') {
+      } else if ((state === 'closed' || state === 'error') && msg !== 'manual') {
         this._stopQuUdpKeepAlive();
         if (drv && drv.id === 'qu24' && this.connected && !this._manualDisconnect && this._wantLive) {
           this._scheduleQuNativeReconnect();
@@ -705,6 +710,11 @@ NG.MixerBridge = {
       clearTimeout(this._quNativeReconnTimer);
       this._quNativeReconnTimer = null;
     }
+    if (this._quLibTimer) {
+      clearTimeout(this._quLibTimer);
+      this._quLibTimer = null;
+    }
+    this._quLibQueried = false;
     this._quUdpPort = 0;
     if (this._tcp && typeof this._tcp.disconnectAux === 'function') {
       try { this._tcp.disconnectAux(); } catch (_) {}

@@ -781,7 +781,6 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void disconnectAux() {
             closeAuxTcpSocketQuietly();
-            emitAuxTcpState("closed", "manual");
         }
     }
 
