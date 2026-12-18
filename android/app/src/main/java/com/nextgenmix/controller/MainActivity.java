@@ -370,18 +370,18 @@ public class MainActivity extends BridgeActivity {
                                 && buf[3] == 't' && buf[4] == 'e' && buf[5] == 'r' && buf[6] == 's';
                         if (isQuMeter || isOscMeter) continue;
                     }
-                    // Qu-24 ikili UDP metre/RTA/AMM akışı (0x7F): gereksiz paketleri ele, 30Hz ile besle
+                    // Qu-24 ikili UDP metre/RTA/AMM akışı (0x7F): UI thread'i boğmadan pürüzsüz hızla besle
                     if (len >= 4 && (buf[0] & 0xFF) == 0x7F) {
                         int pType = buf[1] & 0xFF;
                         long nowMs = System.currentTimeMillis();
                         if (pType == 0x23) {
-                            if (nowMs - lastQu23Ms < 33L) continue;
+                            if (nowMs - lastQu23Ms < 65L) continue;
                             lastQu23Ms = nowMs;
                         } else if (pType == 0x24) {
-                            if (nowMs - lastQu24Ms < 33L) continue;
+                            if (nowMs - lastQu24Ms < 80L) continue;
                             lastQu24Ms = nowMs;
                         } else if (pType == 0x28) {
-                            if (nowMs - lastQu28Ms < 33L) continue;
+                            if (nowMs - lastQu28Ms < 100L) continue;
                             lastQu28Ms = nowMs;
                         } else {
                             continue;

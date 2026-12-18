@@ -335,7 +335,12 @@ NG.MixerBridge = {
           if (nextMidiSlot > 0 && nextMidiSlot !== prevMidiSlot) {
             this._emit('sceneChange', { slot: nextMidiSlot, source: 'qu24-midi' });
           }
-          if (res.events && res.events.length) {
+          const hasAllCallEnd = Array.isArray(res.events) && res.events.includes('ALL_CALL_END');
+          if (hasAllCallEnd) {
+            this._syncBurstUntil = 0;
+          }
+          const inSyncBurst = this._syncBurstUntil && performance.now() < this._syncBurstUntil;
+          if (res.events && res.events.length && (!inSyncBurst || hasAllCallEnd)) {
             this._logTraffic('RX', '/qu24/midi', [res.events.join(' · ')]);
           }
           const midiHandled = !!(res.handled || res.changed || (res.events && res.events.length));
@@ -647,7 +652,7 @@ NG.MixerBridge = {
     this.connected = true;
     this.mixerInfo = { ip: this.host, name: 'A&H Qu-24', model: 'Qu-24', firmware: 'TCP/MIDI' };
     this._lastRxTs = performance.now();
-    this._syncBurstUntil = performance.now() + 4000;
+    this._syncBurstUntil = performance.now() + 25000;
     this._reconnectAttempts = 0;
     this.health = 'OK';
     this.healthMsg = 'Qu-24 BAĞLI · CANLI TCP/MIDI';
@@ -1165,7 +1170,7 @@ NG.MixerBridge = {
       });
     };
     if (inBurst) {
-      setTimeout(run, 80);
+      setTimeout(run, 250);
     } else {
       run();
     }

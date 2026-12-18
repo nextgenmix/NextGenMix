@@ -195,19 +195,19 @@ function qu16WidthToQ(raw) {
   return +(0.4 * Math.pow(10 / 0.4, (step - 1) / 24)).toFixed(2);
 }
 
-// Canlı Qu-24 v1.95 6-Motor Byte-Diff kalibrasyon tablosu (F7 1B 1A 06 <slot> <paramId> <u16>)
+// Canlı Qu-24 v1.95 5-Motor Byte-Diff kalibrasyon tablosu (F7 1B 1A 06 <slot> <paramId> <u16>)
 const QU_FX_PARAM_RANGES = {
   smr: {
-    0: [19485, 30615], 1: [41314, 56622], 2: [32768, 35488], 3: [29790, 41705],
+    0: [10666, 30615], 1: [41314, 56622], 2: [32768, 35488], 3: [29790, 41705],
     4: [41314, 56622], 5: [32784, 32928], 6: [32768, 33088], 7: [32784, 32928],
-    8: [32799, 33088], 9: [32768, 33088], 10: [33088, 35473], 11: [22528, 32768],
+    8: [32799, 33088], 9: [32768, 33088], 10: [33088, 35488], 11: [22528, 32768],
     12: [33088, 35488], 13: [22528, 32768], 14: [32768, 33088], 15: [32768, 33088],
-    16: [32784, 33073], 17: [32788, 33088], 18: [32608, 32848], 19: [11927, 36707],
+    16: [32784, 33088], 17: [32784, 33088], 18: [32608, 32848], 19: [10699, 36707],
     20: [32608, 32848], 21: [32098, 54709], 22: [22528, 32768], 23: [22528, 32768]
   },
   gated: {
-    0: [32768, 35488], 1: [32768, 32800], 2: [32768, 38256], 3: [32768, 40752],
-    4: [32768, 40752], 6: [32768, 32928], 7: [10666, 48617], 8: [30615, 56622]
+    0: [32768, 35488], 1: [32768, 32800], 2: [32768, 39760], 3: [32768, 40400],
+    4: [32768, 40768], 5: [32768, 32800], 6: [32768, 32928], 7: [10666, 48617], 8: [30615, 56622]
   },
   delay: {
     0: [10699, 50530], 1: [30615, 56622], 2: [36707, 56622], 3: [32784, 32928],
@@ -220,16 +220,17 @@ const QU_FX_PARAM_RANGES = {
   },
   mod: {
     0: [32768, 32832], 1: [32768, 32784], 2: [32784, 33088], 3: [32784, 33088],
-    4: [32768, 32784], 5: [32784, 33088], 11: [32784, 32816]
+    4: [32768, 32784], 5: [32784, 33088], 7: [32784, 33088], 11: [32784, 32816],
+    12: [32784, 32864], 13: [32784, 32864], 14: [32768, 40960], 15: [32816, 38528]
   }
 };
-// UI fx.js 1-tabanlı knob indeksini Qu-24 gerçek paramId'sine haritala
+// UI fx.js 1-tabanlı knob indeksini Qu-24 gerçek paramId'sine haritala (par: 1=p1, 2=main, 5=p2, 7=p3)
 const QU_FX_UI_TO_PARAM = {
-  smr:   { 1: 2, 2: 0, 3: 3, 4: 1, 5: 19, 6: 21, 7: 11, 8: 6 },
-  gated: { 1: 0, 2: 2, 3: 3, 4: 4, 5: 7,  6: 8,  7: 6,  8: 1 },
-  delay: { 1: 3, 2: 5, 3: 1, 4: 8, 5: 0,  6: 2,  7: 7,  8: 9 },
-  adt:   { 1: 3, 2: 8, 3: 5, 4: 7, 5: 4,  6: 6 },
-  mod:   { 1: 2, 2: 3, 3: 5, 4: 0, 5: 1,  6: 4,  7: 11 }
+  smr:   { 1: 2, 2: 0, 3: 3, 4: 1, 5: 21, 6: 19, 7: 11, 8: 6 },
+  gated: { 1: 0, 2: 2, 3: 3, 4: 4, 5: 8,  6: 7,  7: 6,  8: 1 },
+  delay: { 1: 3, 2: 5, 3: 7, 4: 2, 5: 1,  6: 0,  7: 8,  8: 9 },
+  adt:   { 1: 3, 2: 8, 3: 5, 4: 7, 5: 5,  6: 4,  7: 7,  8: 6 },
+  mod:   { 1: 2, 2: 3, 3: 5, 4: 0, 5: 14, 6: 15, 7: 7,  8: 11 }
 };
 function getQuFxEngineKey(fxSlot) {
   if (!fxSlot) return 'smr';
@@ -238,8 +239,8 @@ function getQuFxEngineKey(fxSlot) {
   if (eng === 1 || sub === 10) return 'delay';
   if (sub === 14 || /gate/i.test(fxSlot.quHwName || fxSlot.name || '')) return 'gated';
   if (sub === 9 || /adt/i.test(fxSlot.quHwName || fxSlot.name || '')) return 'adt';
-  if (sub === 7 || sub === 8 || sub === 11 || sub === 12) return 'mod';
-  if (eng === 2 && (sub === 1 || sub === 2 || sub === 3)) return 'smr';
+  if (sub === 7 || sub === 8 || sub === 11 || sub === 12 || sub === 16 || /phaser|flang|chorus|symph/i.test(fxSlot.quHwName || fxSlot.name || '')) return 'mod';
+  if (eng === 2 && (sub === 1 || sub === 2 || sub === 3 || sub === 4)) return 'smr';
   if (fxSlot.kind === 'delay') return 'delay';
   if (fxSlot.kind === 'mod') return 'mod';
   return 'smr';
@@ -273,7 +274,7 @@ function syncQuFxSlotMeta(fxSlot, fxName, eng, sub, modeByte) {
     fxSlot.sub = match.sub;
   } else {
     const k = (eng === 1 || sub === 10) ? 'delay'
-      : ((sub === 7 || sub === 8 || sub === 9 || sub === 11 || sub === 12) ? 'mod' : 'reverb');
+      : ((sub === 7 || sub === 8 || sub === 9 || sub === 11 || sub === 12 || sub === 16 || /phaser|flang|chorus|symph/i.test(low)) ? 'mod' : 'reverb');
     fxSlot.kind = k;
     fxSlot.vis = k;
     fxSlot.tap = (k === 'delay');
@@ -286,10 +287,11 @@ function getQuFxMidiTypeCode(catItem) {
   const sub = catItem.quSub;
   const nm = String(catItem.name || catItem.preset || '');
   // Gerçek Qu-24 v1.95 MIDI NRPN p=0x47 canlı yakalama kodları:
-  // 0x0B=Plate, 0x10=Hall/Arena/Chamber/Room, 0x15=EMT, 0x30=ADT/Mod, 0x35=Tap Delay, 0x4A=Gated Verb
+  // 0x0B=Plate, 0x10=Hall/Arena/Chamber/Room, 0x15=EMT, 0x30=ADT/Chorus, 0x35=Tap Delay, 0x4A=Gated Verb, 0x55=Phaser
   if (eng === 1 || sub === 10 || catItem.kind === 'delay') return 0x35;
   if (sub === 14 || /gated/i.test(nm)) return 0x4A;
-  if (sub === 9 || sub === 7 || sub === 8 || sub === 11 || sub === 12 || catItem.kind === 'mod') return 0x30;
+  if (sub === 16 || sub === 8 || /phaser/i.test(nm)) return 0x55;
+  if (sub === 9 || sub === 7 || sub === 11 || sub === 12 || catItem.kind === 'mod') return 0x30;
   if (sub === 4 || /emt/i.test(nm)) return 0x15;
   if (sub === 2 || /plate/i.test(nm)) return 0x0B;
   return 0x10;
@@ -306,26 +308,41 @@ function applyQuFxParamToUi(fxSlot, paramId, u16) {
   if (engKey === 'smr') {
     if (paramId === 0) fxSlot.main = +(0.3 + norm * 9.7).toFixed(2);
     else if (paramId === 2) fxSlot.p1 = Math.round(norm * 200);
-    else if (paramId === 1) fxSlot.p2 = Math.round(1200 + norm * 16800);
+    else if (paramId === 21) fxSlot.p2 = Math.round(1500 + norm * 16500);
+    else if (paramId === 11) fxSlot.p3 = Math.round(norm * 100);
     else if (paramId === 19) fxSlot.lc = Math.round(20 + norm * 480);
   } else if (engKey === 'gated') {
     if (paramId === 2) fxSlot.main = +(0.1 + norm * 2.4).toFixed(2);
     else if (paramId === 0) fxSlot.p1 = Math.round(norm * 200);
-    else if (paramId === 8) fxSlot.p2 = Math.round(1200 + norm * 16800);
-    else if (paramId === 7) fxSlot.lc = Math.round(20 + norm * 800);
+    else if (paramId === 8) fxSlot.p2 = Math.round(1000 + norm * 19000);
+    else if (paramId === 6) fxSlot.p3 = Math.round(norm * 100);
+    else if (paramId === 7) fxSlot.lc = Math.round(20 + norm * 3980);
   } else if (engKey === 'delay') {
-    if (paramId === 5) fxSlot.main = Math.round(10 + norm * 1350);
+    if (paramId === 5) fxSlot.main = Math.round(10 + norm * 1340);
     else if (paramId === 3) fxSlot.p1 = Math.round(norm * 95);
-    else if (paramId === 1) fxSlot.p2 = Math.round(1000 + norm * 17000);
-    else if (paramId === 0) fxSlot.lc = Math.round(20 + norm * 1000);
+    else if (paramId === 1) fxSlot.p2 = Math.round(1000 + norm * 19000);
+    else if (paramId === 8) fxSlot.p3 = Math.round(norm * 100);
+    else if (paramId === 0) fxSlot.lc = Math.round(20 + norm * 4980);
   } else if (engKey === 'adt') {
     if (paramId === 8) fxSlot.main = Math.round(norm * 100);
     else if (paramId === 3) fxSlot.p1 = Math.round(norm * 100);
+    else if (paramId === 5) fxSlot.p2 = Math.round(norm * 100);
     else if (paramId === 7) fxSlot.p3 = Math.round(norm * 100);
   } else if (engKey === 'mod') {
     if (paramId === 3) fxSlot.main = Math.round(norm * 100);
     else if (paramId === 2) fxSlot.p1 = Math.round(norm * 100);
-    else if (paramId === 5) fxSlot.p3 = Math.round(norm * 100);
+    else if (paramId === 14) fxSlot.p2 = Math.round(norm * 100);
+    else if (paramId === 7) fxSlot.p3 = Math.round(norm * 100);
+  }
+  // Front Panel (fx.ext) canlı slider değerlerini de aynı anda eşitle
+  if (Array.isArray(fxSlot.ext)) {
+    for (let i = 0; i < fxSlot.ext.length; i++) {
+      const it = fxSlot.ext[i];
+      if (it && it.quParamId === paramId) {
+        const rawVal = it.min + norm * (it.max - it.min);
+        it.val = it.dec ? Number(rawVal.toFixed(it.dec)) : Math.round(rawVal);
+      }
+    }
   }
 }
 function readAscii(u8, start, maxLen) {
@@ -495,8 +512,8 @@ function buildQu24FxExpertSchema(fx) {
         { key: 'hold',     quParamId: 3, lbl: 'HOLD TIME',    val: 40,                        min: 0, max: 100, unit: '%', def: 40 },
         { key: 'rel',      quParamId: 4, lbl: 'RELEASE TIME', val: 45,                        min: 0, max: 100, unit: '%', def: 45 },
         { key: 'shape',    quParamId: 6, lbl: 'DECAY SHAPE',  val: 50,                        min: 0, max: 100, unit: '%', def: 50 },
-        { key: 'lc',       quParamId: 7, lbl: 'LO CUT (HPF)', val: Math.round(fx.lc || 140),  min: 20, max: 800, unit: ' Hz', def: 140 },
-        { key: 'hc',       quParamId: 8, lbl: 'HI CUT (LPF)', val: Math.round((fx.p2 || 7000) / 100) / 10, min: 1.2, max: 18, unit: ' kHz', def: 7.0, dec: 1 },
+        { key: 'lc',       quParamId: 7, lbl: 'LO CUT (HPF)', val: Math.round(fx.lc || 140),  min: 20, max: 4000, unit: ' Hz', def: 140 },
+        { key: 'hc',       quParamId: 8, lbl: 'HI CUT (LPF)', val: Math.round((fx.p2 || 7000) / 100) / 10, min: 1.0, max: 20, unit: ' kHz', def: 7.0, dec: 1 },
         { key: 'diff',     quParamId: 1, lbl: 'DIFFUSION',    val: 70,                        min: 0, max: 100, unit: '%', def: 70 }
       ],
       switches: [
@@ -522,11 +539,13 @@ function buildQu24FxExpertSchema(fx) {
   if (engKey === 'mod') {
     return {
       ext: [
-        { key: 'rate',   quParamId: 2, lbl: 'LFO SPEED',     val: Math.round(fx.p1 || 35),   min: 0, max: 100, unit: '%', def: 35 },
-        { key: 'depth',  quParamId: 3, lbl: 'MOD DEPTH',     val: Math.round(fx.main || 54), min: 0, max: 100, unit: '%', def: 54 },
-        { key: 'mix',    quParamId: 5, lbl: 'REGEN / MIX',   val: Math.round(fx.p3 || 80),   min: 0, max: 100, unit: '%', def: 80 },
-        { key: 'voices', quParamId: 0, lbl: 'VOICE / STAGE', val: 50,                        min: 0, max: 100, unit: '%', def: 50 },
-        { key: 'manual', quParamId: 11,lbl: 'MANUAL OFFSET', val: 45,                        min: 0, max: 100, unit: '%', def: 45 }
+        { key: 'rate',   quParamId: 2,  lbl: 'LFO SPEED',     val: Math.round(fx.p1 || 35),   min: 0, max: 100, unit: '%', def: 35 },
+        { key: 'depth',  quParamId: 3,  lbl: 'MOD DEPTH',     val: Math.round(fx.main || 54), min: 0, max: 100, unit: '%', def: 54 },
+        { key: 'sweep',  quParamId: 14, lbl: 'SWEEP / FREQ',  val: Math.round(fx.p2 || 50),   min: 0, max: 100, unit: '%', def: 50 },
+        { key: 'res',    quParamId: 15, lbl: 'RESONANCE',     val: 45,                        min: 0, max: 100, unit: '%', def: 45 },
+        { key: 'mix',    quParamId: 7,  lbl: 'REGEN / MIX',   val: Math.round(fx.p3 || 80),   min: 0, max: 100, unit: '%', def: 80 },
+        { key: 'voices', quParamId: 0,  lbl: 'VOICE / STAGE', val: 50,                        min: 0, max: 100, unit: '%', def: 50 },
+        { key: 'manual', quParamId: 11, lbl: 'MANUAL OFFSET', val: 45,                        min: 0, max: 100, unit: '%', def: 45 }
       ],
       switches: [
         { key: 'stereo', quParamId: 1, lbl: 'STEREO MODE', on: true },
@@ -1772,8 +1791,8 @@ function createQu24Driver() {
               S.ch[ch].amixW = db;
               out.changed = true; fHandled = true; fSummary = `AMM CH${ch + 1} PRIO=${db > 0 ? '+' : ''}${db.toFixed(1)}dB`; out.events.push(fSummary);
             }
-          } else if (b1 === 0x03 && b2 === 0x04 && S && G) {
-            // Fader (07), Mute (06), Send (0a), DCA Fader (18)
+          } else if ((b1 === 0x03 || b1 === 0x23) && b2 === 0x04 && S && G) {
+            // Fader (07), Mute (06), Send (0a — 0x23=Stereo-Linked CH Send), DCA Fader (18)
             const chI = nativeIdToChIdx(ch);
             if (b3 === 0x07) {
               const db = qu16ToDb(u16);

@@ -480,6 +480,53 @@ NG.getFxDefaultSnapshot = function(slotIdx) {
 
 /* ---------------- Modern A&H SQ/CQ LED-Halkalı Döner Kontrol (Tavuk kafası YOK!) ---------------- */
 function getMain4Meta(fx) {
+  if (S.mixer === 'qu24') {
+    const sub = fx.quSub;
+    const nm = String(fx.quHwName || fx.name || '');
+    const isDelay = fx.quEngine === 1 || sub === 10 || fx.kind === 'delay';
+    const isGated = sub === 14 || /gate/i.test(nm);
+    const isAdt = sub === 9 || /adt/i.test(nm);
+    const isMod = !isAdt && (sub === 7 || sub === 8 || sub === 11 || sub === 12 || sub === 16 || fx.kind === 'mod');
+    if (isDelay) {
+      return [
+        { key: 'main', lbl: 'DELAY TIME L', min: 10,   max: 1350,  val: clamp(fx.main, 10, 1350),   def: 380,  txt: Math.round(clamp(fx.main, 10, 1350)) + ' ms', col: fx.color, par: 2 },
+        { key: 'p1',   lbl: 'FEEDBACK',     min: 0,    max: 95,    val: clamp(fx.p1, 0, 95),        def: 34,   txt: Math.round(clamp(fx.p1, 0, 95)) + ' %',      col: '#1ec8ff', par: 1 },
+        { key: 'p2',   lbl: 'HF CUT',       min: 1000, max: 20000, val: clamp(fx.p2, 1000, 20000),  def: 5600, txt: (clamp(fx.p2, 1000, 20000) / 1000).toFixed(1) + ' kHz', col: '#2ee673', par: 5 },
+        { key: 'p3',   lbl: 'STEREO WIDTH', min: 0,    max: 100,   val: clamp(fx.p3, 0, 100),       def: 100,  txt: Math.round(clamp(fx.p3, 0, 100)) + ' %',     col: '#ff9f1c', par: 7 }
+      ];
+    }
+    if (isGated) {
+      return [
+        { key: 'main', lbl: 'GATE TIME',    min: 0.1,  max: 2.5,   val: clamp(fx.main, 0.1, 2.5),   def: 0.7,  txt: clamp(fx.main, 0.1, 2.5).toFixed(2) + ' s',  col: fx.color, par: 2 },
+        { key: 'p1',   lbl: 'PRE-DELAY',    min: 0,    max: 200,   val: clamp(fx.p1, 0, 200),       def: 12,   txt: Math.round(clamp(fx.p1, 0, 200)) + ' ms',    col: '#1ec8ff', par: 1 },
+        { key: 'p2',   lbl: 'HF CUT',       min: 1000, max: 20000, val: clamp(fx.p2, 1000, 20000),  def: 7000, txt: (clamp(fx.p2, 1000, 20000) / 1000).toFixed(1) + ' kHz', col: '#2ee673', par: 5 },
+        { key: 'p3',   lbl: 'DECAY SHAPE',  min: 0,    max: 100,   val: clamp(fx.p3, 0, 100),       def: 50,   txt: Math.round(clamp(fx.p3, 0, 100)) + ' %',     col: '#ff9f1c', par: 7 }
+      ];
+    }
+    if (isAdt) {
+      return [
+        { key: 'main', lbl: 'ADT WIDTH',    min: 0, max: 100, val: clamp(fx.main, 0, 100), def: 46, txt: Math.round(clamp(fx.main, 0, 100)) + ' %', col: fx.color, par: 2 },
+        { key: 'p1',   lbl: 'MOD SPEED',    min: 0, max: 100, val: clamp(fx.p1, 0, 100),   def: 28, txt: Math.round(clamp(fx.p1, 0, 100)) + ' %',   col: '#1ec8ff', par: 1 },
+        { key: 'p2',   lbl: 'DOUBLE DELAY', min: 0, max: 100, val: clamp(fx.p2, 0, 100),   def: 40, txt: Math.round(clamp(fx.p2, 0, 100)) + ' %',   col: '#2ee673', par: 5 },
+        { key: 'p3',   lbl: 'ADT DEPTH',    min: 0, max: 100, val: clamp(fx.p3, 0, 100),   def: 80, txt: Math.round(clamp(fx.p3, 0, 100)) + ' %',   col: '#ff9f1c', par: 7 }
+      ];
+    }
+    if (isMod) {
+      return [
+        { key: 'main', lbl: 'MOD DEPTH',    min: 0, max: 100, val: clamp(fx.main, 0, 100), def: 54, txt: Math.round(clamp(fx.main, 0, 100)) + ' %', col: fx.color, par: 2 },
+        { key: 'p1',   lbl: 'LFO SPEED',    min: 0, max: 100, val: clamp(fx.p1, 0, 100),   def: 35, txt: Math.round(clamp(fx.p1, 0, 100)) + ' %',   col: '#1ec8ff', par: 1 },
+        { key: 'p2',   lbl: 'SWEEP / FREQ', min: 0, max: 100, val: clamp(fx.p2, 0, 100),   def: 50, txt: Math.round(clamp(fx.p2, 0, 100)) + ' %',   col: '#2ee673', par: 5 },
+        { key: 'p3',   lbl: 'REGEN / MIX',  min: 0, max: 100, val: clamp(fx.p3, 0, 100),   def: 80, txt: Math.round(clamp(fx.p3, 0, 100)) + ' %',   col: '#ff9f1c', par: 7 }
+      ];
+    }
+    // SMR Reverb (Hall / Plate / EMT / Room / Chamber)
+    return [
+      { key: 'main', lbl: 'DECAY TIME', min: 0.3,  max: 10.0,  val: clamp(fx.main, 0.3, 10.0),  def: 2.2,  txt: clamp(fx.main, 0.3, 10.0).toFixed(2) + ' s', col: fx.color, par: 2 },
+      { key: 'p1',   lbl: 'PRE-DELAY',  min: 0,    max: 200,   val: clamp(fx.p1, 0, 200),       def: 22,   txt: Math.round(clamp(fx.p1, 0, 200)) + ' ms',   col: '#1ec8ff', par: 1 },
+      { key: 'p2',   lbl: 'HF CUT',     min: 1500, max: 18000, val: clamp(fx.p2, 1500, 18000),  def: 9500, txt: (clamp(fx.p2, 1500, 18000) / 1000).toFixed(1) + ' kHz', col: '#2ee673', par: 5 },
+      { key: 'p3',   lbl: 'EARLY REFL', min: 0,    max: 100,   val: clamp(fx.p3, 0, 100),       def: 58,   txt: Math.round(clamp(fx.p3, 0, 100)) + ' %',    col: '#ff9f1c', par: 7 }
+    ];
+  }
   if (fx.kind === 'delay') {
     return [
       { key: 'main', lbl: 'DELAY TIME', min: 40, max: 1000, val: fx.main, def: 375, txt: Math.round(fx.main) + ' ms', col: fx.color, par: 2 },
