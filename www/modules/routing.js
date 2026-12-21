@@ -1320,8 +1320,8 @@ const XR_OUT_SRCS = [
   { idx: 20, lbl: 'FX2 L' }, { idx: 21, lbl: 'FX2 R' },
   { idx: 22, lbl: 'FX3 L' }, { idx: 23, lbl: 'FX3 R' },
   { idx: 24, lbl: 'FX4 L' }, { idx: 25, lbl: 'FX4 R' },
-  { idx: 26, lbl: 'BUS 1' }, { idx: 27, lbl: 'BUS 2' }, { idx: 28, lbl: 'BUS 3' },
-  { idx: 29, lbl: 'BUS 4' }, { idx: 30, lbl: 'BUS 5' }, { idx: 31, lbl: 'BUS 6' },
+  { idx: 26, lbl: 'AUX 1' }, { idx: 27, lbl: 'AUX 2' }, { idx: 28, lbl: 'AUX 3' },
+  { idx: 29, lbl: 'AUX 4' }, { idx: 30, lbl: 'AUX 5' }, { idx: 31, lbl: 'AUX 6' },
   { idx: 36, lbl: 'MAIN L' }, { idx: 37, lbl: 'MAIN R' },
   { idx: 38, lbl: 'MON L' }, { idx: 39, lbl: 'MON R' }
 ];

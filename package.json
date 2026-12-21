@@ -2,8 +2,10 @@
   "name": "nextgen-mix",
   "version": "1.0.0",
   "description": "NextGen Mix — XR18 tablet kontrol (Android)",
+  "main": "electron-main.js",
   "private": true,
   "scripts": {
+    "start": "electron .",
     "cap:sync": "npx cap sync android",
     "cap:open": "npx cap open android",
     "www:serve": "npx --yes serve www -p 4173"
@@ -15,6 +17,7 @@
     "@capacitor/status-bar": "^6.0.2"
   },
   "devDependencies": {
-    "@capacitor/cli": "^6.2.0"
+    "@capacitor/cli": "^6.2.0",
+    "electron": "^45.8.2"
   }
 }

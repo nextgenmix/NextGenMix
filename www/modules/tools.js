@@ -319,10 +319,10 @@
       vscUsbSub: "16 CH + AUX IN → USB 1–18", vscAnaSub: "16 CH → XLR · AUX → LINE 17/18",
       afsTargets: [
         { key: "main", lbl: "MAIN LR" },
-        { key: "bus:0", lbl: "BUS 1" }, { key: "bus:1", lbl: "BUS 2" }, { key: "bus:2", lbl: "BUS 3" },
-        { key: "bus:3", lbl: "BUS 4" }, { key: "bus:4", lbl: "BUS 5" }, { key: "bus:5", lbl: "BUS 6" }
+        { key: "bus:0", lbl: "AUX 1" }, { key: "bus:1", lbl: "AUX 2" }, { key: "bus:2", lbl: "AUX 3" },
+        { key: "bus:3", lbl: "AUX 4" }, { key: "bus:4", lbl: "AUX 5" }, { key: "bus:5", lbl: "AUX 6" }
       ],
-      dests: ["MAIN LR", "BUS 1", "BUS 2", "BUS 3", "BUS 4", "BUS 5", "BUS 6"]
+      dests: ["MAIN LR", "AUX 1", "AUX 2", "AUX 3", "AUX 4", "AUX 5", "AUX 6"]
     };
   }
 
@@ -1463,6 +1463,7 @@
 
     const br = NG.MixerBridge;
     const lm = (br && br.mode === "udp" && br.connected && br.meters && br.meters.live) ? br.meters : null;
+    const isDemo = !lm && typeof NG.isDemoActive === "function" && NG.isDemoActive();
     const smooth = rta.speed === "AVG" ? 0.14 : 0.42;
 
     let maxV = 0, maxI = 28;
@@ -1478,7 +1479,7 @@
             if (lm.rta[ri] > binDb) binDb = lm.rta[ri];
           }
           tgt = binDb <= -89 ? 0 : clamp((binDb + 82) / 58, 0.02, 1.0);
-        } else {
+        } else if (isDemo) {
           // Gerçekçi sahne spektrumu (yana kaymayan, yerinde dikey sıçrayan müzik + hafif 2.0 kHz feedback tepe)
           const logF = Math.log10(f);
           const kickP = Math.pow(Math.max(0, Math.sin(t * 6.2)), 6) * 0.30;

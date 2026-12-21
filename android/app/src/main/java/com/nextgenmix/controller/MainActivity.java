@@ -43,6 +43,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
+import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyFactory;
@@ -85,6 +86,17 @@ public class MainActivity extends BridgeActivity {
     private ExecutorService auxTcpSendExecutor;
     private Thread auxTcpReaderThread;
 
+    // [GEÇİCİ GELİŞTİRİCİ] Qu-24 Protokol Kazıma Sihirbazı Çift Yönlü TCP Proxy (port 51325)
+    private volatile ServerSocket proxyServerSocket;
+    private volatile Socket proxyClientSocket;
+    private volatile Socket proxyUpstreamSocket;
+    private volatile boolean proxyRunning = false;
+    private volatile String proxyTargetHost = "";
+    private volatile int proxyListenPort = 51325;
+    private volatile int proxyTargetPort = 51325;
+    private volatile String proxyClientAddr = "";
+    private Thread proxyAcceptThread;
+
     // Qu-24 yüksek hızlı UDP metre akışı için 30Hz hız sınırlayıcı (WebView yük koruması)
     private volatile long lastQu23Ms = 0L;
     private volatile long lastQu24Ms = 0L;
@@ -123,6 +135,7 @@ public class MainActivity extends BridgeActivity {
         webView.addJavascriptInterface(fileBridge, "NativeFile");
         webView.addJavascriptInterface(fileBridge, "NativeFiles");
         webView.addJavascriptInterface(new AppBridge(), "NativeApp");
+        webView.addJavascriptInterface(new TcpProxyBridge(), "NativeTcpProxy");
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -1104,9 +1117,209 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    /* =====================================================================
+       [GEÇİCİ GELİŞTİRİCİ] Qu-24 Protokol Kazıma Sihirbazı Çift Yönlü TCP Proxy
+       - iPad (Qu-Pad) <-> Android (port 51325) <-> Qu-24 (port 51325)
+       - Sıfır gecikmeli doğrudan TCP iletimi + WebView'a eşzamansız Base64 kopyası
+       ===================================================================== */
+    private String findLocalIpv4() {
+        String fallback = "";
+        try {
+            Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
+            while (ifaces != null && ifaces.hasMoreElements()) {
+                NetworkInterface nif = ifaces.nextElement();
+                if (!nif.isUp() || nif.isLoopback()) continue;
+                String nName = nif.getName() == null ? "" : nif.getName().toLowerCase();
+                Enumeration<InetAddress> addrs = nif.getInetAddresses();
+                while (addrs != null && addrs.hasMoreElements()) {
+                    InetAddress addr = addrs.nextElement();
+                    if (!(addr instanceof Inet4Address) || addr.isLoopbackAddress()) continue;
+                    String ip = addr.getHostAddress();
+                    if (ip == null || ip.isEmpty()) continue;
+                    if (nName.startsWith("wlan") || nName.startsWith("eth") || nName.startsWith("en")) {
+                        return ip;
+                    }
+                    if (fallback.isEmpty()) fallback = ip;
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "findLocalIpv4 failed: " + e.getMessage());
+        }
+        return fallback.isEmpty() ? "0.0.0.0" : fallback;
+    }
+
+    private void emitProxyState(final String st, final String info) {
+        final WebView wv = appWebView;
+        if (wv == null) return;
+        final String safeInfo = info == null ? "" : info.replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ");
+        final String js = "window.onNativeTcpProxyState && window.onNativeTcpProxyState('" + st + "','" + safeInfo + "');";
+        runOnUiThread(() -> wv.evaluateJavascript(js, null));
+    }
+
+    private void emitProxyData(final String dir, final byte[] data, final int len) {
+        if (len <= 0) return;
+        final WebView wv = appWebView;
+        if (wv == null) return;
+        final String b64 = Base64.encodeToString(data, 0, len, Base64.NO_WRAP);
+        final String js = "window.onNativeTcpProxyData && window.onNativeTcpProxyData('" + dir + "','" + b64 + "');";
+        runOnUiThread(() -> wv.evaluateJavascript(js, null));
+    }
+
+    private synchronized void closeProxyPairQuietly() {
+        Socket c = proxyClientSocket;
+        Socket u = proxyUpstreamSocket;
+        proxyClientSocket = null;
+        proxyUpstreamSocket = null;
+        proxyClientAddr = "";
+        if (c != null) {
+            try { c.close(); } catch (Exception ignored) {}
+        }
+        if (u != null) {
+            try { u.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    private synchronized void stopTcpProxyQuietly() {
+        proxyRunning = false;
+        ServerSocket ss = proxyServerSocket;
+        proxyServerSocket = null;
+        if (ss != null) {
+            try { ss.close(); } catch (Exception ignored) {}
+        }
+        closeProxyPairQuietly();
+    }
+
+    private void startRelayThread(final String name, final String dir, final Socket src, final Socket dst) {
+        Thread t = new Thread(() -> {
+            byte[] buf = new byte[4096];
+            try {
+                InputStream in = src.getInputStream();
+                OutputStream out = dst.getOutputStream();
+                while (proxyRunning && !src.isClosed() && !dst.isClosed()) {
+                    int n = in.read(buf);
+                    if (n < 0) break;
+                    if (n == 0) continue;
+                    // 1. Önce sıfır gecikme ile karşı tarafa ilet
+                    out.write(buf, 0, n);
+                    out.flush();
+                    // 2. Eşzamansız olarak WebView'a kopyasını gönder
+                    byte[] copy = new byte[n];
+                    System.arraycopy(buf, 0, copy, 0, n);
+                    emitProxyData(dir, copy, n);
+                }
+            } catch (Exception e) {
+                if (proxyRunning) {
+                    Log.w(TAG, "Proxy relay (" + dir + ") ended: " + e.getMessage());
+                }
+            } finally {
+                if (proxyClientSocket == src || proxyClientSocket == dst) {
+                    closeProxyPairQuietly();
+                    if (proxyRunning) {
+                        emitProxyState("client_disconnected", dir);
+                    }
+                }
+            }
+        }, name);
+        t.setDaemon(true);
+        t.start();
+    }
+
+    public class TcpProxyBridge {
+        @JavascriptInterface
+        public String getLocalIp() {
+            return findLocalIpv4();
+        }
+
+        @JavascriptInterface
+        public boolean isRunning() {
+            return proxyRunning && proxyServerSocket != null && !proxyServerSocket.isClosed();
+        }
+
+        @JavascriptInterface
+        public boolean isClientConnected() {
+            return proxyRunning && proxyClientSocket != null && !proxyClientSocket.isClosed()
+                    && proxyUpstreamSocket != null && !proxyUpstreamSocket.isClosed();
+        }
+
+        @JavascriptInterface
+        public String startProxy(final String targetHost, final int listenPort, final int targetPort) {
+            final String host = targetHost == null ? "" : targetHost.trim();
+            if (host.isEmpty()) {
+                emitProxyState("error", "Qu-24 IP adresi boş olamaz");
+                return "ERR:empty_host";
+            }
+            stopTcpProxyQuietly();
+            proxyTargetHost = host;
+            proxyListenPort = listenPort > 0 ? listenPort : 51325;
+            proxyTargetPort = targetPort > 0 ? targetPort : 51325;
+            proxyRunning = true;
+
+            proxyAcceptThread = new Thread(() -> {
+                try {
+                    ServerSocket ss = new ServerSocket();
+                    ss.setReuseAddress(true);
+                    ss.bind(new InetSocketAddress(proxyListenPort));
+                    proxyServerSocket = ss;
+                    emitProxyState("listening", findLocalIpv4() + ":" + proxyListenPort + " -> " + proxyTargetHost + ":" + proxyTargetPort);
+
+                    while (proxyRunning && !ss.isClosed()) {
+                        Socket client = ss.accept();
+                        if (!proxyRunning) {
+                            try { client.close(); } catch (Exception ignored) {}
+                            break;
+                        }
+                        closeProxyPairQuietly();
+                        try {
+                            client.setTcpNoDelay(true);
+                            client.setKeepAlive(true);
+                            String cIp = client.getInetAddress() != null ? client.getInetAddress().getHostAddress() : "iPad";
+                            proxyClientAddr = cIp;
+                            emitProxyState("client_connected", cIp);
+
+                            Socket upstream = new Socket();
+                            upstream.connect(new InetSocketAddress(proxyTargetHost, proxyTargetPort), 4000);
+                            upstream.setTcpNoDelay(true);
+                            upstream.setKeepAlive(true);
+
+                            proxyClientSocket = client;
+                            proxyUpstreamSocket = upstream;
+                            emitProxyState("upstream_connected", cIp + " <-> " + proxyTargetHost + ":" + proxyTargetPort);
+
+                            startRelayThread("NG-Proxy-C2S", "c2s", client, upstream);
+                            startRelayThread("NG-Proxy-S2C", "s2c", upstream, client);
+                        } catch (Exception ex) {
+                            Log.w(TAG, "Proxy upstream connect failed: " + ex.getMessage());
+                            try { client.close(); } catch (Exception ignored) {}
+                            closeProxyPairQuietly();
+                            emitProxyState("error", "Qu-24 bağlantısı kurulamadı (" + proxyTargetHost + ":" + proxyTargetPort + "): " + ex.getMessage());
+                        }
+                    }
+                } catch (Exception e) {
+                    if (proxyRunning) {
+                        Log.e(TAG, "Proxy server error: " + e.getMessage());
+                        emitProxyState("error", "Port " + proxyListenPort + " dinlenemedi: " + e.getMessage());
+                    }
+                } finally {
+                    stopTcpProxyQuietly();
+                    emitProxyState("stopped", "closed");
+                }
+            }, "NG-Proxy-Accept");
+            proxyAcceptThread.setDaemon(true);
+            proxyAcceptThread.start();
+            return "OK";
+        }
+
+        @JavascriptInterface
+        public void stopProxy() {
+            stopTcpProxyQuietly();
+            emitProxyState("stopped", "manual");
+        }
+    }
+
     @Override
     public void onDestroy() {
         listening = false;
+        stopTcpProxyQuietly();
         unregisterStageWifiBinding();
         closeTcpSocketQuietly();
         closeAuxTcpSocketQuietly();

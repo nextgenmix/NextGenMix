@@ -182,7 +182,7 @@
       keepAwake: sys.keepAwake,
       fineFader: sys.fineFader,
       faderTouch: sys.faderTouch === "absolute" ? "absolute" : "relative",
-      faderSens: Number(sys.faderSens) || 0.85,
+      faderSens: Number(sys.faderSens) || 1.0,
       dblTapZero: sys.dblTapZero,
       layoutMode: sys.layoutMode || "auto",
       visibleFaders: [8, 10, 12].includes(Number(sys.visibleFaders)) ? Number(sys.visibleFaders) : 10,
@@ -230,7 +230,7 @@
       keepAwake: savedSys.keepAwake !== false,
       fineFader: Boolean(savedSys.fineFader),
       faderTouch: savedSys.faderTouch === "absolute" ? "absolute" : "relative",
-      faderSens: [0.45, 0.7, 0.85, 1].includes(Number(savedSys.faderSens)) ? Number(savedSys.faderSens) : 0.85,
+      faderSens: [0.45, 0.7, 0.85, 1].includes(Number(savedSys.faderSens)) ? Number(savedSys.faderSens) : 1.0,
       dblTapZero: savedSys.dblTapZero !== false,
       layoutMode: ["auto", "tablet", "phone"].includes(savedSys.layoutMode) ? savedSys.layoutMode : "auto",
       visibleFaders: [8, 10, 12].includes(Number(savedSys.visibleFaders)) ? Number(savedSys.visibleFaders) : 10,
@@ -637,7 +637,7 @@
     const isFs = Boolean(document.fullscreenElement);
 
     const isLive = Boolean(br && br.connected && br.mode === "udp");
-    const isDemo = activeProf.id === "demo" || (br && br.mode === "demo");
+    const isDemo = Boolean(typeof NG.isDemoActive === "function" && NG.isDemoActive());
     const connCls = isLive ? "ok" : (isDemo ? "cy" : "am");
     const connTxt = isLive ? "● CANLI BAĞLI" : (isDemo ? "◆ DEMO MODU" : "○ BAĞLI DEĞİL");
     const protoPort = `${activeProf.proto || "OSC/UDP"} · ${activeProf.port || 10024}`;
@@ -661,7 +661,12 @@
                     <span class="st-am-status ${connCls}">${connTxt}</span>
                   </div>
                 </div>
-                <button type="button" class="st-dev-btn cy st-am-btn" data-stact="open-mixer-modal">🎛 MİKSER DEĞİŞTİR</button>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                  <button type="button" class="demo-tgl ${isDemo ? "on" : ""}" data-stact="sys-demo-toggle" title="Demo sinyal simülasyonunu aç / kapat">
+                    <i class="dt-dot"></i><span>DEMO MODU</span><em>${isDemo ? "AÇIK" : "KAPALI"}</em>
+                  </button>
+                  <button type="button" class="st-dev-btn cy st-am-btn" data-stact="open-mixer-modal">🎛 MİKSER DEĞİŞTİR</button>
+                </div>
               </div>
 
               <div class="st-sr-col">
@@ -2175,6 +2180,12 @@
             NG.MixerBridge.setQuDriveTransport(val, S.qu24.quDrive.mode || "multitrack");
           }
           toast(`Qu-Drive 18-CH: ${val.toUpperCase()}`);
+        }
+        break;
+
+      case "sys-demo-toggle":
+        if (typeof NG.setDemoMode === "function") {
+          NG.setDemoMode(!NG.isDemoActive());
         }
         break;
 

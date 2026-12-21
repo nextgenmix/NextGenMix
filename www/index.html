@@ -870,7 +870,7 @@
         <div class="sends-wrap">
           <div class="sbox">
             <div class="sh">
-              <b id="sendsBusTitle">AUX / BUS 1–6 SENDS</b>
+              <b id="sendsBusTitle">AUX 1–6 SENDS</b>
               <div class="sends-hdr-tools">
                 <button type="button" class="sends-lock-btn" id="sendsAllChBtn" title="Changes affect all channels (Tap değişikliklerini tüm kanallara uygula)">🔓 ALL CH</button>
                 <button type="button" class="sends-mat-btn" id="sendsTapMatBtn" title="Bus 1–6 & FX 1–4 Tap Noktası Matrisi">⊞ TAP MATRİSİ</button>
@@ -1080,7 +1080,15 @@
 <!-- ============ MİKSER SEÇİM PENCERESİ ============ -->
   <div id="modal" class="hidden">
     <div class="mwin">
-      <div class="mhead"><b>NEXTGEN MIX · MİKSER SEÇİMİ &amp; AĞ BAĞLANTISI</b><button class="x" id="mClose">✕</button></div>
+      <div class="mhead">
+        <b>NEXTGEN MIX · MİKSER SEÇİMİ &amp; AĞ BAĞLANTISI</b>
+        <div class="mhead-r">
+          <button type="button" class="demo-tgl" id="mDemoToggle" title="Demo sinyal simülasyonunu aç / kapat">
+            <i class="dt-dot"></i><span>DEMO</span><em id="mDemoLbl">KAPALI</em>
+          </button>
+          <button class="x" id="mClose">✕</button>
+        </div>
+      </div>
       <div class="mtabs" id="mTabs">
         <button class="on" data-f="all">TÜM MİKSERLER</button><button data-f="bm">BEHRINGER / MIDAS</button><button data-f="ah">ALLEN &amp; HEATH</button><button data-f="saved">KAYITLI CİHAZLAR</button>
       </div>
@@ -1093,7 +1101,7 @@
           <button class="btn amber" id="btnScan">🔍 AĞI TARA</button>
           <button class="btn green" id="btnConn">⚡ BAĞLAN</button>
         </div>
-        <div class="mstat" id="mStat"><i class="led"></i><span>Durum: <b>Behringer XR18 (Firmware 1.22)</b> ile çift yönlü senkronizasyon aktif · Gecikme: <b>2 ms</b></span></div>
+        <div class="mstat" id="mStat"><i class="led" style="background:#5b6e82;box-shadow:none"></i><span>Durum: <b>OFFLINE</b> · Mikser seçip IP girerek <b>BAĞLAN</b> butonuna dokunun</span></div>
       </div>
     </div>
   </div>
@@ -1129,6 +1137,7 @@
 <script src="modules/dev-scraper/scraper-xr18.js"></script>
 <script src="modules/dev-scraper/scraper-x32.js"></script>
 <script src="modules/dev-scraper/scraper-qu24.js"></script>
+<script src="modules/dev-scraper/qu24-proxy-wizard.js"></script>
 
 <script>
 if ('serviceWorker' in navigator) {

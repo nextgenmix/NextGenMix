@@ -1533,6 +1533,17 @@
       return;
     }
 
+    if (state.tab === 'quproxy') {
+      if (NG.Qu24ProxyWizard && typeof NG.Qu24ProxyWizard.render === 'function') {
+        NG.Qu24ProxyWizard.render(body, () => {
+          if (state.modalOpen && state.tab === 'quproxy') renderModalBodyOnly();
+        });
+      } else {
+        body.innerHTML = `<div class="dt-card"><div class="dt-badge warn">Qu-24 TCP Proxy Sihirbazı modülü yüklenmedi.</div></div>`;
+      }
+      return;
+    }
+
     // Raw live RX log + Kilit Yönetimi
     body.innerHTML = `
       <div class="dt-card">
@@ -1750,6 +1761,7 @@
           <button type="button" class="dt-tab ${state.tab === 'scrape' ? 'on' : ''}" data-dttab="scrape">🗺 ADIM ADIM CANLI KAYIT</button>
           <button type="button" class="dt-tab ${state.tab === 'gap' ? 'on' : ''}" data-dttab="gap">🧩 EKSİK / UYUMSUZ (GAP)</button>
           <button type="button" class="dt-tab ${state.tab === 'fx' ? 'on' : ''}" data-dttab="fx">🎛 FX KAZIYICI (FX MAP)</button>
+          <button type="button" class="dt-tab ${state.tab === 'quproxy' ? 'on' : ''}" data-dttab="quproxy">🧙 QU-24 PROXY SİHİRBAZI</button>
           <button type="button" class="dt-tab ${state.tab === 'raw' ? 'on' : ''}" data-dttab="raw">📡 CANLI RX AKIŞI</button>
         </div>
         <div class="dt-body" id="dtBodyHost"></div>

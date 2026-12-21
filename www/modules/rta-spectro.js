@@ -124,8 +124,8 @@
       { idx: 16, lbl: 'AUX IN' },
       { idx: 17, lbl: 'FX1 RET' }, { idx: 18, lbl: 'FX2 RET' },
       { idx: 19, lbl: 'FX3 RET' }, { idx: 20, lbl: 'FX4 RET' },
-      { idx: 21, lbl: 'BUS 1' }, { idx: 22, lbl: 'BUS 2' }, { idx: 23, lbl: 'BUS 3' },
-      { idx: 24, lbl: 'BUS 4' }, { idx: 25, lbl: 'BUS 5' }, { idx: 26, lbl: 'BUS 6' },
+      { idx: 21, lbl: 'AUX 1' }, { idx: 22, lbl: 'AUX 2' }, { idx: 23, lbl: 'AUX 3' },
+      { idx: 24, lbl: 'AUX 4' }, { idx: 25, lbl: 'AUX 5' }, { idx: 26, lbl: 'AUX 6' },
       { idx: 31, lbl: 'MAIN LR' }
     ];
   }
@@ -226,10 +226,21 @@
       return;
     }
 
+    // DEMO kapalıysa (ve canlı mikser yoksa) RTA / Spectrogram tamamen sessiz (0)
+    const isDemo = typeof NG.isDemoActive === 'function' && NG.isDemoActive();
+    if (!isDemo) {
+      outArr.fill(0);
+      return;
+    }
+
     // Hafif, sıfır-alloc müzikal Stereo DEMO spektrumu (Sol/Sağ hafif faz farklı, doğal sahne enerjisi)
     const S = NG.S;
     const ch = (S && S.ch && S.ch[S.sel || 0]) || null;
-    const baseLv = ch && !ch.mute ? clamp(((ch._lv || 0.42) * 0.72 + 0.18), 0.10, 0.90) : 0.16;
+    const baseLv = ch ? clamp(((ch._lv || 0) * 0.78), 0.0, 0.90) : 0;
+    if (baseLv <= 0.01) {
+      outArr.fill(0);
+      return;
+    }
     const ph = side === 'R' ? 1.37 : 0.0;
     const kick = Math.pow(Math.max(0, Math.sin(timeSec * 5.4 + ph * 0.15)), 5) * 0.24;
     for (let i = 0; i < 100; i++) {

@@ -14,7 +14,7 @@ NG.NS = 'http://www.w3.org/2000/svg';
 NG.COLORS = ['#2ee673', '#ff3b47', '#ff9f1c', '#ffe14d', '#1ec8ff', '#c97aff', '#eef4fa', '#5b6e82'];
 NG.BC = ['#ff9f1c', '#2ee673', '#1ec8ff', '#c97aff'];
 NG.INSERT_FX = ['SMR Reverb', 'Stereo Tap Delay', 'Symphonic Chorus', 'ADT Doubler'];
-NG.BUS_NAMES = ['MON SOLİST', 'MON GİTAR', 'MON PİYANO', 'MON DAVUL', 'CANLI YAYIN', 'SUB / FOAYE'];
+NG.BUS_NAMES = ['AUX 1', 'AUX 2', 'AUX 3', 'AUX 4', 'AUX 5', 'AUX 6'];
 NG.FX_NAMES = [['easyVERB', 'VOCAL HALL'], ['echoVERB', 'WARM PLATE'], ['beatDELAY', 'STEREO 1/8D'], ['Double', 'INSERTED MODE']];
 NG.TAPS = ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD', 'SUBGRP'];
 NG.FX_TAPS = ['IN/LC', 'PRE-EQ', 'POST-EQ', 'PRE-FD', 'POST-FD'];
@@ -55,7 +55,7 @@ NG.ensureGeq31 = function(obj) {
 NG.ensureGeq28 = function(obj) {
   if (!obj) return null;
   if (!obj.geq28 || !Array.isArray(obj.geq28.bands) || obj.geq28.bands.length !== 28) {
-    obj.geq28 = { on: true, rta: true, bands: Array(28).fill(0) };
+    obj.geq28 = { on: false, rta: true, bands: Array(28).fill(0) };
   }
   return obj.geq28;
 };
@@ -64,7 +64,10 @@ NG.getBusCode = function(idx) {
   if (NG.S && NG.S.mixer === 'qu24') {
     return NG.QU24_BUS_CODES[idx] || ('MIX ' + (idx + 1));
   }
-  return 'BUS ' + (idx + 1);
+  if (NG.S && NG.S.mixer === 'x32') {
+    return 'BUS ' + (idx + 1);
+  }
+  return 'AUX ' + (idx + 1);
 };
 
 NG.getDefaultName = function(kind, idx) {
@@ -80,7 +83,7 @@ NG.getDefaultName = function(kind, idx) {
 
 NG.mkEq4 = function() {
   return {
-    on: true,
+    on: false,
     bands: [
       { n: '1·LF', on: true, f: 80,    g: 0, q: 1.2, shape: 'lshelf' },
       { n: '2·LM', on: true, f: 320,   g: 0, q: 1.6, shape: 'bell' },
@@ -92,7 +95,7 @@ NG.mkEq4 = function() {
 
 NG.mkEq6 = function() {
   return {
-    on: true,
+    on: false,
     bands: [
       { n: '1·LF', on: true, f: 65, g: 0, q: 1.4, shape: 'lshelf' },
       { n: '2·LM', on: true, f: 200, g: 0, q: 1.8, shape: 'bell' },
@@ -111,7 +114,7 @@ NG.mkDucker = function() {
 NG.mkBus = function(i) {
   const b = {
     kind: 'bus', idx: i,
-    name: NG.BUS_NAMES[i] || ('BUS ' + (i + 1)), icon: '', color: '#ff9f1c',
+    name: NG.getBusCode(i), icon: '', color: '#ff9f1c',
     pan: 0, link: false, lrAssign: true, insOn: false, insSlot: -1,
     lc: false, lcFreq: 80, gain: 0, trim: 0, v48: false, phase: false, dlyOn: false, dlyMs: 0, src: 'BUS',
     quPrePost: 'PRE', quSendTap: 'POST-EQ', quGrpMode: 'SUBGROUP',
@@ -123,7 +126,7 @@ NG.mkBus = function(i) {
             scOn: 0, scType: 'HPF', scFreq: 180, det: 'RMS', env: 'LIN', type: 'DLV-DYN', key: 'SELF' },
     ducker: NG.mkDucker(),
     sends: { bus: [], fx: [], busPan: [0, 0, 0] },
-    _in: -34, _open: 1, _gr: 0, _duckGr: 0, _lv: 0
+    _in: -90, _open: 1, _gr: 0, _duckGr: 0, _lv: 0
   };
   for (let k = 0; k < 4; k++) b.sends.fx.push({ on: false, db: -100, tap: 'POST-FD' });
   return b;
@@ -136,20 +139,12 @@ NG.mkFxRet = function(i) {
     pan: 0, link: false, lrAssign: true, insOn: false, insSlot: -1,
     lc: false, lcFreq: 80, gain: 0, trim: 0, v48: false, phase: false, dlyOn: false, dlyMs: 0, src: 'FX',
     mg: [0, 0, 0, 0], dca: [0, 0, 0, 0], amix: '', amixW: 0,
-    eq: {
-      on: true,
-      bands: [
-        { n: '1·LF', on: true, f: 120, g: -2.0, q: 1.2, shape: 'lshelf' },
-        { n: '2·LM', on: true, f: 500, g: 0, q: 1.8, shape: 'bell' },
-        { n: '3·HM', on: true, f: 2800, g: 0, q: 1.8, shape: 'bell' },
-        { n: '4·HF', on: true, f: 9000, g: 0, q: 1.0, shape: 'hshelf' }
-      ]
-    },
+    eq: NG.mkEq4(),
     gate: { on: false, mode: 'GATE', thr: -42, range: 24, att: 10, hold: 140, rel: 420, keyOn: false, keyFreq: 180, fltType: 'HPF', keySrc: 'SELF' },
     comp: { on: false, thr: -18, ratio: 3, makeup: 0, att: 30, rel: 160, hold: 50, mix: 100, knee: 'HARD', mode: 'COMP',
             scOn: 0, scType: 'HPF', scFreq: 200, det: 'RMS', env: 'LIN', type: 'DLV-DYN', key: 'SELF' },
     sends: { bus: [], fx: [], busPan: [0, 0, 0] },
-    _in: -40, _open: 1, _gr: 0, _lv: 0
+    _in: -90, _open: 1, _gr: 0, _lv: 0
   };
   for (let k = 0; k < 6; k++) r.sends.bus.push({ on: false, db: -100, tap: 'POST-FD' });
   return r;
@@ -167,7 +162,7 @@ NG.mkFxSend = function(i) {
     comp: { on: false, thr: -18, ratio: 3, makeup: 0, att: 30, rel: 160, hold: 50, mix: 100, knee: 'HARD', mode: 'COMP',
             scOn: 0, scType: 'HPF', scFreq: 200, det: 'RMS', env: 'LIN', type: 'DLV-DYN', key: 'SELF' },
     sends: { bus: [], fx: [], busPan: [0, 0, 0] },
-    _in: -38, _open: 1, _gr: 0, _lv: 0
+    _in: -90, _open: 1, _gr: 0, _lv: 0
   };
 };
 
@@ -180,11 +175,11 @@ NG.mkMainLr = function() {
     mg: [0, 0, 0, 0], dca: [0, 0, 0, 0], amix: '', amixW: 0,
     eq: NG.mkEq6(),
     gate: { on: false, mode: 'GATE', thr: -42, range: 24, att: 10, hold: 140, rel: 420, keyOn: false, keyFreq: 180, fltType: 'HPF', keySrc: 'SELF' },
-    comp: { on: true, thr: -12, ratio: 2.5, makeup: 0, att: 25, rel: 220, hold: 20, mix: 100, knee: 'SOFT', mode: 'COMP', quType: 'RMS',
+    comp: { on: false, thr: -12, ratio: 2.5, makeup: 0, att: 25, rel: 220, hold: 20, mix: 100, knee: 'SOFT', mode: 'COMP', quType: 'RMS',
             scOn: 0, scType: 'HPF', scFreq: 120, det: 'RMS', env: 'LIN', type: 'DLV-DYN', key: 'SELF' },
     ducker: NG.mkDucker(),
     sends: { bus: [], fx: [], busPan: [0, 0, 0] },
-    _in: -20, _open: 1, _gr: 0, _duckGr: 0, _lv: 0
+    _in: -90, _open: 1, _gr: 0, _duckGr: 0, _lv: 0
   };
 };
 
@@ -195,32 +190,29 @@ NG.mkCh = function(i, o = {}) {
   const dcaN = caps.dcas;
   const mgN = caps.mgs;
   const isAux = i >= monoN;
-  const auxName = monoN === 16 ? 'AUX IN' : ('AUX ' + (i - monoN + 1));
+  const auxName = caps.id === 'qu24' ? ('ST' + (i - monoN + 1)) : (monoN === 16 ? 'AUX IN' : ('AUX ' + (i - monoN + 1)));
   const ch = {
     kind: 'ch', idx: i,
-    name: isAux ? auxName : ('CH' + (i + 1)), icon: '', color: null, db: 0, mute: false, pafl: false, lrAssign: true,
-    mg: Array(mgN).fill(0), dca: Array(dcaN).fill(0), pan: 0, gain: 22 + (i % 5) * 2, trim: 0,
-    v48: false, pad: false, phase: false, lc: !isAux, lcFreq: 100, src: 'LOCAL XLR', x32Src: i < 32 ? (i + 1) : (33 + (i - 32)), link: false,
-    dirOut: 0, dirOutSrc: 'POST-EQ',
+    name: isAux ? auxName : ('CH' + (i + 1)), icon: '', color: null, db: -100, mute: true, pafl: false, lrAssign: true,
+    mg: Array(mgN).fill(0), dca: Array(dcaN).fill(0), pan: 0, gain: 0, trim: 0,
+    v48: false, pad: false, phase: false, lc: false, lcFreq: 80, src: 'LOCAL XLR', x32Src: i < 32 ? (i + 1) : (33 + (i - 32)), link: false,
+    dirOut: -60, dirOutSrc: 'POST-EQ',
     auxIn: isAux, usbStereo: isAux && monoN === 16,
-    dlyOn: false, dlyMs: 14.5, insOn: false, insSlot: -1, amix: '', amixW: 0,
-    gate: { on: false, mode: 'GATE', thr: -42, range: 24, att: 10, hold: 140, rel: 420, keyOn: true, keyFreq: 180, fltType: 'HPF', keySrc: 'SELF' },
-    comp: { on: false, thr: -18, ratio: 3, makeup: 3.6, att: 30, rel: 160, hold: 181, mix: 100, knee: 'HARD', mode: 'COMP', quType: 'PEAK',
-            scOn: 1, scType: 'HPF', scFreq: 447, det: 'RMS', env: 'LIN', type: 'DLV-DYN', key: 'SELF' },
+    dlyOn: false, dlyMs: 0, insOn: false, insSlot: -1, amix: '', amixW: 0,
+    gate: { on: false, mode: 'GATE', thr: -42, range: 24, att: 10, hold: 140, rel: 420, keyOn: false, keyFreq: 180, fltType: 'HPF', keySrc: 'SELF' },
+    comp: { on: false, thr: -18, ratio: 3, makeup: 0, att: 30, rel: 160, hold: 50, mix: 100, knee: 'HARD', mode: 'COMP', quType: 'PEAK',
+            scOn: 0, scType: 'HPF', scFreq: 180, det: 'RMS', env: 'LIN', type: 'DLV-DYN', key: 'SELF' },
     ducker: NG.mkDucker(),
-    eq: { on: true, bands: [
-      { n: '1·LF', on: true, f: 110, g: -3.5, q: 1.2 }, { n: '2·LM', on: true, f: 420, g: -5.2, q: 3.4 },
-      { n: '3·HM', on: true, f: 3200, g: 4.2, q: 2.1 }, { n: '4·HF', on: true, f: 9500, g: 3.0, q: 0.9 }] },
+    eq: NG.mkEq4(),
     sends: { bus: [], fx: [], busPan: Array(Math.ceil(busN / 2)).fill(0) },
-    _in: -40, _open: 1, _gr: 0, _duckGr: 0, _lv: 0,
+    _in: -90, _open: 1, _gr: 0, _duckGr: 0, _lv: 0,
   };
   for (let k = 0; k < busN; k++) {
-    const defOn = k < 6 ? [0, 1, 2, 4, 5].includes(k) : false;
-    const defDb = k < 6 ? [-2.5, -8, -5.5, -100, 0, -3.5][k] : -100;
-    const defTap = k < 6 ? ['PRE-EQ', 'PRE-EQ', 'PRE-FD', 'PRE-EQ', 'POST-FD', 'SUBGRP'][k] : 'PRE-FD';
-    ch.sends.bus.push({ on: defOn, db: defDb, tap: defTap });
+    ch.sends.bus.push({ on: false, db: -100, tap: 'PRE-FD' });
   }
-  for (let k = 0; k < 4; k++) ch.sends.fx.push({ on: k < 3, db: [-6, -12, -15.5, -100][k], tap: 'POST-FD' });
+  for (let k = 0; k < 4; k++) {
+    ch.sends.fx.push({ on: false, db: -100, tap: 'POST-FD' });
+  }
   return Object.assign(ch, o);
 };
 
@@ -253,14 +245,14 @@ NG.S = {
   },
   fxSel: 0,
   fxRack: [
-    { id: 0, code: 'FX 1', xrTypeId: 0,  name: 'HALL REVERB',  sub: 'VOCAL HALL',   color: '#c97aff', kind: 'reverb', dual: false, active: true,  mute: false, main: 2.4, p1: 28, p2: 6800, p3: 85, damp: 45, lc: 140, width: 100, mode: 'SEND',   preset: 'VOCAL HALL',  insertA: '',      insertB: '' },
-    { id: 1, code: 'FX 2', xrTypeId: 2,  name: 'RICH PLATE',   sub: 'WARM PLATE',   color: '#1ec8ff', kind: 'reverb', dual: false, active: true,  mute: false, main: 1.6, p1: 14, p2: 8200, p3: 75, damp: 30, lc: 180, width: 92,  mode: 'SEND',   preset: 'WARM PLATE',  insertA: '',      insertB: '' },
-    { id: 2, code: 'FX 3', xrTypeId: 10, name: 'STEREO DELAY', sub: '1/8 DOTTED',   color: '#2ee673', kind: 'delay',  dual: false, active: true,  mute: false, main: 375, p1: 36, p2: 4500, p3: 70, damp: 50, lc: 220, width: 100, mode: 'SEND',   preset: '1/8 DOTTED',  insertA: '',      insertB: '' },
-    { id: 3, code: 'FX 4', xrTypeId: 32, name: 'DUAL GEQ 31',  sub: '31-BAND A/B',  color: '#ff9f1c', kind: 'geq',    dual: true,  active: true,  mute: false, main: 0,   p1: 0,  p2: 12000,p3: 100,damp: 0,  lc: 20,  width: 100, mode: 'INSERT', preset: 'MONITOR CUT', insertA: 'bus:0', insertB: 'bus:1', geqSide: 'A', geqLink: false, geqRta: true }
+    { id: 0, code: 'FX 1', xrTypeId: 0,  name: 'HALL REVERB',  sub: 'VOCAL HALL',   color: '#c97aff', kind: 'reverb', dual: false, active: false, mute: true, main: 2.4, p1: 28, p2: 6800, p3: 85, damp: 45, lc: 140, width: 100, mode: 'SEND',   preset: 'VOCAL HALL',  insertA: '', insertB: '' },
+    { id: 1, code: 'FX 2', xrTypeId: 2,  name: 'RICH PLATE',   sub: 'WARM PLATE',   color: '#1ec8ff', kind: 'reverb', dual: false, active: false, mute: true, main: 1.6, p1: 14, p2: 8200, p3: 75, damp: 30, lc: 180, width: 92,  mode: 'SEND',   preset: 'WARM PLATE',  insertA: '', insertB: '' },
+    { id: 2, code: 'FX 3', xrTypeId: 10, name: 'STEREO DELAY', sub: '1/8 DOTTED',   color: '#2ee673', kind: 'delay',  dual: false, active: false, mute: true, main: 375, p1: 36, p2: 4500, p3: 70, damp: 50, lc: 220, width: 100, mode: 'SEND',   preset: '1/8 DOTTED',  insertA: '', insertB: '' },
+    { id: 3, code: 'FX 4', xrTypeId: 32, name: 'DUAL GEQ 31',  sub: '31-BAND A/B',  color: '#ff9f1c', kind: 'geq',    dual: true,  active: false, mute: true, main: 0,   p1: 0,  p2: 12000,p3: 100,damp: 0,  lc: 20,  width: 100, mode: 'INSERT', preset: 'FLAT',        insertA: '', insertB: '', geqSide: 'A', geqLink: false, geqRta: true }
   ],
-  clip: null, mixer: 'xr18', safeMute: false,
+  clip: null, mixer: 'xr18', demoMode: false, safeMute: false,
   automix: {
-    xOn: true, yOn: true, on: true, bank: 0,
+    xOn: false, yOn: false, on: false, bank: 0,
     pro: {
       followFader: false,
       followThr: -30,
@@ -277,20 +269,8 @@ NG.S = {
     }
   },
   ch: [
-    NG.mkCh(0, { name: 'KÜRSÜ 1', icon: '🎤', color: '#1ec8ff', db: 0, mg: [1, 0, 0, 0], v48: true, gain: 24, amix: 'X', amixW: 2, gate: { on: true, mode: 'GATE', thr: -42, range: 24, att: 10, hold: 140, rel: 420, keyOn: true, keyFreq: 180, fltType: 'HPF', keySrc: 'SELF' }, comp: { on: true, thr: -18, ratio: 3, makeup: 3.6, att: 30, rel: 160, hold: 181, mix: 100, knee: 'HARD', mode: 'COMP', scOn: 1, scType: 'HPF', scFreq: 447, det: 'RMS', env: 'LIN', type: 'DLV-DYN', key: 'SELF' }, dca: [1, 0, 0, 0] }),
-    NG.mkCh(1, { name: 'TELSİZ 1', icon: '🎤', color: '#2ee673', db: -2.5, gain: 26, amix: 'X', amixW: 0 }),
-    NG.mkCh(2, { name: 'TELSİZ 2', icon: '🎤', color: '#2ee673', db: -8, mute: true, mg: [1, 0, 0, 0], gain: 26, amix: 'X', amixW: 0 }),
-    NG.mkCh(3, { name: 'BAĞLAMA', icon: '🎸', color: '#ff9f1c', db: -1.2, gain: 30, gate: { on: true, mode: 'GATE', thr: -45, range: 20, att: 10, hold: 140, rel: 420, keyOn: true, keyFreq: 180, fltType: 'HPF', keySrc: 'SELF' }, comp: { on: true, thr: -20, ratio: 3, makeup: 3.6, att: 30, rel: 160, hold: 181, mix: 100, knee: 'HARD', mode: 'COMP', scOn: 1, scType: 'HPF', scFreq: 447, det: 'RMS', env: 'LIN', type: 'DLV-DYN', key: 'SELF' } }),
-    NG.mkCh(4, { name: 'GİTAR', icon: '🎸', color: '#ff9f1c', db: -4.5, gain: 30 }),
-    NG.mkCh(5, { name: 'PİYANO', icon: '🎹', color: '#c97aff', db: -3, gain: 18 }),
-    NG.mkCh(6, { name: 'PC L', icon: '💻', color: '#1ec8ff', db: -6, gain: 6 }),
-    NG.mkCh(7, { name: 'PC R', icon: '💻', color: '#1ec8ff', db: -6, gain: 6 }),
-    NG.mkCh(8, { name: 'VOKAL 2', icon: '🎤', color: '#2ee673', db: -2.0, gain: 25 }),
-    NG.mkCh(9, { name: 'KEMAN', icon: '🎻', color: '#ff9f1c', db: -3.5, gain: 22 }),
-    NG.mkCh(10, { name: 'BAS', icon: '🎸', color: '#1ec8ff', db: -1.5, gain: 20 }),
-    NG.mkCh(11, { name: 'CAJON', icon: '🥁', color: '#ffe14d', db: -4.0, gain: 24 }),
-    ...Array.from({ length: 4 }, (_, k) => NG.mkCh(12 + k)),
-    NG.mkCh(16, { name: 'AUX IN', icon: '🔌', color: '#c97aff', auxIn: true, usbStereo: true }),
+    ...Array.from({ length: 16 }, (_, k) => NG.mkCh(k)),
+    NG.mkCh(16, { name: 'AUX IN', icon: '', color: null, auxIn: true, usbStereo: true }),
   ],
   qu24: {
     midiCh: 0,
@@ -384,14 +364,47 @@ NG.G = {
   rta: true, safe: false, scListen: false, sendsFdr: false,
   mTarget: 'main',
   lastSendTarget: 'bus0',
-  mdb: 0, mmute: false, mpafl: false,
+  mdb: -100, mmute: true, mpafl: false,
   fxDb: [-100, -100, -100, -100], fxMute: [true, true, true, true], fxPafl: [false, false, false, false],
-  fxSendDb: [0, 0, 0, 0], fxSendMute: [false, false, false, false], fxSendPafl: [false, false, false, false],
-  busDb: [0, -2, -3, -4, 0, -2], busMute: [false, false, false, false, false, false], busPafl: [false, false, false, false, false, false],
+  fxSendDb: [-100, -100, -100, -100], fxSendMute: [true, true, true, true], fxSendPafl: [false, false, false, false],
+  busDb: [-100, -100, -100, -100, -100, -100], busMute: [true, true, true, true, true, true], busPafl: [false, false, false, false, false, false],
   busLink: [false, false, false],
-  dcaDb: [0, 0, 0, 0], dcaMute: [false, false, false, false], dcaNames: ['VOKAL DCA', 'MÜZİK DCA', 'EFEKT DCA', 'KONUŞMA DCA'],
+  dcaDb: [-100, -100, -100, -100], dcaMute: [true, true, true, true], dcaNames: ['DCA 1', 'DCA 2', 'DCA 3', 'DCA 4'],
   dcaSpill: -1,
   mgMute: [false, false, false, false], mgNames: ['MUTE GRP 1', 'MUTE GRP 2', 'MUTE GRP 3', 'MUTE GRP 4']
+};
+
+NG.isDemoActive = function() {
+  return !!(NG.S && NG.S.demoMode);
+};
+
+NG.setDemoMode = function(on) {
+  const next = !!on;
+  if (NG.S) NG.S.demoMode = next;
+  if (!next && NG.S) {
+    // Demo kapatılınca tüm simüle metre/GR değerlerini anında sıfırla
+    if (Array.isArray(NG.S.ch)) {
+      NG.S.ch.forEach(c => { c._in = -90; c._lv = 0; c._gr = 0; c._open = 1; c._duckGr = 0; });
+    }
+    if (Array.isArray(NG.S.buses)) {
+      NG.S.buses.forEach(b => { b._in = -90; b._lv = 0; b._gr = 0; b._duckGr = 0; });
+    }
+    if (NG.S.mainLr) {
+      NG.S.mainLr._in = -90; NG.S.mainLr._lv = 0; NG.S.mainLr._gr = 0; NG.S.mainLr._duckGr = 0;
+    }
+    if (Array.isArray(NG.S.fxRets)) {
+      NG.S.fxRets.forEach(r => { r._in = -90; r._lv = 0; r._gr = 0; });
+    }
+  }
+  if (NG.MixerBridge && typeof NG.MixerBridge.syncDemoState === 'function') {
+    NG.MixerBridge.syncDemoState(next);
+  }
+  if (typeof NG.syncDemoUi === 'function') NG.syncDemoUi();
+  if (typeof NG.renderSettings === 'function' && NG.S && NG.S.screen === 'setup') NG.renderSettings();
+  if (typeof NG.showToast === 'function') {
+    NG.showToast(next ? '🧪 DEMO MODU AÇILDI (Fader ve DSP kontrolü sizde)' : '⏹ DEMO MODU KAPATILDI');
+  }
+  return next;
 };
 
 NG.cur = () => {
@@ -812,59 +825,42 @@ NG.applyMixerLayout = function(driverId, opts) {
     NG.G.mgMute = cached.mgMute;
     NG.G.mgNames = cached.mgNames;
   } else {
-    // X32: 8 FX Slotu · Qu-24: 4 iLive RackExtra FX · XR18: 4 FX
+    // X32: 8 FX Slotu · Qu-24: 4 iLive RackExtra FX · XR18: 4 FX (hepsi varsayılan kapalı & mute)
     if (fam === 'x32') {
       const base4 = NG.S.fxRack.slice(0, 4).map((sl, k) => Object.assign({}, sl, {
-        id: k, code: 'FX ' + (k + 1), insertOnly: false,
+        id: k, code: 'FX ' + (k + 1), insertOnly: false, active: false, mute: true, insertA: '', insertB: '',
         srcL: sl.mode === 'INSERT' ? 0 : (13 + k),
         srcR: sl.mode === 'INSERT' ? 0 : (13 + k)
       }));
       const extra4 = [
-        { id: 4, code: 'FX 5', xrTypeId: 32, name: 'DUAL GEQ 31',  sub: '31-BAND A/B', color: '#ff9f1c', kind: 'geq', dual: true,  active: true, mute: false, main: 0,  p1: 0,  p2: 12000, p3: 100, damp: 0,  lc: 20, width: 100, mode: 'INSERT', insertOnly: true, preset: 'MONITOR CUT', insertA: 'bus:0', insertB: 'bus:1', geqSide: 'A', geqLink: false, geqRta: true },
-        { id: 5, code: 'FX 6', xrTypeId: 33, name: 'TRU EQ 31',    sub: 'STEREO GEQ',  color: '#ff9f1c', kind: 'geq', dual: false, active: true, mute: false, main: 0,  p1: 0,  p2: 12000, p3: 100, damp: 0,  lc: 20, width: 100, mode: 'INSERT', insertOnly: true, preset: 'FOH ROOM',    insertA: 'main',  insertB: '',      geqSide: 'A', geqLink: false, geqRta: true },
-        { id: 6, code: 'FX 7', xrTypeId: 40, name: 'FAIR COMP',    sub: 'TUBE COMP',   color: '#2ee673', kind: 'dyn', dual: true,  active: true, mute: false, main: -14,p1: 4,  p2: 8000,  p3: 100, damp: 35, lc: 60, width: 100, mode: 'INSERT', insertOnly: true, preset: 'VOCAL WARM',  insertA: 'ch:0',  insertB: 'ch:1' },
-        { id: 7, code: 'FX 8', xrTypeId: 42, name: 'ULTIMO 1176',  sub: 'FET LIMITER', color: '#ff3b47', kind: 'dyn', dual: false, active: true, mute: false, main: -16,p1: 6,  p2: 10000, p3: 100, damp: 20, lc: 80, width: 100, mode: 'INSERT', insertOnly: true, preset: 'DRUM PUNCH',  insertA: 'bus:4', insertB: '' }
+        { id: 4, code: 'FX 5', xrTypeId: 32, name: 'DUAL GEQ 31',  sub: '31-BAND A/B', color: '#ff9f1c', kind: 'geq', dual: true,  active: false, mute: true, main: 0,  p1: 0,  p2: 12000, p3: 100, damp: 0,  lc: 20, width: 100, mode: 'INSERT', insertOnly: true, preset: 'FLAT', insertA: '', insertB: '', geqSide: 'A', geqLink: false, geqRta: true },
+        { id: 5, code: 'FX 6', xrTypeId: 33, name: 'TRU EQ 31',    sub: 'STEREO GEQ',  color: '#ff9f1c', kind: 'geq', dual: false, active: false, mute: true, main: 0,  p1: 0,  p2: 12000, p3: 100, damp: 0,  lc: 20, width: 100, mode: 'INSERT', insertOnly: true, preset: 'FLAT', insertA: '', insertB: '', geqSide: 'A', geqLink: false, geqRta: true },
+        { id: 6, code: 'FX 7', xrTypeId: 40, name: 'FAIR COMP',    sub: 'TUBE COMP',   color: '#2ee673', kind: 'dyn', dual: true,  active: false, mute: true, main: 0,  p1: 4,  p2: 8000,  p3: 100, damp: 35, lc: 60, width: 100, mode: 'INSERT', insertOnly: true, preset: 'INIT', insertA: '', insertB: '' },
+        { id: 7, code: 'FX 8', xrTypeId: 42, name: 'ULTIMO 1176',  sub: 'FET LIMITER', color: '#ff3b47', kind: 'dyn', dual: false, active: false, mute: true, main: 0,  p1: 6,  p2: 10000, p3: 100, damp: 20, lc: 80, width: 100, mode: 'INSERT', insertOnly: true, preset: 'INIT', insertA: '', insertB: '' }
       ];
       NG.S.fxRack = base4.concat(extra4);
     } else if (fam === 'qu24') {
       NG.S.fxRack = [
-        { id: 0, code: 'FX 1', quTypeId: 0,  name: 'SMR LIVE · EMT 250',      sub: 'EMT MODEL · VINTAGE',  color: '#a865ff', kind: 'reverb', dual: false, active: true, mute: false, main: 2.2, p1: 24,  p2: 6400, p3: 85, damp: 48, lc: 150, width: 100, mode: 'SEND', preset: 'EMT 250',     insertA: '', insertB: '' },
-        { id: 1, code: 'FX 2', quTypeId: 3,  name: 'SMR LIVE · HALL 480',     sub: 'HALL MODEL · FLAGSHIP',color: '#c97aff', kind: 'reverb', dual: false, active: true, mute: false, main: 2.8, p1: 32,  p2: 7200, p3: 90, damp: 42, lc: 130, width: 100, mode: 'SEND', preset: 'Hall 480',    insertA: '', insertB: '' },
-        { id: 2, code: 'FX 3', quTypeId: 18, name: 'TAP DELAY · DELAY VOCAL', sub: 'VOCAL ECHO · TAP',     color: '#2ee673', kind: 'delay',  dual: false, active: true, mute: false, main: 380, p1: 34,  p2: 5200, p3: 75, damp: 40, lc: 220, width: 100, mode: 'SEND', preset: 'Delay Vocal', insertA: '', insertB: '' },
-        { id: 3, code: 'FX 4', quTypeId: 26, name: 'ADT · CLASSIC',           sub: 'AUTO DOUBLE TRACKER',  color: '#1ec8ff', kind: 'mod',    dual: false, active: true, mute: false, main: 46,  p1: 28,  p2: 7600, p3: 82, damp: 20, lc: 100, width: 100, mode: 'SEND', preset: 'ADT Classic', insertA: '', insertB: '' }
+        { id: 0, code: 'FX 1', quTypeId: 0,  name: 'SMR LIVE · EMT 250',      sub: 'EMT MODEL · VINTAGE',  color: '#a865ff', kind: 'reverb', dual: false, active: false, mute: true, main: 2.2, p1: 24,  p2: 6400, p3: 85, damp: 48, lc: 150, width: 100, mode: 'SEND', preset: 'EMT 250',     insertA: '', insertB: '' },
+        { id: 1, code: 'FX 2', quTypeId: 3,  name: 'SMR LIVE · HALL 480',     sub: 'HALL MODEL · FLAGSHIP',color: '#c97aff', kind: 'reverb', dual: false, active: false, mute: true, main: 2.8, p1: 32,  p2: 7200, p3: 90, damp: 42, lc: 130, width: 100, mode: 'SEND', preset: 'Hall 480',    insertA: '', insertB: '' },
+        { id: 2, code: 'FX 3', quTypeId: 18, name: 'TAP DELAY · DELAY VOCAL', sub: 'VOCAL ECHO · TAP',     color: '#2ee673', kind: 'delay',  dual: false, active: false, mute: true, main: 380, p1: 34,  p2: 5200, p3: 75, damp: 40, lc: 220, width: 100, mode: 'SEND', preset: 'Delay Vocal', insertA: '', insertB: '' },
+        { id: 3, code: 'FX 4', quTypeId: 26, name: 'ADT · CLASSIC',           sub: 'AUTO DOUBLE TRACKER',  color: '#1ec8ff', kind: 'mod',    dual: false, active: false, mute: true, main: 46,  p1: 28,  p2: 7600, p3: 82, damp: 20, lc: 100, width: 100, mode: 'SEND', preset: 'ADT Classic', insertA: '', insertB: '' }
       ];
     } else {
       NG.S.fxRack = NG.S.fxRack.slice(0, 4);
     }
     if (NG.S.fxSel >= NG.S.fxRack.length) NG.S.fxSel = 0;
-    // Yeni mikser düzenini oluştur (mevcut ilk 16 kanal ayarlarını koruyarak genişlet!)
-    const prevCh = NG.S.ch || [];
+    // Yeni mikser düzenini temiz varsayılan (Init Console: fader -∞, mute ON, DSP OFF) ile oluştur
     const nextCh = [];
     for (let i = 0; i < caps.totalCh; i++) {
-      if (i < Math.min(16, prevCh.length) && i < caps.monoCh) {
-        const clone = Object.assign(NG.mkCh(i), prevCh[i], { idx: i, auxIn: false, usbStereo: false });
-        clone.mg = Array.from({ length: caps.mgs }, (_, k) => (prevCh[i].mg && prevCh[i].mg[k]) ? 1 : 0);
-        clone.dca = Array.from({ length: caps.dcas }, (_, k) => (prevCh[i].dca && prevCh[i].dca[k]) ? 1 : 0);
-        clone.sends = {
-          bus: Array.from({ length: caps.buses }, (_, k) => (prevCh[i].sends && prevCh[i].sends.bus[k])
-            ? Object.assign({}, prevCh[i].sends.bus[k])
-            : { on: false, db: -100, tap: 'PRE-FD' }),
-          fx: (prevCh[i].sends && prevCh[i].sends.fx) ? prevCh[i].sends.fx.map(s => Object.assign({}, s)) : [],
-          busPan: Array(Math.ceil(caps.buses / 2)).fill(0)
-        };
-        nextCh.push(clone);
-      } else {
-        const isAux = i >= caps.monoCh;
-        const c = NG.mkCh(i, isAux ? { icon: '🔌', color: '#c97aff', auxIn: true } : {});
-        nextCh.push(c);
-      }
+      const isAux = i >= caps.monoCh;
+      nextCh.push(NG.mkCh(i, isAux ? { auxIn: true } : {}));
     }
     NG.S.ch = nextCh;
-    const quBusLabels = ['MON 1', 'MON 2', 'MON 3', 'MON 4', 'IEM 5-6', 'IEM 7-8', 'STREAM 9-10', 'DRUMS GRP', 'VOCAL GRP', 'MTX 1-2 SUB', 'MTX 3-4 REC'];
     NG.S.buses = Array.from({ length: caps.buses }, (_, bi) => {
       const b = NG.mkBus(bi);
       if (fam === 'qu24') {
-        b.name = quBusLabels[bi] || NG.getBusCode(bi);
+        b.name = NG.getBusCode(bi);
         b.eq = NG.mkEq4();
         NG.ensureGeq28(b);
         if (bi >= 7 && bi <= 8) b.color = '#2ee673';
@@ -873,19 +869,19 @@ NG.applyMixerLayout = function(driverId, opts) {
       return b;
     });
     if (fam === 'qu24') {
-      const lrClone = Object.assign({}, NG.S.mainLr, { eq: NG.mkEq4() });
+      const lrClone = Object.assign(NG.mkMainLr(), { eq: NG.mkEq4() });
       NG.ensureGeq28(lrClone);
       NG.S.mainLr = lrClone;
-    } else if (NG.S.mainLr && NG.S.mainLr.eq && NG.S.mainLr.eq.bands && NG.S.mainLr.eq.bands.length !== 6) {
-      NG.S.mainLr = Object.assign({}, NG.S.mainLr, { eq: NG.mkEq6() });
+    } else {
+      NG.S.mainLr = NG.mkMainLr();
     }
-    NG.G.busDb = Array.from({ length: caps.buses }, (_, bi) => (bi < 6 ? [0, -2, -3, -4, 0, -2][bi] : 0));
-    NG.G.busMute = Array(caps.buses).fill(false);
+    NG.G.busDb = Array(caps.buses).fill(-100);
+    NG.G.busMute = Array(caps.buses).fill(true);
     NG.G.busPafl = Array(caps.buses).fill(false);
     NG.G.busLink = Array(Math.ceil(caps.buses / 2)).fill(false);
-    NG.G.dcaDb = Array(caps.dcas).fill(0);
-    NG.G.dcaMute = Array(caps.dcas).fill(false);
-    NG.G.dcaNames = Array.from({ length: caps.dcas }, (_, k) => (NG.G.dcaNames[k] || ('DCA ' + (k + 1))));
+    NG.G.dcaDb = Array(caps.dcas).fill(-100);
+    NG.G.dcaMute = Array(caps.dcas).fill(true);
+    NG.G.dcaNames = Array.from({ length: caps.dcas }, (_, k) => ('DCA ' + (k + 1)));
     NG.G.mgMute = Array(caps.mgs).fill(false);
     NG.G.mgNames = Array.from({ length: caps.mgs }, (_, k) => ('MUTE GRP ' + (k + 1)));
     // FX Return bus send dizilerini de yeni bus sayısına göre uzat

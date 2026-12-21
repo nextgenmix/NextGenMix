@@ -20,13 +20,13 @@ const LOCAL_ECHO_GUARD_MS = 180;
 const FADER_THROTTLE_MS = 25;
 
 NG.MixerBridge = {
-  mode: 'demo',          // 'demo' | 'udp'
+  mode: 'idle',          // 'idle' | 'demo' | 'udp'
   driverId: 'xr18',
   host: '192.168.1.54',
   port: 10024,
   connected: false,
   health: 'IDLE',        // 'IDLE' | 'CONNECTING' | 'OK' | 'WEAK' | 'RECONNECTING' | 'DEMO' | 'ERROR'
-  healthMsg: 'DEMO MODU',
+  healthMsg: 'BAĞLI DEĞİL · OFFLINE',
   mixerInfo: null,       // { ip, name, model, firmware }
   syncState: { active: false, done: 0, total: 0 },
   pushState: { active: false, done: 0, total: 0, cancelled: false },
@@ -153,11 +153,11 @@ NG.MixerBridge = {
       this.mode = 'udp';
       console.info('[NG] Capacitor UDP plugin hazır');
     } else {
-      this.mode = 'demo';
-      this.connected = true;
-      this.health = 'DEMO';
-      this.healthMsg = 'DEMO MODU · TARAYICI ÖNİZLEME';
-      console.info('[NG] DEMO mod — masaüstü tarayıcı / sanal XR18');
+      this.mode = 'idle';
+      this.connected = false;
+      this.health = 'IDLE';
+      this.healthMsg = 'BAĞLI DEĞİL · OFFLINE';
+      console.info('[NG] OFFLINE mod — DEMO kapalı (manuel açılabilir)');
     }
 
     if (window.NativeTcp && typeof window.NativeTcp.connect === 'function') {
@@ -420,7 +420,7 @@ NG.MixerBridge = {
       const j = JSON.parse(raw);
       if (j.host) this.host = j.host;
       if (j.port) this.port = j.port | 0;
-      if (j.driverId) this.driverId = j.driverId;
+      if (j.driverId) this.driverId = j.driverId === 'demo' ? 'xr18' : j.driverId;
     } catch (_) {}
   },
   _save() {
@@ -492,6 +492,22 @@ NG.MixerBridge = {
     return Array.from(found.values());
   },
 
+  syncDemoState(on) {
+    const isDemo = !!on;
+    // Canlı UDP/TCP bağlantısı varsa bozma
+    if (this.connected && this.mode === 'udp' && this.health === 'OK') return;
+    if (isDemo) {
+      const drv = this.getDriver();
+      const mdl = drv ? drv.name : (this.driverId || 'XR18').toUpperCase();
+      this.health = 'DEMO';
+      this.healthMsg = `DEMO MODU · ${mdl}`;
+    } else {
+      this.health = 'IDLE';
+      this.healthMsg = 'BAĞLI DEĞİL · OFFLINE';
+    }
+    this._emitStatus();
+  },
+
   /* ---------------- Bağlantı Kurma (Gerçek /xinfo & Qu-24 TCP Handshake) ---------------- */
   async connect(host, port, driverId, opts = {}) {
     if (driverId) this.driverId = driverId;
@@ -507,18 +523,19 @@ NG.MixerBridge = {
     this._stopQuNativeCompanion();
     this._syncGen++;
 
-    // DEMO seçiliyse veya tarayıcıda çalışıyorsak sanal moda geç
+    // Tarayıcı / Electron (Native UDP/TCP yoksa): DEMO'yu otomatik açma, sadece bilgilendir
     const isTcpDriver = !!(drv && drv.transport === 'tcp');
-    if (this.driverId === 'demo' || this.mode === 'demo' || (isTcpDriver ? !this._tcp : !this._udp)) {
+    if (isTcpDriver ? !this._tcp : !this._udp) {
       this._wantLive = false;
-      this.connected = true;
+      this.connected = false;
       this.meters.live = false;
-      this.health = 'DEMO';
-      const mdl = drv ? drv.name : 'XR18';
-      this.healthMsg = `DEMO MODU · SANAL ${mdl.toUpperCase()} AKTİF`;
-      this.mixerInfo = { ip: this.host, name: `${mdl} (Demo)`, model: this.driverId.toUpperCase(), firmware: 'Demo' };
+      const isDemo = typeof NG.isDemoActive === 'function' && NG.isDemoActive();
+      this.health = isDemo ? 'DEMO' : 'IDLE';
+      this.healthMsg = isDemo
+        ? `DEMO MODU · ${(drv ? drv.name : 'XR18')}`
+        : 'MASAÜSTÜ/TARAYICI · DOĞRUDAN UDP/TCP YOK (OFFLINE)';
       this._emitStatus();
-      return { ok: true, mode: 'demo', info: this.mixerInfo };
+      return { ok: false, error: 'Masaüstü/tarayıcıda doğrudan UDP/TCP yok — test için DEMO anahtarını açabilirsiniz.' };
     }
 
     // Gerçek Android bağlantısında lisans kontrolü (DEMO mod her zaman açık!)
@@ -922,7 +939,7 @@ NG.MixerBridge = {
     this.connected = false;
     this.meters.live = false;
     this.meters.amixLive = false;
-    this.health = this.mode === 'demo' ? 'DEMO' : 'IDLE';
+    this.health = (typeof NG.isDemoActive === 'function' && NG.isDemoActive()) ? 'DEMO' : 'IDLE';
     this.healthMsg = reason;
     this._emitStatus();
   },

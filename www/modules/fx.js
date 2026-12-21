@@ -1701,12 +1701,15 @@ function startFxAnimLoop() {
     }
 
     // 1) Sol raydaki slotların canlı stereo metreleri (önbellekli DOM — 0 querySelector!)
+    const brFx = NG.MixerBridge;
+    const hasLiveFx = !!(brFx && brFx.mode === 'udp' && brFx.connected && brFx.meters && brFx.meters.live);
+    const isDemoFx = !hasLiveFx && typeof NG.isDemoActive === 'function' && NG.isDemoActive();
     const meters = fxAnimDom.meters;
     for (let k = 0; k < S.fxRack.length; k++) {
       const sl = S.fxRack[k];
       const pair = meters[k];
       if (!pair) continue;
-      const live = sl.active && !sl.mute && !S.safeMute;
+      const live = (hasLiveFx || isDemoFx) && sl.active && !sl.mute && !S.safeMute;
       const lvL = live ? clamp(36 + 34 * Math.sin(t * (2.3 + k * 0.5) + k) + 16 * Math.sin(t * 5.7 + k * 2), 8, 94) : 0;
       const lvR = live ? clamp(34 + 32 * Math.sin(t * (2.4 + k * 0.5) + k + 0.6) + 15 * Math.cos(t * 5.3 + k), 8, 92) : 0;
       if (pair[0]) pair[0].style.width = lvL.toFixed(0) + '%';
@@ -2322,6 +2325,7 @@ function drawGeqRta(cv, fx, t) {
 
   const br = NG.MixerBridge;
   const lm = (br && br.mode === 'udp' && br.connected && br.meters && br.meters.live) ? br.meters : null;
+  const isDemo = !lm && typeof NG.isDemoActive === 'function' && NG.isDemoActive();
   const bw = W / 31;
   const bottomY = H - 18;
   const maxH = Math.max(20, H - 26);
@@ -2335,16 +2339,16 @@ function drawGeqRta(cv, fx, t) {
   grad.addColorStop(1.00, 'rgba(255, 59, 71, 0.44)');
 
   // Dalga akışı YOK: her bant kendi frekans bölgesinde dikey inip çıkar
-  const kickPulse = Math.pow(Math.max(0, Math.sin(t * 6.4)), 6) * 0.36;
-  const vocalPulse = (0.5 + 0.5 * Math.sin(t * 3.1) * Math.cos(t * 1.9)) * 0.25;
-  const hatPulse = Math.pow(Math.max(0, Math.sin(t * 12.8 + 0.7)), 8) * 0.22;
+  const kickPulse = isDemo ? Math.pow(Math.max(0, Math.sin(t * 6.4)), 6) * 0.36 : 0;
+  const vocalPulse = isDemo ? (0.5 + 0.5 * Math.sin(t * 3.1) * Math.cos(t * 1.9)) * 0.25 : 0;
+  const hatPulse = isDemo ? Math.pow(Math.max(0, Math.sin(t * 12.8 + 0.7)), 8) * 0.22 : 0;
 
   for (let i = 0; i < 31; i++) {
     let tgt = 0;
     if (lm) {
       const rIdx = Math.min(99, Math.floor((i / 31) * 100));
       tgt = clamp((lm.rta[rIdx] + 75) / 70, 0.02, 0.94);
-    } else {
+    } else if (isDemo) {
       const u = i / 30;
       const sd = fxGeqRtaSeed[i];
       const lowB = Math.exp(-Math.pow((u - 0.14) / 0.13, 2)) * (0.30 + kickPulse);

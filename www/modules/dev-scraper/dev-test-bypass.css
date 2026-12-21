@@ -388,3 +388,140 @@
   color: #93aec5;
   font: 400 10.5px/1.4 var(--sans, system-ui, sans-serif);
 }
+
+/* ---------------- Qu-24 TCP Proxy Sihirbazı (Görev Kartı) ---------------- */
+.dt-wiz-banner {
+  border-radius: 10px;
+  padding: 12px 14px;
+  border: 1.5px solid #2b4a66;
+  background: linear-gradient(135deg, #102030 0%, #0b1622 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dt-wiz-banner.tone-wait {
+  border-color: #ff9f1c;
+  background: linear-gradient(135deg, #271b08 0%, #151007 100%);
+}
+.dt-wiz-banner.tone-rec {
+  border-color: #29c7ff;
+  background: linear-gradient(135deg, #0b2434 0%, #081520 100%);
+}
+.dt-wiz-banner.tone-calib {
+  border-color: #a970ff;
+  background: linear-gradient(135deg, #1d1233 0%, #100b1d 100%);
+}
+.dt-wiz-banner.tone-ok {
+  border-color: #2ee673;
+  background: linear-gradient(135deg, #0c2e1c 0%, #081b12 100%);
+}
+.dt-wiz-banner-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.dt-wiz-step-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font: 500 10.5px/1 var(--mono, monospace);
+  letter-spacing: 0.4px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #e8f4ff;
+}
+.dt-wiz-banner.tone-ok .dt-wiz-step-pill {
+  background: rgba(46, 230, 115, 0.2);
+  color: #8affb8;
+}
+.dt-wiz-ip-big {
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 1px solid #ff9f1c;
+  background: rgba(255, 159, 28, 0.14);
+  color: #ffd588;
+  font: 500 14px/1 var(--mono, monospace);
+  cursor: pointer;
+  user-select: all;
+}
+.dt-wiz-banner-title {
+  font: 500 16px/1.35 var(--sans, system-ui, sans-serif);
+  color: #ffffff;
+}
+.dt-wiz-banner-sub {
+  font: 400 11.5px/1.4 var(--sans, system-ui, sans-serif);
+  color: #b7d0e4;
+}
+
+.dt-wiz-ctrl-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.dt-wiz-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 170px;
+}
+.dt-wiz-field.sm {
+  min-width: 155px;
+}
+.dt-wiz-field span {
+  font: 400 9.5px/1 var(--mono, monospace);
+  color: #87a6c0;
+}
+.dt-wiz-in,
+.dt-wiz-ro {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid #2b4258;
+  background: #070d14;
+  color: #e5f2fc;
+  font: 400 13px/34px var(--mono, monospace);
+  box-sizing: border-box;
+}
+.dt-wiz-ro {
+  color: #79dcff;
+  background: #0b1520;
+}
+.dt-wiz-btn-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dt-wiz-statusline {
+  margin-top: 6px;
+  font: 400 11px/1.35 var(--mono, monospace);
+  color: #9dc0da;
+}
+.dt-wiz-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dt-wiz-tag {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #162b3d;
+  border: 1px solid #2f5575;
+  color: #7de4ff;
+  font: 400 9.5px/1.2 var(--mono, monospace);
+}
+.dt-wiz-demo-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px dashed #385873;
+  background: rgba(16, 30, 44, 0.72);
+  font: 400 10.5px/1.3 var(--mono, monospace);
+  color: #9cc6e4;
+}

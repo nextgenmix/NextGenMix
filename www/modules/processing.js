@@ -790,7 +790,7 @@ function bindFader(track, getDb, setDb, onDown, onEnd, capEl) {
     const s = S.scale || 1;
     const sys = (S.settings && S.settings.system) || {};
     const absJump = sys.faderTouch === 'absolute';
-    const sens = sys.fineFader ? 0.45 : (Number(sys.faderSens) > 0 ? Number(sys.faderSens) : 0.85);
+    const sens = sys.fineFader ? 0.45 : (Number(sys.faderSens) > 0 ? Number(sys.faderSens) : 1.0);
     let t;
     if (!absJump) {
       const dy = (e.clientY - startY) / s;
@@ -801,6 +801,9 @@ function bindFader(track, getDb, setDb, onDown, onEnd, capEl) {
     }
     applyDb(tToDb(t));
   };
+  let axisLock = ''; // '' | 'y' (fader) | 'x' (yatay kanal bankası kaydırma)
+  let stripScroller = null;
+  let scrollStartLeft = 0;
   track.addEventListener('touchstart', e => {
     // Mobil tarayıcıda yatay/dikey kaydırma beklemesini (scroll disambiguation) sıfırla
     e.preventDefault();
@@ -811,7 +814,7 @@ function bindFader(track, getDb, setDb, onDown, onEnd, capEl) {
     if (activePtrId !== null) return;
     const nowTs = performance.now();
     const allowDbl = !(S.settings && S.settings.system && S.settings.system.dblTapZero === false);
-    if (allowDbl && !lastTapMoved && (nowTs - lastTapTs) < 240 && Math.abs(e.clientY - lastTapY) < 16) {
+    if (allowDbl && !lastTapMoved && (nowTs - lastTapTs) < 240 && Math.abs(e.clientY - lastTapY) < 10) {
       lastTapTs = 0;
       lastDb = NaN;
       onDown && onDown();
@@ -827,9 +830,12 @@ function bindFader(track, getDb, setDb, onDown, onEnd, capEl) {
     downX = e.clientX;
     downY = e.clientY;
     const hitCap = !!(capEl && (e.target === capEl || capEl.contains(e.target)));
+    axisLock = hitCap ? 'y' : '';
     dragEngaged = hitCap;
+    stripScroller = track.closest ? track.closest('#strips') : null;
+    scrollStartLeft = stripScroller ? stripScroller.scrollLeft : 0;
     activePtrId = e.pointerId;
-    activeFaderDragCount++;
+    if (dragEngaged) activeFaderDragCount++;
     try { track.setPointerCapture(e.pointerId); } catch (_) {}
     onDown && onDown();
     const r = track.getBoundingClientRect();
@@ -846,10 +852,35 @@ function bindFader(track, getDb, setDb, onDown, onEnd, capEl) {
   });
   track.addEventListener('pointermove', e => {
     if (activePtrId === null || e.pointerId !== activePtrId) return;
-    const dyAbs = Math.abs(e.clientY - downY);
+    const dx = e.clientX - downX;
+    const dy = e.clientY - downY;
+    const dxAbs = Math.abs(dx);
+    const dyAbs = Math.abs(dy);
+
+    // Yatay sürükleme modundaysa kanal şeritlerini pürüzsüz kaydır (Qu-24 hissi)
+    if (axisLock === 'x') {
+      if (stripScroller) {
+        stripScroller.scrollLeft = scrollStartLeft - dx;
+        stripScroller.dataset.dragged = '1';
+      }
+      lastTapMoved = true;
+      return;
+    }
+
+    // Boş kanala dokunulduysa önce eksen kararını ver: yatay → şerit kaydır, dikey → fader
     if (!dragEngaged) {
-      if (dyAbs < 6) return;
+      if (stripScroller && dxAbs >= 8 && dxAbs > dyAbs * 1.15) {
+        axisLock = 'x';
+        lastTapMoved = true;
+        stripScroller.classList.add('scrolling');
+        stripScroller.scrollLeft = scrollStartLeft - dx;
+        stripScroller.dataset.dragged = '1';
+        return;
+      }
+      if (dyAbs < 8 || dyAbs < dxAbs * 1.15) return;
+      axisLock = 'y';
       dragEngaged = true;
+      activeFaderDragCount++;
       lastTapMoved = true;
       startY = e.clientY;
       const curDb = getDb();
@@ -865,13 +896,19 @@ function bindFader(track, getDb, setDb, onDown, onEnd, capEl) {
     if (activePtrId === null || (e && e.pointerId !== undefined && e.pointerId !== activePtrId)) return;
     const endX = (e && typeof e.clientX === 'number') ? e.clientX : downX;
     const endY = (e && typeof e.clientY === 'number') ? e.clientY : downY;
-    const wasTap = !lastTapMoved && Math.abs(endY - downY) < 6 && Math.abs(endX - downX) < 10;
+    const wasTap = !lastTapMoved && axisLock !== 'x' && Math.abs(endY - downY) < 6 && Math.abs(endX - downX) < 10;
     const hadDrag = dragEngaged;
+    const wasHScroll = axisLock === 'x';
     activePtrId = null;
     dragEngaged = false;
-    if (activeFaderDragCount > 0) activeFaderDragCount--;
+    axisLock = '';
+    if (hadDrag && activeFaderDragCount > 0) activeFaderDragCount--;
     lastDb = NaN;
     hidePhFaderHud();
+    if (wasHScroll && stripScroller) {
+      stripScroller.classList.remove('scrolling');
+      setTimeout(() => { if (stripScroller) stripScroller.dataset.dragged = '0'; }, 30);
+    }
     if (hadDrag) commitCapTop();
     else if (capEl) delete capEl.dataset.dragging;
     onEnd && onEnd(wasTap);
@@ -879,16 +916,6 @@ function bindFader(track, getDb, setDb, onDown, onEnd, capEl) {
   track.addEventListener('pointerup', end);
   track.addEventListener('pointercancel', end);
   track.addEventListener('lostpointercapture', () => end());
-  track.addEventListener('dblclick', e => {
-    e.stopPropagation();
-    const allowDbl = !(S.settings && S.settings.system && S.settings.system.dblTapZero === false);
-    if (!allowDbl) return;
-    lastDb = NaN;
-    applyDb(0);
-    NG.haptic(8);
-    commitCapTop();
-    onEnd && onEnd(false);
-  });
 }
 
 function rebuildMixRail() {
@@ -1339,7 +1366,7 @@ function buildStatic() {
     if (ttl) {
       ttl.textContent = caps.id === 'x32'
         ? 'MIXBUS 1–16 SENDS'
-        : (caps.id === 'qu24' ? 'MIX 1–10 · GRP 1–4 SENDS' : 'AUX / BUS 1–6 SENDS');
+        : (caps.id === 'qu24' ? 'MIX 1–10 · GRP 1–4 SENDS' : 'AUX 1–6 SENDS');
     }
     for (let k = 0; k < busN; k++) br.appendChild(sendRow('bus', k));
     for (let k = 0; k < 4; k++) fr.appendChild(sendRow('fx', k));
@@ -1704,10 +1731,12 @@ function getKeySourceLabel(code) {
     const ch = S.ch[idx];
     return ch ? `${code} · ${ch.name}` : code;
   }
-  const busM = String(code).match(/^(?:BUS|MIX)(\d+)$/);
+  const busM = String(code).match(/^(?:BUS|MIX|AUX)(\d+)$/);
   if (busM) {
     const bi = +busM[1] - 1;
-    return `BUS ${bi + 1}${BUS_NAMES[bi] ? ' · ' + BUS_NAMES[bi] : ''}`;
+    const bCode = NG.getBusCode ? NG.getBusCode(bi) : ('AUX ' + (bi + 1));
+    const nm = (S.buses && S.buses[bi] && S.buses[bi].name) ? S.buses[bi].name : '';
+    return (nm && nm.toUpperCase() !== bCode.toUpperCase()) ? `${bCode} · ${nm}` : bCode;
   }
   return code;
 }
@@ -1721,7 +1750,9 @@ function populateKeySourceMenu(menu, curVal) {
   }
   for (let b = 0; b < 6; b++) {
     const code = 'BUS' + (b + 1);
-    items.push({ v: code, lbl: `BUS ${b + 1} · ${BUS_NAMES[b] || ''}` });
+    const bCode = NG.getBusCode ? NG.getBusCode(b) : ('AUX ' + (b + 1));
+    const nm = (S.buses && S.buses[b] && S.buses[b].name) ? S.buses[b].name : '';
+    items.push({ v: code, lbl: (nm && nm.toUpperCase() !== bCode.toUpperCase()) ? `${bCode} · ${nm}` : bCode });
   }
   const normCur = String(curVal || 'SELF').replace(/^MIX(\d+)$/, 'BUS$1');
   menu.innerHTML = items.map(it => `<button data-v="${it.v}" class="${it.v === normCur ? 'sel' : ''}">${it.lbl}</button>`).join('');
@@ -2668,7 +2699,7 @@ NG.renderControls = function() {
     soloBox.style.display = showSolo ? 'flex' : 'none';
     if (showSolo) {
       if (!S.solo) S.solo = { active: false, keySolo: false, levelDb: 0, source: 3, sourceTrimDb: 0, dim: false, dimAttDb: -20, mono: false };
-      const XR_SOLO_SRCS = ['OFF', 'LR', 'LR+PFL', 'LR AFL', 'AUX', 'BUS 1', 'BUS 2', 'BUS 3', 'BUS 4', 'BUS 5', 'BUS 6', 'BUS 1-2', 'BUS 3-4', 'BUS 5-6', 'USB 17/18'];
+      const XR_SOLO_SRCS = ['OFF', 'LR', 'LR+PFL', 'LR AFL', 'AUX IN', 'AUX 1', 'AUX 2', 'AUX 3', 'AUX 4', 'AUX 5', 'AUX 6', 'AUX 1-2', 'AUX 3-4', 'AUX 5-6', 'USB 17/18'];
       const lv = Math.max(-60, Math.min(10, Number(S.solo.levelDb) || 0));
       if ($('#xrSoloLv')) $('#xrSoloLv').value = lv;
       if ($('#xrSoloLvVal')) $('#xrSoloLvVal').textContent = (lv <= -59.5 ? '-∞ dB' : (lv > 0 ? '+' : '') + lv.toFixed(1) + ' dB');
@@ -3144,7 +3175,7 @@ const VIEW_TITLES = {
   peq:      '4-BAND PARAMETRIC EQUALIZER & RTA',
   comp:     'COMPRESSOR / DYNAMICS',
   ducker:   'QU-24 CHANNEL DUCKER · PRIORITY TRIGGER',
-  sends:    'BUS 1–6 & FX 1–4 SENDS',
+  sends:    'AUX 1–6 & FX 1–4 SENDS',
   automix:  'AUTOMIX · 16-CH GAIN SHARING (X / Y)'
 };
 
@@ -4223,15 +4254,16 @@ function drawQuGeq28Rta(t) {
   const br = NG.MixerBridge;
   const lm = (br && br.mode === 'udp' && br.connected && br.meters && br.meters.live) ? br.meters : null;
   const hasRealRta31 = !!(lm && lm.rta31);
-  const kickPulse = hasRealRta31 ? 0 : Math.pow(Math.max(0, Math.sin(t * 6.4)), 6) * 0.36;
-  const vocalPulse = hasRealRta31 ? 0 : (0.5 + 0.5 * Math.sin(t * 3.1) * Math.cos(t * 1.9)) * 0.25;
-  const hatPulse = hasRealRta31 ? 0 : Math.pow(Math.max(0, Math.sin(t * 12.8 + 0.7)), 8) * 0.22;
+  const isDemo = !hasRealRta31 && typeof NG.isDemoActive === 'function' && NG.isDemoActive();
+  const kickPulse = isDemo ? Math.pow(Math.max(0, Math.sin(t * 6.4)), 6) * 0.36 : 0;
+  const vocalPulse = isDemo ? (0.5 + 0.5 * Math.sin(t * 3.1) * Math.cos(t * 1.9)) * 0.25 : 0;
+  const hatPulse = isDemo ? Math.pow(Math.max(0, Math.sin(t * 12.8 + 0.7)), 8) * 0.22 : 0;
 
   for (let i = 0; i < 28; i++) {
-    let tgt = 0.04;
+    let tgt = 0;
     if (hasRealRta31) {
       tgt = clamp((lm.rta31[i + 2] + 75) / 70, 0.02, 0.96);
-    } else {
+    } else if (isDemo) {
       const u = i / 27;
       const sd = quGeqRtaSeed[i];
       const lowB = Math.exp(-Math.pow((u - 0.14) / 0.14, 2)) * (0.30 + kickPulse);
@@ -4897,7 +4929,7 @@ let activeDevFilter = 'all';
 const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 function getModalDevices() {
-  const base = (NG.Drivers && NG.Drivers.profiles) ? NG.Drivers.profiles : [];
+  const base = ((NG.Drivers && NG.Drivers.profiles) ? NG.Drivers.profiles : []).filter(p => p && p.id !== 'demo');
   const merged = base.map(p => ({
     uid: p.id,
     id: p.id,
@@ -5069,18 +5101,34 @@ function selectMixer(idOrUid) {
   NG.renderAll();
 }
 
+NG.syncDemoUi = function () {
+  const isDemo = typeof NG.isDemoActive === 'function' && NG.isDemoActive();
+  const btn = $('#mDemoToggle');
+  const lbl = $('#mDemoLbl');
+  if (btn) btn.classList.toggle('on', isDemo);
+  if (lbl) lbl.textContent = isDemo ? 'AÇIK' : 'KAPALI';
+  updateTopMixerChip();
+};
+
 NG.openMixerModal = function () {
   if (NG.Access && !NG.Access.canScreen('setup')) {
     showCprToast('🔒 Mikser seçimi aktif profilde kilitlidir');
     return;
   }
   if (NG.MixerBridge && NG.MixerBridge.host) $('#ipIn').value = NG.MixerBridge.host;
+  NG.syncDemoUi();
   renderDevs(activeDevFilter);
   $('#modal').classList.remove('hidden');
 };
 
 function wireModal() {
   $('#mixchip').onclick = () => NG.openMixerModal();
+  const mDemoBtn = $('#mDemoToggle');
+  if (mDemoBtn) {
+    mDemoBtn.onclick = () => {
+      if (typeof NG.setDemoMode === 'function') NG.setDemoMode(!NG.isDemoActive());
+    };
+  }
   $('#mClose').onclick = () => $('#modal').classList.add('hidden');
   $('#modal').addEventListener('pointerdown', e => { if (e.target.id === 'modal') $('#modal').classList.add('hidden'); });
   $$('#mTabs button').forEach(b => b.onclick = () => {
@@ -5220,8 +5268,10 @@ function tick(now) {
   const t = (now - T0) / 1000;
   const br = NG.MixerBridge;
   const isLiveUdp = !!(br && br.mode === 'udp' && br.connected);
+  const isDemo = !isLiveUdp && typeof NG.isDemoActive === 'function' && NG.isDemoActive();
   const lm = br ? br.meters : null;
   const isProcScreen = S.screen === 'processing';
+  const fdrGain = db => (db <= -99 ? 0 : clamp(Math.pow(10, db / 20), 0, 3.16));
 
   if (isProcScreen) {
   S.ch.forEach((c, i) => {
@@ -5234,14 +5284,22 @@ function tick(now) {
       const cGr = (lm.live && i < lm.compGr.length) ? lm.compGr[i] : 0;
       c._open = clamp(1 - gGr / Math.max(6, c.gate.range || 24), 0, 1);
       c._gr += (cGr - c._gr) * 0.6;
-    } else {
-      const demoBoost = S.mixer === 'demo' ? 6 : 0;
-      let inDb = -28 + demoBoost + 12 * Math.sin(t * (0.9 + i * 0.11) + i) + 7 * Math.sin(t * 2.7 + i * 1.7) - 6 * Math.max(0, Math.sin(t * 0.4 + i * 2.3));
+    } else if (isDemo) {
+      // DEMO: Giriş kanallarında pre-fader sinyal görünür; fader/mute kendiliğinden açılmaz
+      let inDb = -24 + 12 * Math.sin(t * (0.9 + i * 0.11) + i) + 7 * Math.sin(t * 2.7 + i * 1.7) - 6 * Math.max(0, Math.sin(t * 0.4 + i * 2.3));
       c._in = clamp(inDb, -70, -2);
-      c._lv += ((c.mute || S.safeMute ? 0 : clamp((c._in + 60) / 56, 0, 1)) - c._lv) * 0.6;
+      const tgtLv = dbToMeter01(c._in);
+      c._lv += (tgtLv - c._lv) * 0.55;
+    } else {
+      c._in = -90;
+      c._lv = 0;
+      c._open = 1;
+      c._gr = 0;
+      c._duckGr = 0;
     }
   });
-  if (!isLiveUdp) {
+  if (!isLiveUdp && isDemo) {
+    let lrSumLin = 0;
     for (let i = 0; i < S.ch.length; i++) {
       const c = S.ch[i];
       if (c.gate && c.gate.on) {
@@ -5260,28 +5318,47 @@ function tick(now) {
       } else {
         c._gr = 0;
       }
+      // Sadece MUTE kapalı ve fader kaldırılmış kanallar LR çıkışına sinyal gönderir
+      if (!c.mute && !S.safeMute && c.lrAssign !== false && c.db > -99) {
+        const chLin = Math.pow(10, c._in / 20) * fdrGain(c.db) * (c.gate && c.gate.on ? c._open : 1);
+        lrSumLin += chLin;
+      }
     }
     if (Array.isArray(S.buses)) {
       S.buses.forEach((b, bi) => {
-        b._in = clamp(-24 + 9 * Math.sin(t * (1.1 + bi * 0.18) + bi), -60, -2);
-        b._lv = (G.busMute[bi] || S.safeMute) ? 0 : dbToMeter01(b._in);
-        const gr = b.comp.on ? Math.max(0, b._in - compOutRaw(b._in, b.comp)) : 0;
-        b._gr += (gr - b._gr) * 0.45;
+        const preDb = clamp(-24 + 10 * Math.sin(t * (1.1 + bi * 0.19) + bi * 1.3) + 5 * Math.sin(t * 2.9 + bi), -64, -2);
+        b._in = preDb;
+        const tgtLv = dbToMeter01(b._in);
+        b._lv += (tgtLv - (b._lv || 0)) * 0.5;
+        const gr = (b.comp && b.comp.on) ? Math.max(0, b._in - compOutRaw(b._in, b.comp)) : 0;
+        b._gr += (gr - (b._gr || 0)) * 0.45;
       });
     }
     if (S.mainLr) {
-      S.mainLr._in = clamp(-16 + 7 * Math.sin(t * 1.4) + 4 * Math.sin(t * 3.1), -60, -1);
-      S.mainLr._lv = (G.mmute || S.safeMute) ? 0 : dbToMeter01(S.mainLr._in);
-      const mgr = S.mainLr.comp.on ? Math.max(0, S.mainLr._in - compOutRaw(S.mainLr._in, S.mainLr.comp)) : 0;
-      S.mainLr._gr += (mgr - S.mainLr._gr) * 0.45;
+      const preLrDb = clamp(-18 + 8 * Math.sin(t * 1.45) + 5 * Math.sin(t * 3.15 + 0.6), -64, -1);
+      S.mainLr._in = preLrDb;
+      const tgtLrLv = dbToMeter01(S.mainLr._in);
+      S.mainLr._lv += (tgtLrLv - (S.mainLr._lv || 0)) * 0.55;
+      const mgr = (S.mainLr.comp && S.mainLr.comp.on) ? Math.max(0, S.mainLr._in - compOutRaw(S.mainLr._in, S.mainLr.comp)) : 0;
+      S.mainLr._gr += (mgr - (S.mainLr._gr || 0)) * 0.45;
     }
     if (Array.isArray(S.fxRets)) {
       S.fxRets.forEach((r, fi) => {
-        const fdrScale = clamp(dbToT(G.fxDb[fi]) / 0.75, 0, 1.15);
-        r._in = clamp(-26 + 8 * Math.sin(t * (1.25 + fi * 0.22) + fi), -60, -3);
-        r._lv = (G.fxMute[fi] || S.safeMute || G.fxDb[fi] <= -95) ? 0 : clamp(dbToMeter01(r._in) * fdrScale, 0, 1);
+        const sl = S.fxRack && S.fxRack[fi];
+        if (sl && sl.active && !sl.mute && !S.safeMute) {
+          r._in = clamp(-26 + 8 * Math.sin(t * (1.25 + fi * 0.22) + fi), -64, -3);
+          const tgtLv = dbToMeter01(r._in);
+          r._lv += (tgtLv - (r._lv || 0)) * 0.5;
+        } else {
+          r._in = -90;
+          r._lv = 0;
+        }
       });
     }
+  } else if (!isLiveUdp) {
+    if (Array.isArray(S.buses)) S.buses.forEach(b => { b._in = -90; b._lv = 0; b._gr = 0; b._duckGr = 0; });
+    if (S.mainLr) { S.mainLr._in = -90; S.mainLr._lv = 0; S.mainLr._gr = 0; S.mainLr._duckGr = 0; }
+    if (Array.isArray(S.fxRets)) S.fxRets.forEach(r => { r._in = -90; r._lv = 0; r._gr = 0; });
   } else if (lm && lm.live) {
     if (Array.isArray(S.buses)) {
       S.buses.forEach((b, bi) => {
@@ -5339,14 +5416,20 @@ function tick(now) {
       if (it.fill) it.fill.style.setProperty('--inv', clamp(1 - lv * 0.96, 0, 1).toFixed(3));
       if (it.gr) it.gr.style.height = clamp(outGr / 12, 0, 1) * 100 + '%';
     } else {
-      const lv = it.meta.getMute() || S.safeMute ? 0 : clamp(0.45 + 0.25 * Math.sin(t * 2.5), 0.1, 0.9);
-      if (it.fill) it.fill.style.setProperty('--inv', clamp(1 - lv * 0.94, 0, 1).toFixed(3));
-      if (it.gr) {
-        let outGr = 0;
-        if (it.kind === 'bus' && S.buses[it.idx]?.comp.on) outGr = S.buses[it.idx]._gr;
-        else if (it.kind === 'main' && S.mainLr?.comp.on) outGr = S.mainLr._gr;
-        it.gr.style.height = clamp(outGr / 12, 0, 1) * 100 + '%';
+      let lv = 0, outGr = 0;
+      if (isDemo && !S.safeMute) {
+        if (it.kind === 'bus' && S.buses[it.idx]) {
+          lv = S.buses[it.idx]._lv || 0;
+          if (S.buses[it.idx].comp && S.buses[it.idx].comp.on) outGr = S.buses[it.idx]._gr || 0;
+        } else if (it.kind === 'main' && S.mainLr) {
+          lv = S.mainLr._lv || 0;
+          if (S.mainLr.comp && S.mainLr.comp.on) outGr = S.mainLr._gr || 0;
+        } else if ((it.kind === 'fx' || it.kind === 'fxsend') && S.fxRets[it.idx]) {
+          lv = S.fxRets[it.idx]._lv || 0;
+        }
       }
+      if (it.fill) it.fill.style.setProperty('--inv', clamp(1 - lv * 0.94, 0, 1).toFixed(3));
+      if (it.gr) it.gr.style.height = clamp(outGr / 12, 0, 1) * 100 + '%';
     }
   }
   }
@@ -5377,22 +5460,25 @@ function tick(now) {
       else if (mp.type === 'fxret') mfLv = G.fxMute[mp.idx] ? 0 : dbToMeter01(lm.fx[mp.idx]);
       mGrRatio = (mp.type === 'main' || mp.type === 'bus') ? clamp(lm.lrCompGr / 12, 0, 1) : 0;
     }
-  } else {
-    const lrScale = (G.mmute || S.safeMute) ? 0 : clamp(dbToT(G.mdb) / 0.75, 0, 1.2);
-    const demoBase = clamp((S.ch[0]._lv * 0.55 + S.ch[1]._lv * 0.45) * 0.75 + 0.32, 0.12, 0.92);
+  } else if (isDemo) {
+    // Processing dışı ekranlarda (Meters/FX/Tools) da üst Stereo LR metre canlı kalsın
+    const fallbackLr = dbToMeter01(clamp(-18 + 8 * Math.sin(t * 1.45) + 5 * Math.sin(t * 3.15 + 0.6), -64, -1));
     if (paflChIdx >= 0) {
-      lrL = clamp(S.ch[paflChIdx]._lv, 0, 1);
-      lrR = clamp(S.ch[paflChIdx]._lv * (0.94 + 0.04 * Math.sin(t * 4.1)), 0, 1);
-    } else if (paflBusIdx >= 0 || paflFxIdx >= 0 || paflFxsIdx >= 0) {
-      lrL = clamp(demoBase * 0.85, 0.04, 0.95);
-      lrR = clamp(demoBase * 0.82, 0.04, 0.95);
+      lrL = clamp(S.ch[paflChIdx]._lv || fallbackLr, 0, 1);
+      lrR = clamp(lrL * (0.94 + 0.04 * Math.sin(t * 4.1)), 0, 1);
+    } else if (paflBusIdx >= 0 && S.buses[paflBusIdx]) {
+      lrL = lrR = clamp(S.buses[paflBusIdx]._lv || fallbackLr * 0.85, 0, 1);
+    } else if (paflFxIdx >= 0 && S.fxRets[paflFxIdx]) {
+      lrL = lrR = clamp(S.fxRets[paflFxIdx]._lv || 0, 0, 1);
+    } else if (paflFxsIdx >= 0 && S.fxRets[paflFxsIdx]) {
+      lrL = lrR = clamp(S.fxRets[paflFxsIdx]._lv || 0, 0, 1);
     } else {
-      lrL = clamp((demoBase + 0.05 * Math.sin(t * 3.1)) * lrScale, 0, 1);
-      lrR = clamp((demoBase * 0.95 + 0.05 * Math.cos(t * 2.7)) * lrScale, 0, 1);
+      const baseLr = isProcScreen && S.mainLr ? (S.mainLr._lv || 0) : fallbackLr;
+      lrL = baseLr > 0 ? clamp(baseLr * (0.97 + 0.03 * Math.sin(t * 3.1)), 0, 1) : 0;
+      lrR = baseLr > 0 ? clamp(baseLr * (0.95 + 0.03 * Math.cos(t * 2.7)), 0, 1) : 0;
     }
-    if (mp.type === 'bus') mfLv = (G.busMute[mp.idx] || S.safeMute) ? 0 : clamp(demoBase * clamp(dbToT(G.busDb[mp.idx]) / 0.75, 0, 1.15), 0, 1);
-    else if (mp.type === 'fx') mfLv = (G.fxSendMute[mp.idx] || S.safeMute) ? 0 : clamp(demoBase * clamp(dbToT(G.fxSendDb[mp.idx]) / 0.75, 0, 1.15), 0, 1);
-    else if (mp.type === 'fxret') mfLv = (G.fxMute[mp.idx] || S.safeMute) ? 0 : clamp(demoBase * clamp(dbToT(G.fxDb[mp.idx]) / 0.75, 0, 1.15), 0, 1);
+    if (mp.type === 'bus' && S.buses[mp.idx]) mfLv = S.buses[mp.idx]._lv || 0;
+    else if ((mp.type === 'fx' || mp.type === 'fxret') && S.fxRets[mp.idx]) mfLv = S.fxRets[mp.idx]._lv || 0;
 
     if (mp.type === 'main' && S.mainLr?.comp.on) mGrRatio = clamp(S.mainLr._gr / 12, 0, 1);
     else if (mp.type === 'bus' && S.buses[mp.idx]?.comp.on) mGrRatio = clamp(S.buses[mp.idx]._gr / 12, 0, 1);
@@ -5761,6 +5847,15 @@ function wireNav() {
   };
   window.addEventListener('pointerup', endStripScroll);
   window.addEventListener('pointercancel', endStripScroll);
+  // Masaüstü fare tekerleğiyle kanal bankasında pürüzsüz yatay kaydırma
+  stripBox.addEventListener('wheel', e => {
+    if (stripBox.scrollWidth <= stripBox.clientWidth) return;
+    const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (delta !== 0) {
+      e.preventDefault();
+      stripBox.scrollLeft += delta;
+    }
+  }, { passive: false });
 
   $$('#railBot [data-layer]').forEach(b => b.onclick = () => {
     const lyr = b.dataset.layer;
@@ -7069,6 +7164,7 @@ NG.updateAutomixMeters = function(nowMs) {
 
   const br = NG.MixerBridge;
   const isLiveUdp = !!(br && br.mode === 'udp' && br.connected);
+  const isDemo = !isLiveUdp && typeof NG.isDemoActive === 'function' && NG.isDemoActive();
   const lm = br ? br.meters : null;
   const hasHwAmix = !!(isLiveUdp && lm && lm.amixLive);
 
@@ -7086,7 +7182,7 @@ NG.updateAutomixMeters = function(nowMs) {
     const c = S.ch[i];
     const effGrp = isQu24 ? (c && c.amix ? 'X' : '') : (c ? (c.amix || '') : '');
     if (!c || !effGrp || !isGroupEnabled(ax, effGrp) || isChMutedForAmix(c)) continue;
-    const rawDb = (isLiveUdp && lm && lm.live) ? clamp(lm.ch[i], -80, 0) : demoSpeechDb(i, sec);
+    const rawDb = (isLiveUdp && lm && lm.live) ? clamp(lm.ch[i], -80, 0) : (isDemo ? demoSpeechDb(i, sec) : -90);
     sigDbArr[i] = rawDb;
     const lin = Math.pow(10, (rawDb + (c.amixW || 0)) / 20);
     linArr[i] = lin;

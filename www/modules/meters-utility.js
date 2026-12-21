@@ -148,7 +148,7 @@
       const ins = Array.from({ length: 16 }, (_, i) => ({ top: 'CH', bot: String(i + 1), tk: 'ch', ti: i }));
       const aux = [{ top: 'AUX', bot: 'IN', tk: 'ch', ti: 16 }];
       const fxRet = [0, 1, 2, 3].map(i => ({ top: 'FX Ret', bot: String(i + 1), tk: 'fx', ti: i }));
-      const buses = Array.from({ length: 6 }, (_, i) => ({ top: 'BUS', bot: String(i + 1), tk: 'bus', ti: i }));
+      const buses = Array.from({ length: 6 }, (_, i) => ({ top: 'AUX', bot: String(i + 1), tk: 'bus', ti: i }));
       const main = [{ top: 'Main', bot: 'LR', tk: 'main', ti: 0 }];
       const solo = [{ top: 'SOLO', bot: 'L', tk: 'solo', ti: 0 }, { top: 'SOLO', bot: 'R', tk: 'solo', ti: 1 }];
       groupsHtml = `
@@ -254,19 +254,20 @@
       const G = NG.G || {};
       const br = NG.MixerBridge;
       const live = br && br.connected && br.mode === 'udp' && br.meters && br.meters.live ? br.meters : null;
+      const isDemo = !live && typeof NG.isDemoActive === 'function' && NG.isDemoActive();
       const t = nowMs * 0.001;
       const normDb = (v) => (typeof v === 'number' && v <= 0) ? clamp((v + 60) / 60, 0.01, 1) : clamp(v || 0, 0.01, 1);
 
       for (let i = 0; i < meterStrips.length; i++) {
         const s = meterStrips[i];
-        let lv = 0.02;
+        let lv = 0;
         let grDb = 0;
         let gateGrDb = 0;
         let muted = false;
         let pafl = false;
         let gateOn = false;
         let compOn = false;
-        let fdrDb = 0;
+        let fdrDb = -100;
         let customName = '';
         let chColor = '';
 
@@ -278,7 +279,7 @@
             pafl = S.pafl === ('ch:' + ci) || !!ch.pafl;
             gateOn = !!(ch.gate && ch.gate.on);
             compOn = !!(ch.comp && ch.comp.on);
-            fdrDb = typeof ch.db === 'number' ? ch.db : 0;
+            fdrDb = typeof ch.db === 'number' ? ch.db : -100;
             customName = ch.name || '';
             chColor = ch.color || '';
           }
@@ -286,10 +287,11 @@
             lv = normDb(live.ch[ci]);
             if (live.compGr && live.compGr[ci] > 0) grDb = live.compGr[ci];
             if (live.gateGr && live.gateGr[ci] > 0) gateGrDb = live.gateGr[ci];
-          } else if (ch) {
-            lv = muted ? 0.01 : clamp((ch._lv || 0.24) + Math.sin(t * 3.8 + ci) * 0.08, 0.02, 0.94);
-            if (compOn && lv > 0.48) grDb = clamp((lv - 0.45) * 14, 0, 12);
-            if (gateOn && lv < 0.22) gateGrDb = 12;
+          } else if (isDemo && ch) {
+            const inDb = clamp(-24 + 12 * Math.sin(t * (0.9 + ci * 0.11) + ci) + 7 * Math.sin(t * 2.7 + ci * 1.7) - 6 * Math.max(0, Math.sin(t * 0.4 + ci * 2.3)), -70, -2);
+            lv = normDb(inDb);
+            if (compOn && lv > 0.50) grDb = clamp((lv - 0.48) * 14, 0, 12);
+            if (gateOn && lv < 0.28) gateGrDb = 12;
           }
         } else if (s.tk === 'bus') {
           const bi = s.ti;
@@ -297,29 +299,31 @@
           muted = !!(G.busMute && G.busMute[bi]);
           pafl = S.pafl === ('bus:' + bi) || !!(G.busPafl && G.busPafl[bi]);
           compOn = !!(b && b.comp && b.comp.on);
-          fdrDb = (G.busDb && typeof G.busDb[bi] === 'number') ? G.busDb[bi] : 0;
+          fdrDb = (G.busDb && typeof G.busDb[bi] === 'number') ? G.busDb[bi] : -100;
           customName = (b && b.name) || '';
           chColor = (b && b.color) || '#ff9f1c';
           if (live && live.bus && live.bus[bi] !== undefined) {
             lv = normDb(live.bus[bi]);
             if (live.busCompGr && live.busCompGr[bi] > 0) grDb = live.busCompGr[bi];
-          } else {
-            lv = muted ? 0.01 : clamp(((b && b._lv) || 0.28) + Math.cos(t * 3.0 + bi) * 0.07, 0.02, 0.92);
-            if (compOn && lv > 0.5) grDb = clamp((lv - 0.48) * 12, 0, 10);
+          } else if (isDemo && b) {
+            const bDb = clamp(-24 + 10 * Math.sin(t * (1.1 + bi * 0.19) + bi * 1.3) + 5 * Math.sin(t * 2.9 + bi), -64, -2);
+            lv = normDb(bDb);
+            if (compOn && lv > 0.50) grDb = clamp((lv - 0.48) * 12, 0, 10);
           }
         } else if (s.tk === 'main') {
           muted = !!G.mmute;
           pafl = S.pafl === 'main';
           compOn = !!(S.mainLr && S.mainLr.comp && S.mainLr.comp.on);
-          fdrDb = typeof G.mdb === 'number' ? G.mdb : 0;
+          fdrDb = typeof G.mdb === 'number' ? G.mdb : -100;
           chColor = '#1ec8ff';
           const isR = s.idx === 1;
           if (live) {
             lv = normDb(live.lr ? live.lr[isR ? 1 : 0] : (isR ? (live.mainR || -60) : (live.mainL || -60)));
             if (live.lrCompGr > 0) grDb = live.lrCompGr;
-          } else {
-            lv = muted ? 0.01 : clamp(0.42 + (isR ? Math.cos(t * 3.1) : Math.sin(t * 3.4)) * 0.16, 0.04, 0.94);
-            if (compOn && lv > 0.52) grDb = clamp((lv - 0.5) * 10, 0, 8);
+          } else if (isDemo && S.mainLr) {
+            const lrDb = clamp(-18 + 8 * Math.sin(t * 1.45 + (isR ? 0.35 : 0)) + 5 * Math.sin(t * 3.15 + (isR ? 1.1 : 0.6)), -64, -1);
+            lv = normDb(lrDb);
+            if (compOn && lv > 0.52) grDb = clamp((lv - 0.50) * 10, 0, 8);
           }
         } else if (s.tk === 'solo') {
           pafl = !!S.pafl;
@@ -328,35 +332,37 @@
           const isR = s.ti === 1;
           lv = live && (isR ? live.soloR : live.soloL) !== undefined
             ? normDb(isR ? live.soloR : live.soloL)
-            : (pafl ? clamp(0.46 + Math.sin(t * 3.5 + s.ti) * 0.14, 0.05, 0.9) : 0.06);
+            : ((isDemo && pafl) ? clamp(0.46 + Math.sin(t * 3.5 + s.ti) * 0.14, 0.05, 0.9) : 0);
         } else if (s.tk === 'fxsend') {
           const fi = s.ti;
           muted = !!(G.fxSendMute && G.fxSendMute[fi]);
-          fdrDb = (G.fxSendDb && typeof G.fxSendDb[fi] === 'number') ? G.fxSendDb[fi] : 0;
+          fdrDb = (G.fxSendDb && typeof G.fxSendDb[fi] === 'number') ? G.fxSendDb[fi] : -100;
           customName = (S.fxRack && S.fxRack[fi] && S.fxRack[fi].name) || '';
           chColor = '#c97aff';
+          const sl = S.fxRack && S.fxRack[fi];
           lv = live && live.fxSend && live.fxSend[fi] !== undefined
             ? normDb(live.fxSend[fi])
-            : (muted ? 0.01 : clamp(0.24 + Math.sin(t * 2.8 + fi) * 0.09, 0.02, 0.85));
+            : ((isDemo && sl && sl.active && !sl.mute) ? normDb(clamp(-26 + 8 * Math.sin(t * (1.25 + fi * 0.22) + fi), -64, -3)) : 0);
         } else if (s.tk === 'fx') {
           const fi = s.ti;
           muted = !!(G.fxMute && G.fxMute[fi]);
-          fdrDb = (G.fxDb && typeof G.fxDb[fi] === 'number') ? G.fxDb[fi] : 0;
+          fdrDb = (G.fxDb && typeof G.fxDb[fi] === 'number') ? G.fxDb[fi] : -100;
           customName = (S.fxRack && S.fxRack[fi] && S.fxRack[fi].name) || '';
           chColor = '#ffd026';
+          const sl = S.fxRack && S.fxRack[fi];
           lv = live && live.fx && live.fx[fi] !== undefined
             ? normDb(live.fx[fi])
-            : (muted ? 0.01 : clamp(0.22 + Math.cos(t * 2.6 + fi) * 0.08, 0.02, 0.82));
+            : ((isDemo && sl && sl.active && !sl.mute) ? normDb(clamp(-26 + 8 * Math.cos(t * (1.2 + fi * 0.22) + fi), -64, -3)) : 0);
         } else if (s.tk === 'usb') {
           const ch = S.ch && S.ch[Math.min(16, s.ti)];
           fdrDb = 0;
-          lv = ch && ch.src === 'USB B' ? clamp((ch._lv || 0.35), 0.04, 0.92) : clamp(0.08 + Math.abs(Math.sin(t * 2.2 + s.ti * 0.6)) * 0.25, 0.02, 0.6);
+          lv = (live || isDemo) && ch && ch.src === 'USB B' ? normDb(clamp(-24 + 10 * Math.sin(t * 1.6 + s.ti), -64, -3)) : 0;
         } else if (s.tk === 'p16') {
           const io = S.xrIo;
           const srcIdx = (io && io.p16Src && io.p16Src[s.ti] !== undefined) ? io.p16Src[s.ti] : s.ti;
           const ch = S.ch && S.ch[Math.min(16, srcIdx)];
           fdrDb = 0;
-          lv = ch ? clamp((ch._lv || 0.28), 0.02, 0.92) : 0.12;
+          lv = (live || isDemo) && ch ? normDb(clamp(-24 + 10 * Math.sin(t * (1.0 + srcIdx * 0.12) + srcIdx), -64, -3)) : 0;
         }
 
         // GPU scaleY metre + Sonsuz Peak Hold (↺ PEAK SIFIRLA ile temizlenir)
