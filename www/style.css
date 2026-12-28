@@ -2381,6 +2381,13 @@ svg{display:block}
   border-color: var(--cy) !important;
   box-shadow: 0 0 12px rgba(30, 200, 255, .32) !important;
 }
+/* MIXER görünümünde (Custom katmanda veya elle MIXER açıldığında) MG kartı asla üst DSP alanına dev gibi uzamaz */
+#app.is-mixer-view:not(.is-phone) .strip.mg-card {
+  align-self: flex-end !important;
+  height: calc(49% - 14px) !important;
+  min-height: 280px !important;
+  max-height: 360px !important;
+}
 .strip.mg-card .mg-card-mute {
   height: 40px !important;
   min-height: 40px !important;

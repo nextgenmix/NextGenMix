@@ -197,19 +197,24 @@ function selectTarget(kind, idx) {
 
 /* ---------------- Hızlı MG / DCA Düzenleme Paneli (Üst DSP Alanında) ---------------- */
 let grpEditPrevView = 'mixer';
+let grpEditAutoFromMixer = false;
+let lastMgEditIdx = 0;
 
-function openGrpEdit(kind, idx) {
-  if (S.grpEdit && S.grpEdit.kind === kind && S.grpEdit.idx === idx && S.view === 'grpedit') {
+function openGrpEdit(kind, idx, opts) {
+  const forceOpen = !!(opts && opts.forceOpen);
+  if (!forceOpen && S.grpEdit && S.grpEdit.kind === kind && S.grpEdit.idx === idx && S.view === 'grpedit') {
     closeGrpEdit();
     return;
   }
   if (S.view !== 'grpedit') grpEditPrevView = S.view || 'mixer';
+  if (kind === 'mg') lastMgEditIdx = idx;
   S.grpEdit = { kind, idx };
   setView('grpedit');
 }
 
 function closeGrpEdit() {
   const prev = grpEditPrevView && grpEditPrevView !== 'grpedit' ? grpEditPrevView : 'mixer';
+  grpEditAutoFromMixer = false;
   S.grpEdit = null;
   setView(prev);
 }
@@ -383,6 +388,11 @@ NG.buildStrips = function() {
       $('.grp-edit-btn', el).onclick = e => {
         e.stopPropagation();
         openGrpEdit('mg', meta.mgIdx);
+      };
+      el.onclick = () => {
+        if (S.view === 'grpedit' && S.grpEdit && S.grpEdit.kind === 'mg' && S.grpEdit.idx !== meta.mgIdx) {
+          openGrpEdit('mg', meta.mgIdx, { forceOpen: true });
+        }
       };
       return;
     }
@@ -3319,7 +3329,10 @@ function updateCopyPasteBar() {
 function setView(v) {
   if (v === 'overview' || v === 'fader' || v === 'fader-mini') v = 'mixer';
   if (NG.Access && !NG.Access.canDsp()) v = 'kiosk';
-  if (v !== 'grpedit') S.grpEdit = null;
+  if (v !== 'grpedit') {
+    S.grpEdit = null;
+    grpEditAutoFromMixer = false;
+  }
   S.view = v;
   closeCprModal();
   const isMixerView = (v === 'mixer');
@@ -5863,6 +5876,20 @@ function wireNav() {
     if (['inputs', 'mix', 'fx', 'mg', 'dca', 'c1', 'c2', 'c3'].includes(lyr)) {
       if (lyr !== 'dca') G.dcaSpill = -1;
       S.layer = lyr;
+      const isPhone = app.classList.contains('is-phone');
+      const canDsp = !NG.Access || NG.Access.canDsp();
+      if (lyr === 'mg') {
+        if (!isPhone && canDsp && S.view === 'mixer') {
+          const mgMax = (G.mgMute && G.mgMute.length) ? G.mgMute.length : 4;
+          const idx = (lastMgEditIdx >= 0 && lastMgEditIdx < mgMax) ? lastMgEditIdx : 0;
+          grpEditAutoFromMixer = true;
+          openGrpEdit('mg', idx, { forceOpen: true });
+        }
+      } else if (grpEditAutoFromMixer && S.view === 'grpedit' && S.grpEdit && S.grpEdit.kind === 'mg') {
+        grpEditAutoFromMixer = false;
+        S.grpEdit = null;
+        setView('mixer');
+      }
       NG.buildStrips();
       NG.renderAll();
     }
