@@ -1138,12 +1138,12 @@ public class MainActivity extends BridgeActivity {
         runOnUiThread(() -> wv.evaluateJavascript(js, null));
     }
 
-    private void emitProxyDataLegacy(final String dir, final String b64, final int fPings, final int fMeters) {
+    private void emitProxyDataLegacy(final String dir, final String b64, final int fPings, final int fMeters, final int port) {
         final WebView wv = appWebView;
         if (wv == null) return;
         final String safeB64 = b64 == null ? "" : b64;
         final String js = "window.onNativeTcpProxyData && window.onNativeTcpProxyData('"
-                + dir + "','" + safeB64 + "'," + fPings + "," + fMeters + ");";
+                + dir + "','" + safeB64 + "'," + fPings + "," + fMeters + "," + port + ");";
         runOnUiThread(() -> wv.evaluateJavascript(js, null));
     }
 
@@ -1156,8 +1156,8 @@ public class MainActivity extends BridgeActivity {
             }
 
             @Override
-            public void onData(String dir, String base64, String hexPreview, int len, String clientIp, int filteredPings, int filteredMeters) {
-                emitProxyDataLegacy(dir, base64, filteredPings, filteredMeters);
+            public void onData(String dir, int port, String base64, String hexPreview, int len, String clientIp, int filteredPings, int filteredMeters) {
+                emitProxyDataLegacy(dir, base64, filteredPings, filteredMeters, port);
             }
         };
         QuProxyService.addListener(legacyProxyListener);

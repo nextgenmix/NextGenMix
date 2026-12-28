@@ -41,9 +41,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * [GEÇİCİ GELİŞTİRİCİ] Allen & Heath Qu-24 Çift Yönlü Native TCP Proxy Foreground Servisi.
- * - 0.0.0.0:51325 (SO_REUSEADDR) üzerinde gerçek OS ServerSocket açar.
- * - iPad (Qu-Pad) <-> Android Proxy <-> Qu-24 (51325) arasında sıfır gecikmeli çift yönlü byte-stream iletir.
+ * [GEÇİCİ GELİŞTİRİCİ] Allen & Heath Qu-24 Çift Portlu (51325 + 51326) Native TCP Proxy Foreground Servisi.
+ * - 0.0.0.0:51325 (MIDI/SysEx) ve 0.0.0.0:51326 (Qu Native Binary) üzerinde iki ayrı OS ServerSocket açar (SO_REUSEADDR).
+ * - iPad (Qu-Pad) <-> Android Proxy <-> Qu-24 (51325 & 51326) arasında sıfır gecikmeli çift yönlü byte-stream iletir.
  * - Ekran kapandığında / arka planda soketin kesilmemesi için Foreground Service + PARTIAL_WAKE_LOCK + WifiLock tutar.
  * - POST_NOTIFICATIONS reddedilse bile startForeground() kesintisiz devam eder.
  * - Çift yönlü soket temizliği (zombi oturum koruması) ve 50ms batch'li native VU/Ping filtresi içerir.
@@ -52,6 +52,9 @@ public class QuProxyService extends Service {
     private static final String TAG = "QuProxyService";
     private static final String CHANNEL_ID = "ngmix_qu_proxy_channel";
     private static final int NOTIF_ID = 51325;
+
+    public static final int DEFAULT_MIDI_PORT = 51325;
+    public static final int DEFAULT_NATIVE_PORT = 51326;
 
     public static final String ACTION_START = "com.nextgenmix.controller.QU_PROXY_START";
     public static final String ACTION_STOP = "com.nextgenmix.controller.QU_PROXY_STOP";
@@ -62,7 +65,7 @@ public class QuProxyService extends Service {
 
     public interface ProxyEventListener {
         void onState(String state, String info, String clientIp, int activeClients);
-        void onData(String dir, String base64, String hexPreview, int len, String clientIp, int filteredPings, int filteredMeters);
+        void onData(String dir, int port, String base64, String hexPreview, int len, String clientIp, int filteredPings, int filteredMeters);
     }
 
     public static final class StartResult {
@@ -70,16 +73,20 @@ public class QuProxyService extends Service {
         public final String error;
         public final String localIp;
         public final int listenPort;
+        public final int auxListenPort;
         public final String targetHost;
         public final int targetPort;
+        public final int auxTargetPort;
 
-        StartResult(boolean ok, String error, String localIp, int listenPort, String targetHost, int targetPort) {
+        StartResult(boolean ok, String error, String localIp, int listenPort, int auxListenPort, String targetHost, int targetPort, int auxTargetPort) {
             this.ok = ok;
             this.error = error;
             this.localIp = localIp;
             this.listenPort = listenPort;
+            this.auxListenPort = auxListenPort;
             this.targetHost = targetHost;
             this.targetPort = targetPort;
+            this.auxTargetPort = auxTargetPort;
         }
     }
 
@@ -91,10 +98,13 @@ public class QuProxyService extends Service {
     private static final AtomicLong SESSION_SEQ = new AtomicLong(0L);
 
     private static volatile boolean running = false;
-    private static volatile ServerSocket serverSocket = null;
+    private static volatile ServerSocket serverSocketMain = null;
+    private static volatile ServerSocket serverSocketAux = null;
     private static volatile String targetHost = "";
-    private static volatile int listenPort = 51325;
-    private static volatile int targetPort = 51325;
+    private static volatile int listenPort = DEFAULT_MIDI_PORT;
+    private static volatile int targetPort = DEFAULT_MIDI_PORT;
+    private static volatile int auxListenPort = DEFAULT_NATIVE_PORT;
+    private static volatile int auxTargetPort = DEFAULT_NATIVE_PORT;
     private static volatile boolean filterMeters = true;
     private static volatile String lastClientIp = "";
 
@@ -102,8 +112,10 @@ public class QuProxyService extends Service {
             Collections.newSetFromMap(new ConcurrentHashMap<>());
 
     private static volatile ScheduledExecutorService batchScheduler;
-    private static volatile UiTapBatcher c2sBatcher;
-    private static volatile UiTapBatcher s2cBatcher;
+    private static volatile UiTapBatcher c2sMainBatcher;
+    private static volatile UiTapBatcher s2cMainBatcher;
+    private static volatile UiTapBatcher c2sAuxBatcher;
+    private static volatile UiTapBatcher s2cAuxBatcher;
 
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
@@ -117,8 +129,11 @@ public class QuProxyService extends Service {
     }
 
     public static boolean isRunning() {
-        ServerSocket ss = serverSocket;
-        return running && ss != null && !ss.isClosed() && ss.isBound();
+        ServerSocket ss1 = serverSocketMain;
+        ServerSocket ss2 = serverSocketAux;
+        boolean ok1 = ss1 != null && !ss1.isClosed() && ss1.isBound();
+        boolean ok2 = ss2 != null && !ss2.isClosed() && ss2.isBound();
+        return running && (ok1 || ok2);
     }
 
     public static int getActiveClientCount() {
@@ -137,8 +152,16 @@ public class QuProxyService extends Service {
         return listenPort;
     }
 
+    public static int getAuxListenPort() {
+        return auxListenPort;
+    }
+
     public static int getTargetPort() {
         return targetPort;
+    }
+
+    public static int getAuxTargetPort() {
+        return auxTargetPort;
     }
 
     public static boolean isFilterMeters() {
@@ -147,8 +170,8 @@ public class QuProxyService extends Service {
 
     public static void setFilterMeters(boolean enabled) {
         filterMeters = enabled;
-        UiTapBatcher b1 = c2sBatcher;
-        UiTapBatcher b2 = s2cBatcher;
+        UiTapBatcher b1 = c2sMainBatcher;
+        UiTapBatcher b2 = s2cMainBatcher;
         if (b1 != null) b1.setFilterEnabled(enabled);
         if (b2 != null) b2.setFilterEnabled(enabled);
     }
@@ -190,7 +213,7 @@ public class QuProxyService extends Service {
         }
     }
 
-    private static void emitData(String dir, byte[] payload, int filteredPings, int filteredMeters, String clientIp) {
+    private static void emitData(String dir, int port, byte[] payload, int filteredPings, int filteredMeters, String clientIp) {
         if ((payload == null || payload.length == 0) && filteredPings == 0 && filteredMeters == 0) return;
         String b64 = (payload != null && payload.length > 0)
                 ? Base64.encodeToString(payload, Base64.NO_WRAP)
@@ -201,7 +224,7 @@ public class QuProxyService extends Service {
         int len = payload != null ? payload.length : 0;
         for (ProxyEventListener l : LISTENERS) {
             try {
-                l.onData(dir, b64, hex, len, clientIp == null ? "" : clientIp, filteredPings, filteredMeters);
+                l.onData(dir, port, b64, hex, len, clientIp == null ? "" : clientIp, filteredPings, filteredMeters);
             } catch (Exception e) {
                 Log.w(TAG, "Listener onData error: " + e.getMessage());
             }
@@ -224,15 +247,18 @@ public class QuProxyService extends Service {
     }
 
     /**
-     * Foreground servisi başlatır ve 0.0.0.0:listenPort bind sonucunu bekleyip döner.
+     * Foreground servisi başlatır ve hem 0.0.0.0:51325 hem 0.0.0.0:51326 bind sonuçlarını bekleyip döner.
      */
     public static StartResult startEngine(Context ctx, String host, int lPort, int tPort, boolean filterVu) {
         final String cleanHost = host == null ? "" : host.trim();
-        final int lp = lPort > 0 ? lPort : 51325;
-        final int tp = tPort > 0 ? tPort : 51325;
+        final int lp = lPort > 0 ? lPort : DEFAULT_MIDI_PORT;
+        final int tp = tPort > 0 ? tPort : DEFAULT_MIDI_PORT;
+        final int auxLp = DEFAULT_NATIVE_PORT;
+        final int auxTp = DEFAULT_NATIVE_PORT;
+
         if (cleanHost.isEmpty()) {
             emitState("error", "Qu-24 IP adresi boş olamaz", "");
-            return new StartResult(false, "Qu-24 IP adresi boş olamaz", findLocalIpv4(), lp, "", tp);
+            return new StartResult(false, "Qu-24 IP adresi boş olamaz", findLocalIpv4(), lp, auxLp, "", tp, auxTp);
         }
 
         // Foreground servisi başlat (POST_NOTIFICATIONS reddedilse bile güvenli)
@@ -249,45 +275,85 @@ public class QuProxyService extends Service {
                 ctx.getApplicationContext().startService(svcIntent);
             }
         } catch (Throwable t) {
-            Log.w(TAG, "startForegroundService fallback (proxy socket yine de açılacak): " + t.getMessage());
+            Log.w(TAG, "startForegroundService fallback (proxy socketler yine de açılacak): " + t.getMessage());
         }
 
-        // Eski oturumu temizle ve yeni ServerSocket'i 0.0.0.0:lp üzerine kesin bağla
+        // Eski oturumu temizle ve yeni ServerSocket'leri (51325 + 51326) 0.0.0.0 üzerine kesin bağla
         stopEngineInternal(false);
 
         final long mySession = SESSION_SEQ.incrementAndGet();
-        final CountDownLatch bindLatch = new CountDownLatch(1);
-        final String[] bindErr = new String[] { null };
+        final CountDownLatch bindLatch = new CountDownLatch(2);
+        final String[] bindErrMain = new String[] { null };
+        final String[] bindErrAux = new String[] { null };
 
         synchronized (ENGINE_LOCK) {
             targetHost = cleanHost;
             listenPort = lp;
             targetPort = tp;
+            auxListenPort = auxLp;
+            auxTargetPort = auxTp;
             filterMeters = filterVu;
             lastClientIp = "";
             running = true;
-            startBatchersLocked();
+            startBatchersLocked(lp, auxLp);
         }
 
+        // 1. Dinleyici: 0.0.0.0:51325 -> targetHost:51325 (MIDI/SysEx)
+        startAcceptLoop(mySession, true, lp, cleanHost, tp, bindLatch, bindErrMain);
+        // 2. Dinleyici: 0.0.0.0:51326 -> targetHost:51326 (Qu-24 Native Binary)
+        startAcceptLoop(mySession, false, auxLp, cleanHost, auxTp, bindLatch, bindErrAux);
+
+        try {
+            if (!bindLatch.await(3500, TimeUnit.MILLISECONDS)) {
+                stopEngineInternal(true);
+                return new StartResult(false, "Port " + lp + "/" + auxLp + " bağlanma zaman aşımı", findLocalIpv4(), lp, auxLp, cleanHost, tp, auxTp);
+            }
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            stopEngineInternal(true);
+            return new StartResult(false, "Bağlanma kesintiye uğradı", findLocalIpv4(), lp, auxLp, cleanHost, tp, auxTp);
+        }
+
+        if (bindErrMain[0] != null || bindErrAux[0] != null) {
+            String err = (bindErrMain[0] != null ? bindErrMain[0] : "")
+                    + (bindErrMain[0] != null && bindErrAux[0] != null ? " | " : "")
+                    + (bindErrAux[0] != null ? bindErrAux[0] : "");
+            stopEngineInternal(true);
+            return new StartResult(false, err, findLocalIpv4(), lp, auxLp, cleanHost, tp, auxTp);
+        }
+
+        String localIp = findLocalIpv4();
+        emitState("listening", localIp + ":" + lp + " & " + auxLp + " (0.0.0.0) -> " + cleanHost + ":" + tp + "/" + auxTp, "");
+        return new StartResult(true, "", localIp, lp, auxLp, cleanHost, tp, auxTp);
+    }
+
+    private static void startAcceptLoop(
+            final long mySession,
+            final boolean isMainPort,
+            final int bindPort,
+            final String dstHost,
+            final int dstPort,
+            final CountDownLatch bindLatch,
+            final String[] errSlot
+    ) {
         Thread acceptThread = new Thread(() -> {
             ServerSocket ss = null;
             try {
                 ss = new ServerSocket();
                 ss.setReuseAddress(true);
-                ss.bind(new InetSocketAddress("0.0.0.0", lp), 50);
+                ss.bind(new InetSocketAddress("0.0.0.0", bindPort), 50);
                 synchronized (ENGINE_LOCK) {
                     if (SESSION_SEQ.get() != mySession || !running) {
                         closeQuietly(ss);
-                        bindErr[0] = "Oturum iptal edildi";
+                        errSlot[0] = "Oturum iptal edildi (" + bindPort + ")";
                         bindLatch.countDown();
                         return;
                     }
-                    serverSocket = ss;
+                    if (isMainPort) serverSocketMain = ss;
+                    else serverSocketAux = ss;
                 }
-                String localIp = findLocalIpv4();
-                Log.i(TAG, "QuProxy listening on 0.0.0.0:" + lp + " (local " + localIp + ") -> " + cleanHost + ":" + tp);
+                Log.i(TAG, "QuProxy listening on 0.0.0.0:" + bindPort + " -> " + dstHost + ":" + dstPort);
                 bindLatch.countDown();
-                emitState("listening", localIp + ":" + lp + " (0.0.0.0:" + lp + ") -> " + cleanHost + ":" + tp, "");
 
                 while (running && SESSION_SEQ.get() == mySession && !ss.isClosed()) {
                     Socket client = ss.accept();
@@ -295,44 +361,34 @@ public class QuProxyService extends Service {
                         closeQuietly(client);
                         break;
                     }
-                    handleIncomingClient(mySession, client, cleanHost, tp);
+                    handleIncomingClient(mySession, isMainPort, bindPort, client, dstHost, dstPort);
                 }
             } catch (Exception e) {
-                if (bindLatch.getCount() > 0) {
-                    bindErr[0] = "Port " + lp + " dinlenemedi: " + e.getMessage();
+                if (bindLatch.getCount() > 0 && errSlot[0] == null) {
+                    errSlot[0] = "Port " + bindPort + " dinlenemedi: " + e.getMessage();
                     bindLatch.countDown();
                 }
                 if (running && SESSION_SEQ.get() == mySession) {
-                    Log.e(TAG, "QuProxy ServerSocket error: " + e.getMessage());
-                    emitState("error", "Port " + lp + " dinlenemedi: " + e.getMessage(), "");
+                    Log.e(TAG, "QuProxy ServerSocket(" + bindPort + ") error: " + e.getMessage());
+                    emitState("error", "Port " + bindPort + " dinlenemedi: " + e.getMessage(), "");
                 }
             } finally {
                 closeQuietly(ss);
-                // SADECE kendi oturumumuz hala aktifse temizlik yap (race-condition kesin koruması)
-                if (SESSION_SEQ.get() == mySession) {
+                synchronized (ENGINE_LOCK) {
+                    if (isMainPort && serverSocketMain == ss) serverSocketMain = null;
+                    if (!isMainPort && serverSocketAux == ss) serverSocketAux = null;
+                }
+                // Her iki sunucu soketi de kapandıysa ve oturum hala buysa temizlik yap
+                if (SESSION_SEQ.get() == mySession && serverSocketMain == null && serverSocketAux == null) {
                     stopEngineInternal(true);
                 }
             }
-        }, "NG-QuProxy-Accept-" + mySession);
+        }, "NG-QuProxy-Accept-" + bindPort + "-" + mySession);
         acceptThread.setDaemon(true);
         acceptThread.start();
-
-        try {
-            if (!bindLatch.await(3000, TimeUnit.MILLISECONDS)) {
-                return new StartResult(false, "Port " + lp + " bağlanma zaman aşımı", findLocalIpv4(), lp, cleanHost, tp);
-            }
-        } catch (InterruptedException ie) {
-            Thread.currentThread().interrupt();
-            return new StartResult(false, "Bağlanma kesintiye uğradı", findLocalIpv4(), lp, cleanHost, tp);
-        }
-
-        if (bindErr[0] != null) {
-            return new StartResult(false, bindErr[0], findLocalIpv4(), lp, cleanHost, tp);
-        }
-        return new StartResult(true, "", findLocalIpv4(), lp, cleanHost, tp);
     }
 
-    private static void handleIncomingClient(long mySession, Socket client, String host, int port) {
+    private static void handleIncomingClient(long mySession, boolean isMainPort, int port, Socket client, String host, int dstPort) {
         Thread connectThread = new Thread(() -> {
             String cIp = client.getInetAddress() != null ? client.getInetAddress().getHostAddress() : "iPad";
             Socket upstream = null;
@@ -342,10 +398,10 @@ public class QuProxyService extends Service {
                 client.setReceiveBufferSize(16384);
                 client.setSendBufferSize(16384);
                 lastClientIp = cIp;
-                emitState("client_connected", cIp, cIp);
+                emitState("client_connected", cIp + " (:" + port + ")", cIp);
 
                 upstream = new Socket();
-                upstream.connect(new InetSocketAddress(host, port), 4000);
+                upstream.connect(new InetSocketAddress(host, dstPort), 4000);
                 upstream.setTcpNoDelay(true);
                 upstream.setKeepAlive(true);
                 upstream.setReceiveBufferSize(16384);
@@ -357,21 +413,21 @@ public class QuProxyService extends Service {
                     return;
                 }
 
-                ProxyPair pair = new ProxyPair(client, upstream, cIp);
+                ProxyPair pair = new ProxyPair(client, upstream, cIp, port, isMainPort);
                 ACTIVE_PAIRS.add(pair);
-                emitState("upstream_connected", cIp + " <-> " + host + ":" + port, cIp);
+                emitState("upstream_connected", cIp + " <-> " + host + ":" + dstPort, cIp);
 
-                startRelayThread("NG-QuProxy-C2S-" + cIp, mySession, pair, "c2s", client, upstream);
-                startRelayThread("NG-QuProxy-S2C-" + cIp, mySession, pair, "s2c", upstream, client);
+                startRelayThread("NG-QuProxy-C2S-" + port + "-" + cIp, mySession, pair, "c2s", client, upstream);
+                startRelayThread("NG-QuProxy-S2C-" + port + "-" + cIp, mySession, pair, "s2c", upstream, client);
             } catch (Exception ex) {
-                Log.w(TAG, "QuProxy upstream connect failed (" + host + ":" + port + "): " + ex.getMessage());
+                Log.w(TAG, "QuProxy upstream connect failed (" + host + ":" + dstPort + "): " + ex.getMessage());
                 closeQuietly(client);
                 closeQuietly(upstream);
                 if (running && SESSION_SEQ.get() == mySession) {
-                    emitState("error", "Qu-24 bağlantısı kurulamadı (" + host + ":" + port + "): " + ex.getMessage(), cIp);
+                    emitState("error", "Qu-24 bağlantısı kurulamadı (" + host + ":" + dstPort + "): " + ex.getMessage(), cIp);
                 }
             }
-        }, "NG-QuProxy-Dial");
+        }, "NG-QuProxy-Dial-" + port);
         connectThread.setDaemon(true);
         connectThread.start();
     }
@@ -391,22 +447,27 @@ public class QuProxyService extends Service {
                     out.write(buf, 0, n);
                     out.flush();
 
-                    // 2. UI tap batcher'a kopyasını besle (50ms gruplama + opsiyonel VU/Ping filtresi)
-                    UiTapBatcher batcher = "c2s".equals(dir) ? c2sBatcher : s2cBatcher;
+                    // 2. UI tap batcher'a kopyasını besle (50ms gruplama; 51325'te opsiyonel VU/Ping filtresi)
+                    UiTapBatcher batcher;
+                    if (pair.isMainPort) {
+                        batcher = "c2s".equals(dir) ? c2sMainBatcher : s2cMainBatcher;
+                    } else {
+                        batcher = "c2s".equals(dir) ? c2sAuxBatcher : s2cAuxBatcher;
+                    }
                     if (batcher != null) {
                         batcher.feed(buf, 0, n, pair.clientIp);
                     }
                 }
             } catch (Exception e) {
                 if (running && !pair.isClosed()) {
-                    Log.w(TAG, "QuProxy relay (" + dir + ") ended: " + e.getMessage());
+                    Log.w(TAG, "QuProxy relay (" + dir + ":" + pair.port + ") ended: " + e.getMessage());
                 }
             } finally {
                 // ÇİFT YÖNLÜ SOKET TEMİZLİĞİ: Bir taraf kapandığında/hata verdiğinde diğer taraf da ANINDA kapanır (zombi oturum sıfır)
                 boolean firstClose = pair.closeBoth(dir);
                 ACTIVE_PAIRS.remove(pair);
                 if (firstClose && running && SESSION_SEQ.get() == mySession) {
-                    emitState("client_disconnected", dir + " (" + pair.clientIp + ")", pair.clientIp);
+                    emitState("client_disconnected", dir + " :" + pair.port + " (" + pair.clientIp + ")", pair.clientIp);
                 }
             }
         }, threadName);
@@ -427,17 +488,21 @@ public class QuProxyService extends Service {
 
     private static void stopEngineInternal(boolean emitStopped) {
         List<ProxyPair> toClose;
-        ServerSocket ss;
+        ServerSocket ss1;
+        ServerSocket ss2;
         synchronized (ENGINE_LOCK) {
             running = false;
             SESSION_SEQ.incrementAndGet();
-            ss = serverSocket;
-            serverSocket = null;
+            ss1 = serverSocketMain;
+            ss2 = serverSocketAux;
+            serverSocketMain = null;
+            serverSocketAux = null;
             toClose = new ArrayList<>(ACTIVE_PAIRS);
             ACTIVE_PAIRS.clear();
             stopBatchersLocked();
         }
-        closeQuietly(ss);
+        closeQuietly(ss1);
+        closeQuietly(ss2);
         for (ProxyPair p : toClose) {
             p.closeBoth("stop");
         }
@@ -446,14 +511,18 @@ public class QuProxyService extends Service {
             svc.releaseLocksAndStopForeground();
         }
         if (emitStopped) {
-            emitState("stopped", "closed", "");
+            emitState("stopped", "closed (51325 & 51326)", "");
         }
     }
 
-    private static void startBatchersLocked() {
+    private static void startBatchersLocked(int mainPort, int auxPort) {
         stopBatchersLocked();
-        c2sBatcher = new UiTapBatcher("c2s", filterMeters);
-        s2cBatcher = new UiTapBatcher("s2c", filterMeters);
+        c2sMainBatcher = new UiTapBatcher("c2s", mainPort, filterMeters, true);
+        s2cMainBatcher = new UiTapBatcher("s2c", mainPort, filterMeters, true);
+        // 51326 ikili Native protokol olduğu için MIDI filtresi kapalı, sadece 50ms batching aktif
+        c2sAuxBatcher = new UiTapBatcher("c2s", auxPort, false, false);
+        s2cAuxBatcher = new UiTapBatcher("s2c", auxPort, false, false);
+
         batchScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "NG-QuProxy-Batch50ms");
             t.setDaemon(true);
@@ -461,10 +530,14 @@ public class QuProxyService extends Service {
         });
         batchScheduler.scheduleAtFixedRate(() -> {
             try {
-                UiTapBatcher b1 = c2sBatcher;
-                UiTapBatcher b2 = s2cBatcher;
+                UiTapBatcher b1 = c2sMainBatcher;
+                UiTapBatcher b2 = s2cMainBatcher;
+                UiTapBatcher b3 = c2sAuxBatcher;
+                UiTapBatcher b4 = s2cAuxBatcher;
                 if (b1 != null) b1.flush(false);
                 if (b2 != null) b2.flush(false);
+                if (b3 != null) b3.flush(false);
+                if (b4 != null) b4.flush(false);
             } catch (Exception e) {
                 Log.w(TAG, "Batch flush error: " + e.getMessage());
             }
@@ -477,12 +550,18 @@ public class QuProxyService extends Service {
         if (sch != null) {
             try { sch.shutdownNow(); } catch (Exception ignored) {}
         }
-        UiTapBatcher b1 = c2sBatcher;
-        UiTapBatcher b2 = s2cBatcher;
-        c2sBatcher = null;
-        s2cBatcher = null;
+        UiTapBatcher b1 = c2sMainBatcher;
+        UiTapBatcher b2 = s2cMainBatcher;
+        UiTapBatcher b3 = c2sAuxBatcher;
+        UiTapBatcher b4 = s2cAuxBatcher;
+        c2sMainBatcher = null;
+        s2cMainBatcher = null;
+        c2sAuxBatcher = null;
+        s2cAuxBatcher = null;
         if (b1 != null) b1.flush(true);
         if (b2 != null) b2.flush(true);
+        if (b3 != null) b3.flush(true);
+        if (b4 != null) b4.flush(true);
     }
 
     private static void closeQuietly(Socket s) {
@@ -501,12 +580,16 @@ public class QuProxyService extends Service {
         final Socket client;
         final Socket upstream;
         final String clientIp;
+        final int port;
+        final boolean isMainPort;
         final AtomicBoolean closed = new AtomicBoolean(false);
 
-        ProxyPair(Socket client, Socket upstream, String clientIp) {
+        ProxyPair(Socket client, Socket upstream, String clientIp, int port, boolean isMainPort) {
             this.client = client;
             this.upstream = upstream;
             this.clientIp = clientIp;
+            this.port = port;
+            this.isMainPort = isMainPort;
         }
 
         boolean isClosed() {
@@ -515,7 +598,7 @@ public class QuProxyService extends Service {
 
         boolean closeBoth(String reason) {
             if (!closed.compareAndSet(false, true)) return false;
-            Log.i(TAG, "Closing proxy pair (" + clientIp + ") reason=" + reason);
+            Log.i(TAG, "Closing proxy pair (:" + port + " " + clientIp + ") reason=" + reason);
             closeQuietly(client);
             closeQuietly(upstream);
             return true;
@@ -529,6 +612,8 @@ public class QuProxyService extends Service {
     private static final class UiTapBatcher {
         private static final int MAX_BATCH_BYTES = 16384;
         private final String dir;
+        private final int port;
+        private final boolean supportsMidiFilter;
         private volatile boolean filterEnabled;
         private final Object lock = new Object();
         private final ByteArrayOutputStream outBuf = new ByteArrayOutputStream(4096);
@@ -539,13 +624,15 @@ public class QuProxyService extends Service {
         private volatile String lastIp = "";
         private long lastFilterOnlyEmitMs = 0L;
 
-        UiTapBatcher(String dir, boolean filterEnabled) {
+        UiTapBatcher(String dir, int port, boolean filterEnabled, boolean supportsMidiFilter) {
             this.dir = dir;
-            this.filterEnabled = filterEnabled;
+            this.port = port;
+            this.supportsMidiFilter = supportsMidiFilter;
+            this.filterEnabled = supportsMidiFilter && filterEnabled;
         }
 
         void setFilterEnabled(boolean enabled) {
-            this.filterEnabled = enabled;
+            this.filterEnabled = supportsMidiFilter && enabled;
         }
 
         void feed(byte[] src, int off, int len, String clientIp) {
@@ -644,7 +731,7 @@ public class QuProxyService extends Service {
                 }
             }
             if ((chunk != null && chunk.length > 0) || pings > 0 || meters > 0) {
-                emitData(dir, chunk, pings, meters, ip);
+                emitData(dir, port, chunk, pings, meters, ip);
             }
         }
     }
@@ -669,8 +756,8 @@ public class QuProxyService extends Service {
 
         acquireLocks();
         startForegroundSafe(
-                "Qu-24 TCP Proxy Aktif (51325)",
-                "0.0.0.0:" + listenPort + " → " + (targetHost.isEmpty() ? "Qu-24" : targetHost) + ":" + targetPort
+                "Qu-24 TCP Proxy Aktif (51325 & 51326)",
+                "0.0.0.0:" + listenPort + " & " + auxListenPort + " → " + (targetHost.isEmpty() ? "Qu-24" : targetHost)
         );
         return START_STICKY;
     }
@@ -695,7 +782,7 @@ public class QuProxyService extends Service {
                         "Qu-24 TCP Proxy",
                         NotificationManager.IMPORTANCE_LOW
                 );
-                ch.setDescription("iPad Qu-Pad <-> Qu-24 canlı TCP 51325 köprüsünü arka planda aktif tutar.");
+                ch.setDescription("iPad Qu-Pad <-> Qu-24 canlı TCP 51325 & 51326 köprüsünü arka planda aktif tutar.");
                 ch.setShowBadge(false);
                 NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
                 if (nm != null) nm.createNotificationChannel(ch);
@@ -736,7 +823,7 @@ public class QuProxyService extends Service {
             }
             startForeground(NOTIF_ID, notif);
         } catch (Throwable t) {
-            // POST_NOTIFICATIONS reddi veya OEM kısıtlamasında bile soket çalışmaya devam eder
+            // POST_NOTIFICATIONS reddi veya OEM kısıtlamasında bile soketler çalışmaya devam eder
             Log.w(TAG, "startForegroundSafe warning (proxy keeps running): " + t.getMessage());
         }
     }

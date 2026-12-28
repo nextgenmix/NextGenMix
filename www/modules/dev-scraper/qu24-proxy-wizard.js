@@ -620,7 +620,7 @@
     triggerRender();
   }
 
-  function handleIncomingNativeChunk(dir, b64, fPings, fMeters) {
+  function handleIncomingNativeChunk(dir, b64, fPings, fMeters, port) {
     let statsChanged = false;
     if (typeof fPings === 'number' && fPings > 0) {
       wiz.filteredPings += fPings;
@@ -631,12 +631,22 @@
       statsChanged = true;
     }
     if (b64) {
-      ensureParsers();
       try {
         const u8 = base64ToUint8(b64);
         if (u8.length > 0) {
-          if (dir === 'c2s') parserC2S.feed(u8);
-          else parserS2C.feed(u8);
+          if (port === 51326) {
+            // 51326 Qu Native Binary akışı — 51325 MIDI ayrıştırıcısını bozmadan doğrudan kaydet
+            handleParsedPacket(dir, {
+              type: 'QU_51326',
+              bytes: Array.from(u8),
+              len: u8.length,
+              summary: `Qu Native 51326 (${u8.length}B)`
+            });
+          } else {
+            ensureParsers();
+            if (dir === 'c2s') parserC2S.feed(u8);
+            else parserS2C.feed(u8);
+          }
         }
       } catch (e) {
         console.warn('[Qu24ProxyWizard] decode error:', e);
@@ -658,7 +668,7 @@
       });
       plugin.addListener('proxyData', ev => {
         if (!ev) return;
-        handleIncomingNativeChunk(ev.dir, ev.base64, ev.filteredPings || 0, ev.filteredMeters || 0);
+        handleIncomingNativeChunk(ev.dir, ev.base64, ev.filteredPings || 0, ev.filteredMeters || 0, ev.port || 51325);
       });
     } catch (e) {
       capListenersAttached = false;
@@ -693,8 +703,8 @@
     applyProxyState(st, info, null);
   };
 
-  window.onNativeTcpProxyData = function (dir, b64, fPings, fMeters) {
-    handleIncomingNativeChunk(dir, b64, fPings || 0, fMeters || 0);
+  window.onNativeTcpProxyData = function (dir, b64, fPings, fMeters, port) {
+    handleIncomingNativeChunk(dir, b64, fPings || 0, fMeters || 0, port || 51325);
   };
 
   /**
@@ -1139,7 +1149,7 @@
     const statusBadgeText = wiz.upstreamConnected
       ? `● BAĞLI (${escHtml(wiz.clientIp)})`
       : (wiz.proxyRunning
-        ? (wiz.proxyBackend === 'demo' ? '● DEMO MODU (51325)' : `● NATIVE DİNLENİYOR (0.0.0.0:${wiz.listenPort})`)
+        ? (wiz.proxyBackend === 'demo' ? '● DEMO MODU (51325)' : `● NATIVE DİNLENİYOR (51325 & 51326)`)
         : (wiz.proxyStarting ? '… PORT AÇILIYOR' : '○ KAPALI'));
 
     const recentRows = wiz.timeline.slice(-18).reverse().map(item => `

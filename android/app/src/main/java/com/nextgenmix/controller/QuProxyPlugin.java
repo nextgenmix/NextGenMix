@@ -33,13 +33,15 @@ public class QuProxyPlugin extends Plugin {
                 ret.put("running", QuProxyService.isRunning());
                 ret.put("localIp", QuProxyService.findLocalIpv4());
                 ret.put("listenPort", QuProxyService.getListenPort());
+                ret.put("auxListenPort", QuProxyService.getAuxListenPort());
                 notifyListeners("proxyState", ret);
             }
 
             @Override
-            public void onData(String dir, String base64, String hexPreview, int len, String clientIp, int filteredPings, int filteredMeters) {
+            public void onData(String dir, int port, String base64, String hexPreview, int len, String clientIp, int filteredPings, int filteredMeters) {
                 JSObject ret = new JSObject();
                 ret.put("dir", dir);
+                ret.put("port", port);
                 ret.put("base64", base64);
                 ret.put("hex", hexPreview);
                 ret.put("len", len);
@@ -93,8 +95,10 @@ public class QuProxyPlugin extends Plugin {
             ret.put("localIp", res.localIp);
             ret.put("bindAddress", "0.0.0.0");
             ret.put("listenPort", res.listenPort);
+            ret.put("auxListenPort", res.auxListenPort);
             ret.put("targetHost", res.targetHost);
             ret.put("targetPort", res.targetPort);
+            ret.put("auxTargetPort", res.auxTargetPort);
             ret.put("filterMeters", filterMeters);
             if (res.ok) {
                 call.resolve(ret);
