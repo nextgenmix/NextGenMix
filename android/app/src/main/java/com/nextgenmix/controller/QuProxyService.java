@@ -55,6 +55,7 @@ public class QuProxyService extends Service {
 
     public static final int DEFAULT_MIDI_PORT = 51325;
     public static final int DEFAULT_NATIVE_PORT = 51326;
+    private static final int SOCKET_BUFFER_SIZE = 32768;
 
     public static final String ACTION_START = "com.nextgenmix.controller.QU_PROXY_START";
     public static final String ACTION_STOP = "com.nextgenmix.controller.QU_PROXY_STOP";
@@ -114,8 +115,6 @@ public class QuProxyService extends Service {
     private static volatile ScheduledExecutorService batchScheduler;
     private static volatile UiTapBatcher c2sMainBatcher;
     private static volatile UiTapBatcher s2cMainBatcher;
-    private static volatile UiTapBatcher c2sAuxBatcher;
-    private static volatile UiTapBatcher s2cAuxBatcher;
 
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
@@ -295,7 +294,7 @@ public class QuProxyService extends Service {
             filterMeters = filterVu;
             lastClientIp = "";
             running = true;
-            startBatchersLocked(lp, auxLp);
+            startBatchersLocked(lp);
         }
 
         // 1. Dinleyici: 0.0.0.0:51325 -> targetHost:51325 (MIDI/SysEx)
@@ -393,19 +392,21 @@ public class QuProxyService extends Service {
             String cIp = client.getInetAddress() != null ? client.getInetAddress().getHostAddress() : "iPad";
             Socket upstream = null;
             try {
+                client.setSoTimeout(0);
                 client.setTcpNoDelay(true);
                 client.setKeepAlive(true);
-                client.setReceiveBufferSize(16384);
-                client.setSendBufferSize(16384);
+                client.setReceiveBufferSize(SOCKET_BUFFER_SIZE);
+                client.setSendBufferSize(SOCKET_BUFFER_SIZE);
                 lastClientIp = cIp;
                 emitState("client_connected", cIp + " (:" + port + ")", cIp);
 
                 upstream = new Socket();
                 upstream.connect(new InetSocketAddress(host, dstPort), 4000);
+                upstream.setSoTimeout(0);
                 upstream.setTcpNoDelay(true);
                 upstream.setKeepAlive(true);
-                upstream.setReceiveBufferSize(16384);
-                upstream.setSendBufferSize(16384);
+                upstream.setReceiveBufferSize(SOCKET_BUFFER_SIZE);
+                upstream.setSendBufferSize(SOCKET_BUFFER_SIZE);
 
                 if (!running || SESSION_SEQ.get() != mySession) {
                     closeQuietly(client);
@@ -434,7 +435,7 @@ public class QuProxyService extends Service {
 
     private static void startRelayThread(String threadName, long mySession, ProxyPair pair, String dir, Socket src, Socket dst) {
         Thread t = new Thread(() -> {
-            byte[] buf = new byte[8192];
+            byte[] buf = new byte[SOCKET_BUFFER_SIZE];
             try {
                 InputStream in = src.getInputStream();
                 OutputStream out = dst.getOutputStream();
@@ -447,15 +448,13 @@ public class QuProxyService extends Service {
                     out.write(buf, 0, n);
                     out.flush();
 
-                    // 2. UI tap batcher'a kopyasını besle (50ms gruplama; 51325'te opsiyonel VU/Ping filtresi)
-                    UiTapBatcher batcher;
+                    // 2. YALNIZCA 51325 (ana kontrol portu) paketlerini UI tap batcher'a besle;
+                    //    51326 (Qu Native Binary) saf sıfır-kopya köprü olarak kalır (WebView UI'a kopyalanmaz).
                     if (pair.isMainPort) {
-                        batcher = "c2s".equals(dir) ? c2sMainBatcher : s2cMainBatcher;
-                    } else {
-                        batcher = "c2s".equals(dir) ? c2sAuxBatcher : s2cAuxBatcher;
-                    }
-                    if (batcher != null) {
-                        batcher.feed(buf, 0, n, pair.clientIp);
+                        UiTapBatcher batcher = "c2s".equals(dir) ? c2sMainBatcher : s2cMainBatcher;
+                        if (batcher != null) {
+                            batcher.feed(buf, 0, n, pair.clientIp);
+                        }
                     }
                 }
             } catch (Exception e) {
@@ -515,13 +514,10 @@ public class QuProxyService extends Service {
         }
     }
 
-    private static void startBatchersLocked(int mainPort, int auxPort) {
+    private static void startBatchersLocked(int mainPort) {
         stopBatchersLocked();
         c2sMainBatcher = new UiTapBatcher("c2s", mainPort, filterMeters, true);
         s2cMainBatcher = new UiTapBatcher("s2c", mainPort, filterMeters, true);
-        // 51326 ikili Native protokol olduğu için MIDI filtresi kapalı, sadece 50ms batching aktif
-        c2sAuxBatcher = new UiTapBatcher("c2s", auxPort, false, false);
-        s2cAuxBatcher = new UiTapBatcher("s2c", auxPort, false, false);
 
         batchScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "NG-QuProxy-Batch50ms");
@@ -532,12 +528,8 @@ public class QuProxyService extends Service {
             try {
                 UiTapBatcher b1 = c2sMainBatcher;
                 UiTapBatcher b2 = s2cMainBatcher;
-                UiTapBatcher b3 = c2sAuxBatcher;
-                UiTapBatcher b4 = s2cAuxBatcher;
                 if (b1 != null) b1.flush(false);
                 if (b2 != null) b2.flush(false);
-                if (b3 != null) b3.flush(false);
-                if (b4 != null) b4.flush(false);
             } catch (Exception e) {
                 Log.w(TAG, "Batch flush error: " + e.getMessage());
             }
@@ -552,16 +544,10 @@ public class QuProxyService extends Service {
         }
         UiTapBatcher b1 = c2sMainBatcher;
         UiTapBatcher b2 = s2cMainBatcher;
-        UiTapBatcher b3 = c2sAuxBatcher;
-        UiTapBatcher b4 = s2cAuxBatcher;
         c2sMainBatcher = null;
         s2cMainBatcher = null;
-        c2sAuxBatcher = null;
-        s2cAuxBatcher = null;
         if (b1 != null) b1.flush(true);
         if (b2 != null) b2.flush(true);
-        if (b3 != null) b3.flush(true);
-        if (b4 != null) b4.flush(true);
     }
 
     private static void closeQuietly(Socket s) {
