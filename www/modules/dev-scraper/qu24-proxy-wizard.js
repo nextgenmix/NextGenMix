@@ -60,6 +60,24 @@
     return '192.168.1.70';
   }
 
+  function getCapQuProxy() {
+    try {
+      const cap = window.Capacitor;
+      if (cap && cap.Plugins && cap.Plugins.QuProxy && typeof cap.Plugins.QuProxy.startProxy === 'function') {
+        return cap.Plugins.QuProxy;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function isAndroidNativeEnv() {
+    try {
+      const cap = window.Capacitor;
+      if (cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform()) return true;
+    } catch (_) {}
+    return !!(window.NativeUdp || window.NativeTcp);
+  }
+
   function getLocalDeviceIp() {
     try {
       if (window.NativeTcpProxy && typeof window.NativeTcpProxy.getLocalIp === 'function') {
@@ -71,7 +89,7 @@
   }
 
   function hasNativeProxy() {
-    return !!(window.NativeTcpProxy && typeof window.NativeTcpProxy.startProxy === 'function');
+    return !!(getCapQuProxy() || (window.NativeTcpProxy && typeof window.NativeTcpProxy.startProxy === 'function'));
   }
 
   /* ---------------- MIDI / SysEx / NRPN Stream Parser ---------------- */
@@ -289,7 +307,10 @@
     localIp: getLocalDeviceIp(),
     listenPort: 51325,
     targetPort: 51325,
+    filterMeters: true,
+    proxyStarting: false,
     proxyRunning: false,
+    proxyBackend: 'none', // 'capacitor' | 'legacy' | 'demo' | 'none'
     clientConnected: false,
     upstreamConnected: false,
     clientIp: '',
@@ -553,83 +574,279 @@
     }
   }
 
-  /* ---------------- Android Native Callbacks ---------------- */
-  window.onNativeTcpProxyState = function (st, info) {
+  /* ---------------- Android Native Callbacks (Capacitor QuProxy + Legacy) ---------------- */
+  let capListenersAttached = false;
+  let statusSyncedOnce = false;
+
+  function applyProxyState(st, info, extra) {
     wiz.errorMsg = '';
+    if (extra && extra.localIp && extra.localIp !== '0.0.0.0') {
+      wiz.localIp = extra.localIp;
+    }
     if (st === 'listening') {
+      wiz.proxyStarting = false;
       wiz.proxyRunning = true;
       wiz.clientConnected = false;
       wiz.upstreamConnected = false;
-      wiz.localIp = getLocalDeviceIp();
-      wiz.statusMsg = `Dinleniyor: ${info}`;
+      if (!extra || !extra.localIp) wiz.localIp = getLocalDeviceIp();
+      wiz.statusMsg = `Native TCP 0.0.0.0:${wiz.listenPort} dinleniyor: ${info}`;
     } else if (st === 'client_connected') {
       wiz.clientConnected = true;
-      wiz.clientIp = info || 'iPad';
+      wiz.clientIp = (extra && extra.clientIp) || info || 'iPad';
       wiz.statusMsg = `iPad bağlandı (${wiz.clientIp}), Qu-24 köprüsü kuruluyor...`;
     } else if (st === 'upstream_connected') {
       wiz.clientConnected = true;
       wiz.upstreamConnected = true;
+      if (extra && extra.clientIp) wiz.clientIp = extra.clientIp;
       wiz.statusMsg = `Köprü aktif: ${info} · İlk State Dump bekleniyor...`;
     } else if (st === 'client_disconnected') {
-      wiz.clientConnected = false;
-      wiz.upstreamConnected = false;
-      wiz.statusMsg = 'iPad bağlantısı kapandı. Yeniden bağlanma bekleniyor...';
+      const rem = extra && typeof extra.activeClients === 'number' ? extra.activeClients : 0;
+      if (rem <= 0) {
+        wiz.clientConnected = false;
+        wiz.upstreamConnected = false;
+        wiz.statusMsg = 'iPad/Qu-24 bağlantısı temizçe kapandı. Yeni bağlantı bekleniyor...';
+      }
     } else if (st === 'stopped') {
+      wiz.proxyStarting = false;
       wiz.proxyRunning = false;
       wiz.clientConnected = false;
       wiz.upstreamConnected = false;
-      wiz.statusMsg = 'Proxy durduruldu.';
+      wiz.statusMsg = 'Proxy durduruldu ve 51325 portu serbest bırakıldı.';
     } else if (st === 'error') {
+      wiz.proxyStarting = false;
       wiz.errorMsg = info || 'Bilinmeyen proxy hatası';
       wiz.statusMsg = `Hata: ${wiz.errorMsg}`;
     }
     triggerRender();
+  }
+
+  function handleIncomingNativeChunk(dir, b64, fPings, fMeters) {
+    let statsChanged = false;
+    if (typeof fPings === 'number' && fPings > 0) {
+      wiz.filteredPings += fPings;
+      statsChanged = true;
+    }
+    if (typeof fMeters === 'number' && fMeters > 0) {
+      wiz.filteredMeters += fMeters;
+      statsChanged = true;
+    }
+    if (b64) {
+      ensureParsers();
+      try {
+        const u8 = base64ToUint8(b64);
+        if (u8.length > 0) {
+          if (dir === 'c2s') parserC2S.feed(u8);
+          else parserS2C.feed(u8);
+        }
+      } catch (e) {
+        console.warn('[Qu24ProxyWizard] decode error:', e);
+      }
+    } else if (statsChanged) {
+      triggerRender();
+    }
+  }
+
+  function ensureCapListeners() {
+    if (capListenersAttached) return;
+    const plugin = getCapQuProxy();
+    if (!plugin || typeof plugin.addListener !== 'function') return;
+    capListenersAttached = true;
+    try {
+      plugin.addListener('proxyState', ev => {
+        if (!ev) return;
+        applyProxyState(ev.state, ev.info, ev);
+      });
+      plugin.addListener('proxyData', ev => {
+        if (!ev) return;
+        handleIncomingNativeChunk(ev.dir, ev.base64, ev.filteredPings || 0, ev.filteredMeters || 0);
+      });
+    } catch (e) {
+      capListenersAttached = false;
+      console.warn('[Qu24ProxyWizard] Capacitor listener error:', e);
+    }
+  }
+
+  function syncNativeStatusOnce() {
+    if (statusSyncedOnce) return;
+    statusSyncedOnce = true;
+    const plugin = getCapQuProxy();
+    if (!plugin || typeof plugin.getStatus !== 'function') return;
+    ensureCapListeners();
+    plugin.getStatus().then(st => {
+      if (!st) return;
+      if (st.localIp && st.localIp !== '0.0.0.0') wiz.localIp = st.localIp;
+      if (typeof st.filterMeters === 'boolean') wiz.filterMeters = st.filterMeters;
+      if (st.running) {
+        wiz.proxyBackend = 'capacitor';
+        wiz.proxyRunning = true;
+        wiz.clientConnected = (st.activeClients || 0) > 0;
+        wiz.upstreamConnected = (st.activeClients || 0) > 0;
+        if (st.clientIp) wiz.clientIp = st.clientIp;
+        if (st.targetHost) wiz.qu24Ip = st.targetHost;
+        wiz.statusMsg = `Native TCP 0.0.0.0:${st.listenPort || 51325} aktif → ${wiz.qu24Ip}:${st.targetPort || 51325}`;
+      }
+      triggerRender();
+    }).catch(() => {});
+  }
+
+  window.onNativeTcpProxyState = function (st, info) {
+    applyProxyState(st, info, null);
   };
 
-  window.onNativeTcpProxyData = function (dir, b64) {
-    ensureParsers();
-    try {
-      const u8 = base64ToUint8(b64);
-      if (dir === 'c2s') parserC2S.feed(u8);
-      else parserS2C.feed(u8);
-    } catch (e) {
-      console.warn('[Qu24ProxyWizard] decode error:', e);
-    }
+  window.onNativeTcpProxyData = function (dir, b64, fPings, fMeters) {
+    handleIncomingNativeChunk(dir, b64, fPings || 0, fMeters || 0);
   };
+
+  /**
+   * Otomatik Bağlantı Devri:
+   * NG Mix ana mikser istemcisi o sırada doğrudan Qu-24'e bağlıysa bağlantıyı otomatik keser.
+   */
+  function disconnectDirectQu24IfNeeded() {
+    let disconnectedDirect = false;
+    try {
+      const br = NG.MixerBridge;
+      const isDirectQu = br && (br.driverId === 'qu24' || (NG.S && NG.S.mixer === 'qu24'))
+        && (br.connected || br.mode === 'qu24' || br.mode === 'live' || (br._tcp && (br._tcp.isConnected() || br._tcp.isAuxConnected())));
+      if (isDirectQu && typeof br.disconnect === 'function') {
+        br.disconnect('Qu-24 TCP Proxy devri (tek oturum)');
+        disconnectedDirect = true;
+      }
+    } catch (_) {}
+    try {
+      if (window.NativeTcp) {
+        if (typeof window.NativeTcp.isConnected === 'function' && window.NativeTcp.isConnected()) {
+          window.NativeTcp.disconnect();
+          disconnectedDirect = true;
+        }
+        if (typeof window.NativeTcp.isAuxConnected === 'function' && window.NativeTcp.isAuxConnected()) {
+          window.NativeTcp.disconnectAux();
+          disconnectedDirect = true;
+        }
+      }
+    } catch (_) {}
+    if (disconnectedDirect) {
+      NG.showToast && NG.showToast('🔌 Doğrudan Qu-24 oturumu kapatıldı, bağlantı Proxy’ye devrediliyor...');
+    }
+    return disconnectedDirect;
+  }
 
   /* ---------------- Sihirbaz Kontrol İşlemleri ---------------- */
-  function startProxy() {
+  async function startProxy() {
+    if (wiz.proxyStarting) return;
     wiz.errorMsg = '';
-    wiz.localIp = getLocalDeviceIp();
+    wiz.qu24Ip = (wiz.qu24Ip || '').trim();
+    if (!wiz.qu24Ip) {
+      wiz.errorMsg = 'Gerçek Qu-24 IP adresi boş olamaz.';
+      triggerRender();
+      return;
+    }
+
     ensureParsers();
     parserC2S.reset();
     parserS2C.reset();
 
-    if (hasNativeProxy()) {
+    // 1) Doğrudan Qu-24 bağlantısı varsa otomatik kes (temiz tek oturum)
+    disconnectDirectQu24IfNeeded();
+
+    const capPlugin = getCapQuProxy();
+    if (capPlugin) {
+      ensureCapListeners();
+      wiz.proxyStarting = true;
+      wiz.proxyBackend = 'capacitor';
+      wiz.statusMsg = `Native TCP 0.0.0.0:${wiz.listenPort} açılıyor...`;
+      triggerRender();
+      try {
+        const res = await capPlugin.startProxy({
+          targetHost: wiz.qu24Ip,
+          listenPort: wiz.listenPort,
+          targetPort: wiz.targetPort,
+          filterMeters: wiz.filterMeters
+        });
+        wiz.proxyStarting = false;
+        if (res && res.ok) {
+          if (res.localIp && res.localIp !== '0.0.0.0') wiz.localIp = res.localIp;
+          wiz.proxyRunning = true;
+          wiz.statusMsg = `Native TCP 0.0.0.0:${res.listenPort || wiz.listenPort} (${wiz.localIp}) → ${wiz.qu24Ip}:${res.targetPort || wiz.targetPort}`;
+        } else {
+          wiz.proxyRunning = false;
+          wiz.errorMsg = (res && res.error) || 'Port 51325 açılamadı';
+          wiz.statusMsg = `Hata: ${wiz.errorMsg}`;
+        }
+      } catch (err) {
+        wiz.proxyStarting = false;
+        wiz.proxyRunning = false;
+        wiz.errorMsg = (err && (err.message || err.errorMessage)) || String(err || 'Proxy başlatılamadı');
+        wiz.statusMsg = `Hata: ${wiz.errorMsg}`;
+      }
+      triggerRender();
+      return;
+    }
+
+    if (window.NativeTcpProxy && typeof window.NativeTcpProxy.startProxy === 'function') {
+      wiz.proxyBackend = 'legacy';
+      wiz.localIp = getLocalDeviceIp();
+      if (typeof window.NativeTcpProxy.setFilterMeters === 'function') {
+        try { window.NativeTcpProxy.setFilterMeters(wiz.filterMeters); } catch (_) {}
+      }
       const res = String(window.NativeTcpProxy.startProxy(wiz.qu24Ip, wiz.listenPort, wiz.targetPort) || '');
       if (res.startsWith('ERR:')) {
+        wiz.proxyRunning = false;
         wiz.errorMsg = res.slice(4);
+        wiz.statusMsg = `Hata: ${wiz.errorMsg}`;
+      } else {
+        wiz.proxyRunning = true;
+        wiz.statusMsg = `Native TCP 0.0.0.0:${wiz.listenPort} (${wiz.localIp}) → ${wiz.qu24Ip}:${wiz.targetPort}`;
       }
-    } else {
-      // Masaüstü tarayıcı DEMO modu
-      wiz.proxyRunning = true;
-      wiz.statusMsg = `DEMO Modu Aktif (${wiz.localIp}:${wiz.listenPort} → ${wiz.qu24Ip}:${wiz.targetPort}). Aşağıdaki simülasyon butonlarıyla test edebilirsiniz.`;
+      triggerRender();
+      return;
     }
+
+    if (isAndroidNativeEnv()) {
+      wiz.proxyRunning = false;
+      wiz.proxyBackend = 'none';
+      wiz.errorMsg = 'Android native QuProxy eklentisi bulunamadı. Lütfen güncel APK derleyip yükleyin.';
+      wiz.statusMsg = `Hata: ${wiz.errorMsg}`;
+      triggerRender();
+      return;
+    }
+
+    // Masaüstü tarayıcı DEMO modu
+    wiz.proxyBackend = 'demo';
+    wiz.proxyRunning = true;
+    wiz.statusMsg = `DEMO Modu Aktif (${wiz.localIp}:${wiz.listenPort} → ${wiz.qu24Ip}:${wiz.targetPort}). Aşağıdaki simülasyon butonlarıyla test edebilirsiniz.`;
     triggerRender();
   }
 
-  function stopProxy() {
+  async function stopProxy() {
     if (wiz.potSettleTimer) {
       clearTimeout(wiz.potSettleTimer);
       wiz.potSettleTimer = null;
     }
-    if (hasNativeProxy()) {
+    const capPlugin = getCapQuProxy();
+    if (capPlugin && typeof capPlugin.stopProxy === 'function') {
+      try { await capPlugin.stopProxy(); } catch (_) {}
+    } else if (window.NativeTcpProxy && typeof window.NativeTcpProxy.stopProxy === 'function') {
       try { window.NativeTcpProxy.stopProxy(); } catch (_) {}
     }
+    wiz.proxyStarting = false;
     wiz.proxyRunning = false;
     wiz.clientConnected = false;
     wiz.upstreamConnected = false;
-    wiz.statusMsg = 'Proxy durduruldu.';
+    wiz.statusMsg = 'Proxy durduruldu ve 51325 portu serbest bırakıldı.';
+    triggerRender();
+  }
+
+  function toggleFilterMeters() {
+    wiz.filterMeters = !wiz.filterMeters;
+    const capPlugin = getCapQuProxy();
+    if (capPlugin && typeof capPlugin.setFilterMeters === 'function') {
+      capPlugin.setFilterMeters({ enabled: wiz.filterMeters }).catch(() => {});
+    } else if (window.NativeTcpProxy && typeof window.NativeTcpProxy.setFilterMeters === 'function') {
+      try { window.NativeTcpProxy.setFilterMeters(wiz.filterMeters); } catch (_) {}
+    }
+    NG.showToast && NG.showToast(wiz.filterMeters
+      ? '🛡 Native VU Metre & Ping filtresi AÇIK (50ms batch)'
+      : '⚠ Ham akış açık (VU Metre & Ping dahil · 50ms batch)');
     triggerRender();
   }
 
@@ -916,8 +1133,14 @@
   function render(hostEl, onRequestRender) {
     if (!hostEl) return;
     wiz.renderCb = onRequestRender || (() => render(hostEl, onRequestRender));
+    syncNativeStatusOnce();
     const banner = getInstructionBannerMeta();
     const isNative = hasNativeProxy();
+    const statusBadgeText = wiz.upstreamConnected
+      ? `● BAĞLI (${escHtml(wiz.clientIp)})`
+      : (wiz.proxyRunning
+        ? (wiz.proxyBackend === 'demo' ? '● DEMO MODU (51325)' : `● NATIVE DİNLENİYOR (0.0.0.0:${wiz.listenPort})`)
+        : (wiz.proxyStarting ? '… PORT AÇILIYOR' : '○ KAPALI'));
 
     const recentRows = wiz.timeline.slice(-18).reverse().map(item => `
       <tr>
@@ -946,13 +1169,13 @@
         <div class="dt-card-h">
           <b>🔌 PORT 51325 ÇİFT YÖNLÜ TCP PROXY KÖPRÜSÜ</b>
           <span class="dt-badge ${wiz.upstreamConnected ? 'ok' : (wiz.proxyRunning ? 'warn' : '')}">
-            ${wiz.upstreamConnected ? `● BAĞLI (${escHtml(wiz.clientIp)})` : (wiz.proxyRunning ? '● DİNLENİYOR (51325)' : '○ KAPALI')}
+            ${statusBadgeText}
           </span>
         </div>
         <div class="dt-wiz-ctrl-row">
           <label class="dt-wiz-field">
             <span>GERÇEK QU-24 IP ADRESİ</span>
-            <input type="text" id="dtWizQuIp" class="dt-wiz-in" value="${escHtml(wiz.qu24Ip)}" placeholder="192.168.1.70" ${wiz.proxyRunning ? 'disabled' : ''}>
+            <input type="text" id="dtWizQuIp" class="dt-wiz-in" value="${escHtml(wiz.qu24Ip)}" placeholder="192.168.1.70" ${wiz.proxyRunning || wiz.proxyStarting ? 'disabled' : ''}>
           </label>
           <label class="dt-wiz-field sm">
             <span>YEREL PROXY IP</span>
@@ -961,7 +1184,8 @@
           <div class="dt-wiz-btn-group">
             ${wiz.proxyRunning
               ? `<button type="button" class="dt-btn dt-cta rd" id="dtWizStopBtn">⏹ PROXY DURDUR</button>`
-              : `<button type="button" class="dt-btn dt-cta gr" id="dtWizStartBtn">▶ PROXY BAŞLAT (51325)</button>`}
+              : `<button type="button" class="dt-btn dt-cta gr" id="dtWizStartBtn" ${wiz.proxyStarting ? 'disabled' : ''}>${wiz.proxyStarting ? '… AÇILIYOR' : '▶ PROXY BAŞLAT (51325)'}</button>`}
+            <button type="button" class="dt-btn dt-cta ${wiz.filterMeters ? 'cy' : 'am'}" id="dtWizFilterBtn" title="Qu-24 VU Metre & Ping paketlerini native tarafta filtrele (50ms batch)">${wiz.filterMeters ? '🛡 VU FİLTRE: AÇIK' : '⚠ VU FİLTRE: KAPALI'}</button>
             <button type="button" class="dt-btn dt-cta" id="dtWizResetBtn">↺ SIFIRLA</button>
           </div>
         </div>
@@ -1052,6 +1276,8 @@
     if (startBtn) startBtn.onclick = startProxy;
     const stopBtn = document.getElementById('dtWizStopBtn');
     if (stopBtn) stopBtn.onclick = stopProxy;
+    const filterBtn = document.getElementById('dtWizFilterBtn');
+    if (filterBtn) filterBtn.onclick = toggleFilterMeters;
     const resetBtn = document.getElementById('dtWizResetBtn');
     if (resetBtn) resetBtn.onclick = resetWizardSession;
 
