@@ -431,8 +431,15 @@ function selectFxType(slotIdx, typeId, opts = {}) {
   const fx = S.fxRack[slotIdx];
   if (!fx) return;
   const cat = findCatalogById(typeId);
-  if (S.mixer === 'qu24') fx.quTypeId = cat.id;
-  else fx.xrTypeId = cat.id;
+  if (S.mixer === 'qu24') {
+    fx.quTypeId = cat.id;
+    if (typeof cat.quEngine === 'number') fx.quEngine = cat.quEngine;
+    if (typeof cat.quSub === 'number') fx.quSub = cat.quSub;
+    fx.quHwName = cat.preset || cat.name;
+    delete fx.quParams;
+  } else {
+    fx.xrTypeId = cat.id;
+  }
   fx.name = cat.name;
   fx.sub = cat.sub;
   fx.kind = cat.kind;
@@ -453,10 +460,29 @@ function selectFxType(slotIdx, typeId, opts = {}) {
     }
   }
   delete fx.ext;
+  delete fx.switches;
   ensureFxState(fx);
   if (NG.MixerBridge && !opts.silentRender) {
     NG.MixerBridge.setFxType(slotIdx, cat.id);
     NG.MixerBridge.setFxInsertMode(slotIdx, fx.mode === 'INSERT');
+    if (S.mixer === 'qu24' && Array.isArray(fx.ext) && fx.ext.length) {
+      const snapItems = fx.ext
+        .filter(it => typeof it.quParamId === 'number' && it.max > it.min)
+        .map(it => ({
+          parArg: 100 + it.quParamId,
+          norm: clamp((it.val - it.min) / (it.max - it.min), 0, 1)
+        }));
+      setTimeout(() => {
+        if (!NG.MixerBridge || S.mixer !== 'qu24') return;
+        snapItems.forEach((p, idxP) => {
+          setTimeout(() => {
+            if (NG.MixerBridge && S.mixer === 'qu24') {
+              NG.MixerBridge.setFxParam(slotIdx, p.parArg, p.norm);
+            }
+          }, idxP * 16);
+        });
+      }, 180);
+    }
   }
   pickerOpen = false;
   if (!opts.silentRender) {
@@ -698,14 +724,14 @@ NG.renderFx = function() {
           }).join('')}
         </div>
 
-        <div class="fx-fp-switches">
+        ${fx.switches.length ? `<div class="fx-fp-switches">
           ${fx.switches.map((sw, k) => `
             <button type="button" class="fx-fp-sw ${sw.on ? 'on' : ''}" data-fpsw="${k}">
               <i></i>
               <div><small>${sw.on ? 'ACTIVE' : 'OFF'}</small><span>${sw.lbl}</span></div>
             </button>
           `).join('')}
-        </div>
+        </div>` : ''}
       </section>`;
   } else if (isGeq) {
     /* ===== 2) 31-BANT DOKUNMATİK GEQ / DUAL GEQ / TruEQ ===== */
@@ -1351,13 +1377,16 @@ function wireFxEvents(root, idx) {
 
   $$('[data-fpsw]', root).forEach(btn => btn.onclick = () => {
     const k = +btn.dataset.fpsw;
-    fx.switches[k].on = !fx.switches[k].on;
+    const sw = fx.switches[k];
+    if (!sw) return;
+    sw.on = !sw.on;
     if (fx.kind === 'geq') {
-      if (fx.switches[k].key === 'rta') fx.geqRta = fx.switches[k].on;
-      if (fx.switches[k].key === 'link') fx.geqLink = fx.switches[k].on;
-      if (fx.switches[k].key === 'bypass') fx.active = fx.switches[k].on;
+      if (sw.key === 'rta') fx.geqRta = sw.on;
+      if (sw.key === 'link') fx.geqLink = sw.on;
+      if (sw.key === 'bypass') fx.active = sw.on;
     }
-    if (NG.MixerBridge) NG.MixerBridge.setFxParam(idx, 13 + k, fx.switches[k].on ? 1 : 0);
+    const parArg = typeof sw.quParamId === 'number' ? (100 + sw.quParamId) : (13 + k);
+    if (NG.MixerBridge) NG.MixerBridge.setFxParam(idx, parArg, sw.on ? 1 : 0);
     NG.renderFx();
   });
 

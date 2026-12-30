@@ -236,11 +236,12 @@ function getQuFxEngineKey(fxSlot) {
   if (!fxSlot) return 'smr';
   const eng = fxSlot.quEngine;
   const sub = fxSlot.quSub;
-  if (eng === 1 || sub === 10) return 'delay';
+  // Gerçek Qu-24 v1.95: eng=1, sub=2/3 (Hall Strings / Hall Wide) SMR Reverb'dir; Tap Delay yalnızca sub=10'dur.
+  if (sub === 10) return 'delay';
   if (sub === 14 || /gate/i.test(fxSlot.quHwName || fxSlot.name || '')) return 'gated';
   if (sub === 9 || /adt/i.test(fxSlot.quHwName || fxSlot.name || '')) return 'adt';
   if (sub === 7 || sub === 8 || sub === 11 || sub === 12 || sub === 16 || /phaser|flang|chorus|symph/i.test(fxSlot.quHwName || fxSlot.name || '')) return 'mod';
-  if (eng === 2 && (sub === 1 || sub === 2 || sub === 3 || sub === 4)) return 'smr';
+  if (sub === 1 || sub === 2 || sub === 3 || sub === 4) return 'smr';
   if (fxSlot.kind === 'delay') return 'delay';
   if (fxSlot.kind === 'mod') return 'mod';
   return 'smr';
@@ -273,7 +274,7 @@ function syncQuFxSlotMeta(fxSlot, fxName, eng, sub, modeByte) {
     fxSlot.color = match.color;
     fxSlot.sub = match.sub;
   } else {
-    const k = (eng === 1 || sub === 10) ? 'delay'
+    const k = (sub === 10) ? 'delay'
       : ((sub === 7 || sub === 8 || sub === 9 || sub === 11 || sub === 12 || sub === 16 || /phaser|flang|chorus|symph/i.test(low)) ? 'mod' : 'reverb');
     fxSlot.kind = k;
     fxSlot.vis = k;
@@ -283,15 +284,15 @@ function syncQuFxSlotMeta(fxSlot, fxName, eng, sub, modeByte) {
 }
 function getQuFxMidiTypeCode(catItem) {
   if (!catItem) return 0x10;
-  const eng = catItem.quEngine;
   const sub = catItem.quSub;
   const nm = String(catItem.name || catItem.preset || '');
   // Gerçek Qu-24 v1.95 MIDI NRPN p=0x47 canlı yakalama kodları:
-  // 0x0B=Plate, 0x10=Hall/Arena/Chamber/Room, 0x15=EMT, 0x30=ADT/Chorus, 0x35=Tap Delay, 0x4A=Gated Verb, 0x55=Phaser
-  if (eng === 1 || sub === 10 || catItem.kind === 'delay') return 0x35;
+  // 0x0B=Plate, 0x10=Hall/Arena/Chamber/Room, 0x15=EMT (sub=4), 0x2A=Chorus (sub=8/11/12), 0x30=ADT/Flanger (sub=7/9), 0x35=Tap Delay (sub=10), 0x4A=Gated Verb (sub=14), 0x55=Phaser (sub=16)
+  if (sub === 10 || catItem.kind === 'delay') return 0x35;
   if (sub === 14 || /gated/i.test(nm)) return 0x4A;
-  if (sub === 16 || sub === 8 || /phaser/i.test(nm)) return 0x55;
-  if (sub === 9 || sub === 7 || sub === 11 || sub === 12 || catItem.kind === 'mod') return 0x30;
+  if (sub === 16 || /phaser/i.test(nm)) return 0x55;
+  if (sub === 8 || sub === 11 || sub === 12 || /chorus|symph/i.test(nm)) return 0x2A;
+  if (sub === 9 || sub === 7 || catItem.kind === 'mod') return 0x30;
   if (sub === 4 || /emt/i.test(nm)) return 0x15;
   if (sub === 2 || /plate/i.test(nm)) return 0x0B;
   return 0x10;
@@ -334,13 +335,21 @@ function applyQuFxParamToUi(fxSlot, paramId, u16) {
     else if (paramId === 14) fxSlot.p2 = Math.round(norm * 100);
     else if (paramId === 7) fxSlot.p3 = Math.round(norm * 100);
   }
-  // Front Panel (fx.ext) canlı slider değerlerini de aynı anda eşitle
+  // Front Panel (fx.ext & fx.switches) canlı değerlerini de aynı anda eşitle
   if (Array.isArray(fxSlot.ext)) {
     for (let i = 0; i < fxSlot.ext.length; i++) {
       const it = fxSlot.ext[i];
       if (it && it.quParamId === paramId) {
         const rawVal = it.min + norm * (it.max - it.min);
         it.val = it.dec ? Number(rawVal.toFixed(it.dec)) : Math.round(rawVal);
+      }
+    }
+  }
+  if (Array.isArray(fxSlot.switches)) {
+    for (let i = 0; i < fxSlot.switches.length; i++) {
+      const sw = fxSlot.switches[i];
+      if (sw && sw.quParamId === paramId) {
+        sw.on = norm >= 0.5;
       }
     }
   }
@@ -379,9 +388,9 @@ function midiIdToBusIdx(id) {
 // Allen & Heath Qu-24 Tam iLive RackExtra FX Fabrika (ROM) Kütüphanesi (88 Preset · 5 Gerçek Qu-24 Motoru)
 const QU24_FX_CATALOG = [
   // ---- 1) SMR REVERB · EMT & PLATE MODELS (16) ----
-  { id: 0, cat: 'REVERB', quEngine: 2, quSub: 2, name: 'SMR · EMT 250',            sub: 'EMT PLATE · VINTAGE',     color: '#a865ff', kind: 'reverb', defMode: 'SEND',   preset: 'EMT 250',          main: 2.2, p1: 24, p2: 6400, p3: 85, damp: 48, lc: 150, width: 100 },
-  { id: 1, cat: 'REVERB', quEngine: 2, quSub: 2, name: 'SMR · EMT Vocal Plate',    sub: 'EMT PLATE · VOCAL',       color: '#b478ff', kind: 'reverb', defMode: 'SEND',   preset: 'EMT Vocal Plate',  main: 1.9, p1: 20, p2: 8200, p3: 88, damp: 34, lc: 160, width: 100 },
-  { id: 2, cat: 'REVERB', quEngine: 2, quSub: 2, name: 'SMR · EMT Bright',         sub: 'EMT PLATE · BRIGHT',      color: '#c08dff', kind: 'reverb', defMode: 'SEND',   preset: 'EMT Bright',       main: 2.0, p1: 18, p2: 10500,p3: 86, damp: 22, lc: 180, width: 100 },
+  { id: 0, cat: 'REVERB', quEngine: 2, quSub: 4, name: 'SMR · EMT 250',            sub: 'EMT PLATE · VINTAGE',     color: '#a865ff', kind: 'reverb', defMode: 'SEND',   preset: 'EMT 250',          main: 2.2, p1: 24, p2: 6400, p3: 85, damp: 48, lc: 150, width: 100 },
+  { id: 1, cat: 'REVERB', quEngine: 2, quSub: 4, name: 'SMR · EMT Vocal Plate',    sub: 'EMT PLATE · VOCAL',       color: '#b478ff', kind: 'reverb', defMode: 'SEND',   preset: 'EMT Vocal Plate',  main: 1.9, p1: 20, p2: 8200, p3: 88, damp: 34, lc: 160, width: 100 },
+  { id: 2, cat: 'REVERB', quEngine: 2, quSub: 4, name: 'SMR · EMT Bright',         sub: 'EMT PLATE · BRIGHT',      color: '#c08dff', kind: 'reverb', defMode: 'SEND',   preset: 'EMT Bright',       main: 2.0, p1: 18, p2: 10500,p3: 86, damp: 22, lc: 180, width: 100 },
   { id: 3, cat: 'REVERB', quEngine: 2, quSub: 2, name: 'SMR · Plate Gold Dly\'d',  sub: 'CLASSIC PLATE · DELAYED', color: '#9c5cff', kind: 'reverb', defMode: 'SEND',   preset: 'Plate Gold Dly\'d',main: 2.3, p1: 35, p2: 7800, p3: 88, damp: 36, lc: 150, width: 100 },
   { id: 4, cat: 'REVERB', quEngine: 2, quSub: 2, name: 'SMR · Plate Bright',       sub: 'CLASSIC PLATE · AIR',     color: '#a86bff', kind: 'reverb', defMode: 'SEND',   preset: 'Plate Bright',     main: 2.1, p1: 18, p2: 10800,p3: 88, damp: 24, lc: 170, width: 100 },
   { id: 5, cat: 'REVERB', quEngine: 2, quSub: 2, name: 'SMR · Plate Warm',         sub: 'CLASSIC PLATE · WARM',    color: '#8f4fe8', kind: 'reverb', defMode: 'SEND',   preset: 'Plate Warm',       main: 2.0, p1: 22, p2: 5600, p3: 86, damp: 54, lc: 120, width: 100 },
@@ -481,11 +490,38 @@ const QU24_FX_CATALOG = [
   { id: 87, cat: 'MOD', quEngine: 2, quSub: 8,  name: 'PHASER · Funk AutoPhase', sub: 'EP / FUNK GUITAR',        color: '#d97706', kind: 'mod',    defMode: 'INSERT', preset: 'Funk AutoPhase',   main: 64, p1: 52, p2: 7200, p3: 82, damp: 18, lc: 110, width: 105 }
 ];
 
-// Qu-24 5 Gerçek Motor İçin Expert (Front Panel) Parametre Şemaları (quParamId -> F7 1B 1A 06)
+// Qu-24 5 Gerçek Motor İçin Expert (Front Panel) Parametre Şemaları (quParamId -> MIDI 0x48/0x49 + F7 5B 1A 06)
+function hydrateQuFxSchemaFromHw(schema, fx, engKey) {
+  if (!schema || !fx || !Array.isArray(fx.quParams)) return schema;
+  const ranges = QU_FX_PARAM_RANGES[engKey] || QU_FX_PARAM_RANGES.smr;
+  if (Array.isArray(schema.ext)) {
+    schema.ext.forEach(it => {
+      if (typeof it.quParamId !== 'number') return;
+      const u16 = fx.quParams[it.quParamId];
+      const rng = ranges[it.quParamId];
+      if (!u16 || !rng || rng[1] <= rng[0]) return;
+      const norm = clamp((u16 - rng[0]) / (rng[1] - rng[0]), 0, 1);
+      const rawVal = it.min + norm * (it.max - it.min);
+      it.val = it.dec ? Number(rawVal.toFixed(it.dec)) : Math.round(rawVal);
+    });
+  }
+  if (Array.isArray(schema.switches)) {
+    schema.switches.forEach(sw => {
+      if (typeof sw.quParamId !== 'number') return;
+      const u16 = fx.quParams[sw.quParamId];
+      const rng = ranges[sw.quParamId];
+      if (!u16 || !rng || rng[1] <= rng[0]) return;
+      const norm = clamp((u16 - rng[0]) / (rng[1] - rng[0]), 0, 1);
+      sw.on = norm >= 0.5;
+    });
+  }
+  return schema;
+}
 function buildQu24FxExpertSchema(fx) {
   const engKey = getQuFxEngineKey(fx);
+  let schema;
   if (engKey === 'delay') {
-    return {
+    schema = {
       ext: [
         { key: 'time',   quParamId: 5, lbl: 'DELAY TIME L',  val: Math.round(fx.main || 380), min: 10, max: 1350, unit: ' ms', def: 380 },
         { key: 'timeR',  quParamId: 7, lbl: 'DELAY TIME R',  val: Math.round(fx.main || 380), min: 10, max: 1350, unit: ' ms', def: 380 },
@@ -498,14 +534,11 @@ function buildQu24FxExpertSchema(fx) {
       ],
       switches: [
         { key: 'syncL', quParamId: 4, lbl: 'TAP SYNC L',  on: true },
-        { key: 'syncR', quParamId: 6, lbl: 'TAP SYNC R',  on: true },
-        { key: 'pp',    lbl: 'PING-PONG', on: false },
-        { key: 'mono',  lbl: 'MONO SUM',  on: false }
+        { key: 'syncR', quParamId: 6, lbl: 'TAP SYNC R',  on: true }
       ]
     };
-  }
-  if (engKey === 'gated') {
-    return {
+  } else if (engKey === 'gated') {
+    schema = {
       ext: [
         { key: 'predelay', quParamId: 0, lbl: 'PRE-DELAY',    val: Math.round(fx.p1 || 12),   min: 0, max: 200, unit: ' ms', def: 12 },
         { key: 'decay',    quParamId: 2, lbl: 'GATE TIME',    val: +(fx.main || 0.7).toFixed(2), min: 0.1, max: 2.5, unit: ' s', def: 0.7, dec: 2 },
@@ -517,13 +550,11 @@ function buildQu24FxExpertSchema(fx) {
         { key: 'diff',     quParamId: 1, lbl: 'DIFFUSION',    val: 70,                        min: 0, max: 100, unit: '%', def: 70 }
       ],
       switches: [
-        { key: 'rev',  lbl: 'REVERSE',  on: false },
-        { key: 'wide', lbl: 'WIDE PAN', on: true }
+        { key: 'gateMode', quParamId: 5, lbl: 'GATE MODE', on: false }
       ]
     };
-  }
-  if (engKey === 'adt') {
-    return {
+  } else if (engKey === 'adt') {
+    schema = {
       ext: [
         { key: 'depth',  quParamId: 8, lbl: 'ADT WIDTH',     val: Math.round(fx.main || 46), min: 0, max: 100, unit: '%', def: 46 },
         { key: 'rate',   quParamId: 3, lbl: 'MOD SPEED',     val: Math.round(fx.p1 || 28),   min: 0, max: 100, unit: '%', def: 28 },
@@ -535,9 +566,8 @@ function buildQu24FxExpertSchema(fx) {
         { key: 'dbl',  quParamId: 6, lbl: 'DOUBLE INV', on: false }
       ]
     };
-  }
-  if (engKey === 'mod') {
-    return {
+  } else if (engKey === 'mod') {
+    schema = {
       ext: [
         { key: 'rate',   quParamId: 2,  lbl: 'LFO SPEED',     val: Math.round(fx.p1 || 35),   min: 0, max: 100, unit: '%', def: 35 },
         { key: 'depth',  quParamId: 3,  lbl: 'MOD DEPTH',     val: Math.round(fx.main || 54), min: 0, max: 100, unit: '%', def: 54 },
@@ -552,9 +582,9 @@ function buildQu24FxExpertSchema(fx) {
         { key: 'inv',    quParamId: 4, lbl: 'PHASE INV',   on: false }
       ]
     };
-  }
-  // SMR Reverb (12 Gerçek Qu-24 Expert Parametresi)
-  return {
+  } else {
+    // SMR Reverb (12 Gerçek Qu-24 Expert Parametresi)
+    schema = {
     ext: [
       { key: 'decay',    quParamId: 0,  lbl: 'DECAY TIME',   val: +(fx.main || 2.2).toFixed(2), min: 0.3, max: 10,  unit: ' s',   def: 2.2, dec: 2 },
       { key: 'predelay', quParamId: 2,  lbl: 'PRE-DELAY',    val: Math.round(fx.p1 || 22),      min: 0,   max: 200, unit: ' ms',  def: 22 },
@@ -569,11 +599,10 @@ function buildQu24FxExpertSchema(fx) {
       { key: 'mod',      quParamId: 16, lbl: 'MODULATION',   val: 35,                           min: 0,   max: 100, unit: '%',    def: 35 },
       { key: 'spread',   quParamId: 22, lbl: 'STEREO WIDTH', val: Math.round(fx.width || 100),  min: 0,   max: 100, unit: '%',    def: 100 }
     ],
-    switches: [
-      { key: 'tail', lbl: 'LONG TAIL', on: false },
-      { key: 'air',  lbl: 'AIR BOOST', on: true }
-    ]
-  };
+    switches: []
+    };
+  }
+  return hydrateQuFxSchemaFromHw(schema, fx, engKey);
 }
 
 // Qu-24 Sahne & Türk Müziği Kanal Kütüphanesi (Kullanıcı LIBRARY/LIB000..021 paketinden)
@@ -1240,16 +1269,17 @@ function createQu24Driver() {
       const raw = clamp(Math.round(rng[0] + t * (rng[1] - rng[0])), 0, 0xFFFF);
       if (fxSlot) applyQuFxParamToUi(fxSlot, pId, raw);
       const raw14 = clamp(Math.round(t * 16383), 0, 16383);
-      const msbPkt = buildNrpn(QU_CH.fxSndBase + slot, 0x49, (raw14 >> 7) & 0x7F, pId);
-      const lsbPkt = buildNrpn(QU_CH.fxSndBase + slot, 0x48, raw14 & 0x7F, pId);
+      // Gerçek Qu-24 v1.95 canlı doğrulama: p=0x48 MSB (kaba), p=0x49 LSB (ince)
+      const msbPkt = buildNrpn(QU_CH.fxSndBase + slot, 0x48, (raw14 >> 7) & 0x7F, pId);
+      const lsbPkt = buildNrpn(QU_CH.fxSndBase + slot, 0x49, raw14 & 0x7F, pId);
       const midiFallback = new Uint8Array(msbPkt.length + lsbPkt.length);
       midiFallback.set(msbPkt, 0);
       midiFallback.set(lsbPkt, msbPkt.length);
       return wrap(
         `fx/${slot + 1}/par/${pId}`,
-        buildQuF7(0x1B, 0x1A, 0x06, 0x00, slot, pId, raw),
+        buildQuF7(0x5B, 0x1A, 0x06, 0x00, slot, pId, raw),
         `FX${slot + 1} ${engKey.toUpperCase()} P${pId}=0x${raw.toString(16)}`,
-        { native51326: true, fallbackBytes: midiFallback }
+        { native51326: true, alsoMidiBytes: midiFallback, fallbackBytes: midiFallback }
       );
     },
     cmdFxInsertMode(slotIdx0, isIns, targetId) {
@@ -1791,8 +1821,8 @@ function createQu24Driver() {
               S.ch[ch].amixW = db;
               out.changed = true; fHandled = true; fSummary = `AMM CH${ch + 1} PRIO=${db > 0 ? '+' : ''}${db.toFixed(1)}dB`; out.events.push(fSummary);
             }
-          } else if ((b1 === 0x03 || b1 === 0x23) && b2 === 0x04 && S && G) {
-            // Fader (07), Mute (06), Send (0a — 0x23=Stereo-Linked CH Send), DCA Fader (18)
+          } else if ((b1 === 0x03 || b1 === 0x23 || b1 === 0x5B) && b2 === 0x04 && S && G) {
+            // Fader (07), Mute (06), Send (0a — 0x23=Stereo-Linked, 0x5B=Harici istemci/yankı), DCA Fader (18)
             const chI = nativeIdToChIdx(ch);
             if (b3 === 0x07) {
               const db = qu16ToDb(u16);
@@ -1931,8 +1961,8 @@ function createQu24Driver() {
               else if (b2 === 0x07 && b3 === 0x06 && S.ch[chI].gate) { S.ch[chI].gate.on = !!vLo; out.changed = true; fHandled = true; fSummary = `CH${chI + 1} GATE=${vLo}`; }
               else if (b2 === 0x08 && b3 === 0x06 && S.ch[chI].comp) { S.ch[chI].comp.on = !!vLo; out.changed = true; fHandled = true; fSummary = `CH${chI + 1} COMP=${vLo}`; }
             }
-          } else if (b1 === 0x1B && b2 === 0x1A && b3 === 0x06 && S) {
-            // Canlı Qu-24 FX Parametre Değişimi: F7 1B 1A 06 00 <slot=0..3> <paramId=0..23> <lo> <hi>
+          } else if ((b1 === 0x1B || b1 === 0x5B) && b2 === 0x1A && b3 === 0x06 && S) {
+            // Canlı Qu-24 FX Parametre Değişimi: F7 (1B|5B) 1A 06 00 <slot=0..3> <paramId=0..23> <lo> <hi>
             const slot = ch;
             const paramId = sub;
             if (slot < 4 && paramId < 24) {
@@ -2452,9 +2482,31 @@ function createQu24Driver() {
                   changed = true;
                 }
               }
-            } else if ((param >= 0x47 && param <= 0x49) || param === 0x52 || param === 0x54 ||
+            } else if ((param === 0x48 || param === 0x49) && chId >= QU_CH.fxSndBase && chId < QU_CH.fxSndBase + 4) {
+              // 9a) Canlı FX Parametre MIDI NRPN (p=0x48 MSB, p=0x49 LSB, aux=paramId 0..23)
+              handledCount++; matched = true;
+              const slot = chId - QU_CH.fxSndBase;
+              const pId = aux;
+              if (pId >= 0 && pId < 24 && Array.isArray(S.fxRack) && S.fxRack[slot]) {
+                if (!rx.fx14) rx.fx14 = Object.create(null);
+                const k = `${slot}:${pId}`;
+                const prev = rx.fx14[k] || { msb: 0, lsb: 0 };
+                if (param === 0x48) prev.msb = val & 0x7F;
+                else prev.lsb = val & 0x7F;
+                rx.fx14[k] = prev;
+                const fxSlot = S.fxRack[slot];
+                const engKey = getQuFxEngineKey(fxSlot);
+                const rng = (QU_FX_PARAM_RANGES[engKey] || QU_FX_PARAM_RANGES.smr)[pId];
+                if (rng && rng[1] > rng[0]) {
+                  const norm = ((prev.msb << 7) | prev.lsb) / 16383;
+                  const u16 = clamp(Math.round(rng[0] + norm * (rng[1] - rng[0])), 0, 0xFFFF);
+                  applyQuFxParamToUi(fxSlot, pId, u16);
+                  changed = true;
+                }
+              }
+            } else if (param === 0x47 || param === 0x52 || param === 0x54 ||
                 (param >= 0x57 && param <= 0x5A) || (param >= 0x6B && param <= 0x6D)) {
-              // 9) Diğer bilinen Qu-24 All Call sistem / kaynak / link / FX yardımcı NRPN bayrakları
+              // 9b) Diğer bilinen Qu-24 All Call sistem / kaynak / link / FX tip yardımcı NRPN bayrakları
               handledCount++; matched = true;
             }
             frames.push({

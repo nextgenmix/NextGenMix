@@ -198,24 +198,20 @@
     getGuidedSteps() {
       return [
         {
-          title: '1) 51326 Tam Çekim + Fabrika FX (7f 1A) + 25.8KB Dump',
-          hint: 'Önce "Tam Harita Kazıma" sekmesinden Qu-24 Tam Dump çek veya burada 3 sn bekle; 51326 + MIDI + UDP akışı kayıpsız kaydolur.'
+          title: '1) NG Mix -> Qu-24 FX Değiştirme & Canlı Knob Doğrulama (1 dk)',
+          hint: 'NG Mix FX ekranından EFEKT SEÇ ile Plate / Hall / Tap Delay / Gated / Chorus seçip Front Panel knob ve switchlerini çevir; Qu-24 konsol ekranında değerlerin oynadığını kontrol et.'
         },
         {
-          title: '2) Fader Hassasiyeti (CH1 → +10, +5, 0, -5, -10, -20, -30, -∞)',
-          hint: 'Qu-Pad veya fiziksel Qu-24 CH1 faderını yukarıdaki dB noktalarına getirip 0.5 sn bırak.'
+          title: '2) Kalan 2 Küçük Donanım Kodu: Talkback & SoftKey 1–2 (15 sn)',
+          hint: 'Canlı log açıkken fiziksel Qu-24 (veya Mixing Station) üzerinden Talkback tuşuna 1 kez, ardından SoftKey 1 ve SoftKey 2 tuşlarına 1’er kez bas.'
         },
         {
-          title: '3) FX1–4 Efekt Seçimi & Knob Byte-Diff Kazıma',
-          hint: 'FX Kazıyıcı sekmesinde önce FX1 Fabrika Preset DNA taramasını çalıştır, ardından 6 motor için "🔴 KNOB ÖĞREN" ile düğmeleri çevir.'
+          title: '3) Qu-Drive 18-CH USB Transport Doğrulama (İsteğe Bağlı)',
+          hint: 'Qu-24’e USB disk takılıysa NG Mix Routing -> Qu-DRIVE 18-CH ekranından Play / Stop (veya fiziksel Qu-Drive tuşuna) 1 kez basıp çalıştığını doğrula.'
         },
         {
-          title: '4) Giriş Kaynağı + Preamp / PEQ / Gate / 4-Tip Comp / Ducker',
-          hint: 'CH1/ST1 Local ↔ dSNAKE ↔ USB kaynağını, Gain, +48V, HPF, PEQ, Gate, Comp ve Ducker ayarlarını değiştir.'
-        },
-        {
-          title: '5) Mix 1–10 / GRP / MTX / 28-GEQ / AMM / dSNAKE Patch / Scene',
-          hint: 'Mix send, Out 28-GEQ, AMM Priority, I/O dSNAKE patch ve 1 Scene recall tetikle.'
+          title: '4) Raporu Al (.TXT / .JSON)',
+          hint: 'Yukarıdaki 2–3 adımı bitirince "📋 KOPYALA" veya "⬇ .TXT" ile raporu kaydet — Talkback & SoftKey kodlarını aynı gün sıfır tahminle ekleyelim.'
         }
       ];
     },
@@ -298,9 +294,12 @@
 
         const cmd = (drv && typeof drv.cmdFxType === 'function')
           ? drv.cmdFxType(0, item.idx)
-          : { rawBytes: new Uint8Array([0xF7, 0x1B, 0x1A, 0x07, 0x00, 0x00, item.idx & 0x7F, 0x00, 0x00]) };
+          : { rawBytes: new Uint8Array([0xF7, 0x1B, 0x1A, 0x07, 0x00, 0x00, item.idx & 0x7F, 0x00, 0x00]), native51326: true };
         const rawSend = cmd && (cmd.rawBytes || cmd.bytes);
-        if (rawSend) br._tcp.sendAux(rawSend);
+        if (rawSend) {
+          if (cmd.native51326) br._tcp.sendAux(rawSend);
+          else if (br._tcp.send) br._tcp.send(rawSend);
+        }
 
         await sleep(320);
 
@@ -322,8 +321,12 @@
         setFxProgress(total, total, `FX1 başlangıç presetine (#${origIdx} ${origFx1 ? origFx1.name : ''}) geri yükleniyor...`);
         const restoreCmd = (drv && typeof drv.cmdFxType === 'function')
           ? drv.cmdFxType(0, origIdx)
-          : { bytes: new Uint8Array([0xF7, 0x1B, 0x1A, 0x07, 0x00, 0x00, origIdx & 0x7F, 0x00, 0x00]) };
-        if (restoreCmd && restoreCmd.bytes) br._tcp.sendAux(restoreCmd.bytes);
+          : { rawBytes: new Uint8Array([0xF7, 0x1B, 0x1A, 0x07, 0x00, 0x00, origIdx & 0x7F, 0x00, 0x00]), native51326: true };
+        const restoreRaw = restoreCmd && (restoreCmd.rawBytes || restoreCmd.bytes);
+        if (restoreRaw) {
+          if (restoreCmd.native51326) br._tcp.sendAux(restoreRaw);
+          else if (br._tcp.send) br._tcp.send(restoreRaw);
+        }
         await sleep(320);
       }
 
@@ -371,8 +374,8 @@
             ctx.recordOpStat(fr.key.split(':').slice(0, 2).join(':'), fr.handled, fr.hex, fr.summary);
           }
 
-          // Fader kalibrasyon örneği (CH1 51326)
-          if (fr.kind === 'f7' && fr.b1 === 0x03 && fr.b2 === 0x04 && fr.b3 === 0x07 && fr.ch === 0x00) {
+          // Fader kalibrasyon örneği (CH1 51326 — 0x03 veya 0x5B istemci yankısı)
+          if (fr.kind === 'f7' && (fr.b1 === 0x03 || fr.b1 === 0x5B) && fr.b2 === 0x04 && fr.b3 === 0x07 && fr.ch === 0x00) {
             const dbEst = +((fr.u16 - 0x8000) / 256).toFixed(2);
             bucket.faderSamples.push({ ts: ctx.nowIso, strip: 'CH01(51326)', rawVal: fr.u16, dbEst: fr.u16 <= 0x0100 ? -100 : dbEst });
             if (bucket.faderSamples.length > 200) bucket.faderSamples.shift();

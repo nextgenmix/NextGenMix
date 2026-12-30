@@ -115,7 +115,7 @@ Genel çerçeve: `7F <cmd> <len_lo> <len_hi> <payload[len]>`.
 | **Ducker Parametreleri** | `f7 45 44 08/0a/0b/0c/0d/0e 04 <id> 00 <u16>` | `08`=Gang, `0a`=Depth, `0b`=Att, `0c`=Rel, `0d`=Hold, `0e`=Trigger Strip ID |
 | **28-Bant GEQ IN/OUT** | `f7 0d 0e 07 04 <outId> 00 <01\|00> 00` | `outId`: `LR=0x2e`, `MIX1..10=0x27..0x2d` |
 | **28-Bant GEQ Bant 0..27** | `f7 0d 0e 06 04 <outId> <b0..27> <u16>` | **`0x8000 + dB × 256`** (`-12 dB = 0x7400`, `0 dB = 0x8000`, `+12 dB = 0x8C00`) |
-| **FX 1–4 Parametre** | `f7 1b 1a 06 00 <slot0..3> <parIdx> <u16>` | `parIdx=3` Decay vb. |
+| **FX 1–4 Parametre** | `f7 (1b\|5b) 1a 06 00 <slot0..3> <parIdx> <u16>` + MIDI NRPN `p=0x48` (MSB) / `p=0x49` (LSB) | 5 motor gerçek sayılar: SMR=24 (`P0..23`), Gated=9 (`P0..8`), Tap Delay=10 (`P0..9`), ADT=6 (`P3..8`), Mod=12 (`P0..15`). (`0x5B` harici istemci/yankı baytı) |
 | **FX 1–4 Route (Send/Ins)** | `f7 20 1a 08 00 <slot0..3> <mode> <dest> 00` | `mode 1` = Mix→Ret, `mode 2` = Insert (`dest = stripId`) |
 | **Scene Recall (1–100)** | `f7 0f 0f 0d 00 00 00 <scn0..99> 00` | Mikser Recall sonrası otomatik `7f 06 20 65` tam dump yollar |
 | **16-CH AMM Global** | `f7 4b 4a 06 00 ff ff <01\|00> 00` | `1 = AMM ON`, `0 = AMM OFF` |
@@ -128,6 +128,7 @@ Genel çerçeve: `7F <cmd> <len_lo> <len_hi> <payload[len]>`.
 
 ---
 
-## 6. Sıradaki Son 1 Mini Hedef (Opsiyonel)
+## 6. Sıradaki Mini Hedefler (Opsiyonel)
 
-1. **FX Library Recall (Client → Qu-24):** Tabletten Qu-24 FX slotuna başka fabrika efekti yükletme (`cmdFxType`) — aktif FX adları (`7f 06`), FX parametreleri (`f7 1b 1a 06`) ve FX Send/Insert yönlendirme (`f7 20 1a 08`) zaten canlı çalışıyor.
+1. **FX Tip & 88 Preset Uygulama (Tamamlandı — `v173`):** `MIDI NRPN p=0x47` (`Plate=0x0B`, `Hall=0x10`, `EMT=0x15/sub=4`, `Chorus=0x2A`, `ADT/Flanger=0x30`, `Tap Delay=0x35/sub=10`, `Gated=0x4A`, `Phaser=0x55`) + 180 ms sonra tüm gerçek parametrelerin `51325 (0x48/0x49)` + `51326 (f7 5b 1a 06)` üzerinden çift kanallı yazımı aktif. (`eng=1, sub=2/3` Wide/Strings Hall reverb'dir; Delay yalnızca `sub=10`.)
+2. **Talkback & SoftKey 1–10 (Opsiyonel):** Fiziksel Qu-24 üzerinden 1'er kez basılarak canlı logdan kesin hex kodları doğrulanıp eklenecek.

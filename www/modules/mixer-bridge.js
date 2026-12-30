@@ -231,6 +231,7 @@ NG.MixerBridge = {
     window.onNativeTcpAuxPacket = (b64) => {
       try {
         const u8 = NG.oscBase64.decode(b64);
+        this._lastRxTs = performance.now();
         const drv = this.getDriver();
         if (!drv || typeof drv.parseNativeTcp !== 'function') return;
         const prevAuxSlot = (NG.S && NG.S.hwSnapState) ? (NG.S.hwSnapState.index | 0) : 0;
@@ -780,8 +781,9 @@ NG.MixerBridge = {
         return;
       }
       const silenceSec = (performance.now() - this._lastRxTs) / 1000;
-      if (silenceSec >= 10.5) {
-        // 10.5 sn tam sessizlik -> half-open ölü soketi kapat ve sessizce yenile
+      const isTestAdmin = !!(NG.DevTest && typeof NG.DevTest.isBypassActive === 'function' && NG.DevTest.isBypassActive());
+      if (silenceSec >= 10.5 && !isTestAdmin) {
+        // 10.5 sn tam sessizlik -> half-open ölü soketi kapat ve sessizce yenile (Test Admin açıkken kesme!)
         this.connected = false;
         this._stopTimers();
         if (this._tcp && this._tcp.disconnect) {
@@ -791,7 +793,7 @@ NG.MixerBridge = {
       } else if (silenceSec >= 4.5) {
         const ka = drv.keepAliveCmd();
         this._sendRaw(ka.address, ka.args, ka.rawBytes);
-        if (this.health !== 'WEAK') {
+        if (!isTestAdmin && this.health !== 'WEAK') {
           this.health = 'WEAK';
           this.healthMsg = `QU-24 SİNYAL ZAYIF (${silenceSec.toFixed(0)}s) · KONTROL AÇIK`;
           this._emitStatus();
@@ -1202,6 +1204,9 @@ NG.MixerBridge = {
         if (opts && opts.native51326) {
           if (this._tcp.isAuxConnected && this._tcp.isAuxConnected()) {
             this._tcp.sendAux(rawBytes);
+            if (opts.alsoMidiBytes && this._tcp.isConnected && this._tcp.isConnected()) {
+              this._tcp.send(opts.alsoMidiBytes);
+            }
           } else if (opts.fallbackBytes && this._tcp.isConnected && this._tcp.isConnected()) {
             this._tcp.send(opts.fallbackBytes);
           }
@@ -1287,14 +1292,16 @@ NG.MixerBridge = {
     if (opts.throttleKey) {
       this._throttlePending[opts.throttleKey] = {
         address, args, rawBytes: opts.rawBytes || null,
-        native51326: !!opts.native51326, fallbackBytes: opts.fallbackBytes || null
+        native51326: !!opts.native51326,
+        fallbackBytes: opts.fallbackBytes || null,
+        alsoMidiBytes: opts.alsoMidiBytes || null
       };
       if (!this._throttleTimers[opts.throttleKey]) {
         const flush = () => {
           const item = this._throttlePending[opts.throttleKey];
           delete this._throttlePending[opts.throttleKey];
           if (item) {
-            this._sendRaw(item.address, item.args, item.rawBytes, item.native51326 ? { native51326: true, fallbackBytes: item.fallbackBytes } : null);
+            this._sendRaw(item.address, item.args, item.rawBytes, item.native51326 ? { native51326: true, fallbackBytes: item.fallbackBytes, alsoMidiBytes: item.alsoMidiBytes } : null);
             this._throttleTimers[opts.throttleKey] = setTimeout(flush, FADER_THROTTLE_MS);
           } else {
             delete this._throttleTimers[opts.throttleKey];
@@ -1304,7 +1311,7 @@ NG.MixerBridge = {
       }
       return;
     }
-    this._sendRaw(address, args, opts.rawBytes || null, opts.native51326 ? { native51326: true, fallbackBytes: opts.fallbackBytes || null } : null);
+    this._sendRaw(address, args, opts.rawBytes || null, opts.native51326 ? { native51326: true, fallbackBytes: opts.fallbackBytes || null, alsoMidiBytes: opts.alsoMidiBytes || null } : null);
   },
 
   _execCmd(cmd, opts) {
@@ -1317,7 +1324,8 @@ NG.MixerBridge = {
             {}, opts,
             c.rawBytes ? { rawBytes: c.rawBytes } : null,
             c.native51326 ? { native51326: true } : null,
-            c.fallbackBytes ? { fallbackBytes: c.fallbackBytes } : null
+            c.fallbackBytes ? { fallbackBytes: c.fallbackBytes } : null,
+            c.alsoMidiBytes ? { alsoMidiBytes: c.alsoMidiBytes } : null
           );
           this.send(c.address, c.args, extra);
         }
@@ -1327,7 +1335,8 @@ NG.MixerBridge = {
         {}, opts,
         cmd.rawBytes ? { rawBytes: cmd.rawBytes } : null,
         cmd.native51326 ? { native51326: true } : null,
-        cmd.fallbackBytes ? { fallbackBytes: cmd.fallbackBytes } : null
+        cmd.fallbackBytes ? { fallbackBytes: cmd.fallbackBytes } : null,
+        cmd.alsoMidiBytes ? { alsoMidiBytes: cmd.alsoMidiBytes } : null
       );
       this.send(cmd.address, cmd.args, extra);
     }
